@@ -179,32 +179,19 @@ impl Shots {
             // the lamps' row centred under the tab (P37.11): a loop's and ear mode's chips (P54.6), and no mode on
             ("37d_lamps_row", Page::PlayerAt("lamps"), mid),
             ("37e_chips_none", Page::PlayerAt("chips_none"), mid),
-            // the row's three keys (P54.26): all on, and note by note's and rec's under the pointer
+            // the row's note-by-note key (P54.26): on, and under the pointer
             ("37f_row_keys_on", Page::PlayerAt("keys_on"), mid),
             ("37g_nbn_key_hover", Page::PlayerAt("nbn_hover"), mid),
-            ("37h_rec_key_hover", Page::PlayerAt("rec_hover"), mid),
             (
                 "37d_lamps_row-daylight",
                 Page::PlayerAt("lamps"),
                 ThemeName::Daylight,
             ),
-            // the footer's restart and review keys (P37.8), hovered, and the review key's menu
+            // the footer's restart key (P37.8), hovered
             ("37_restart_hover", Page::PlayerAt("restart_hover"), mid),
-            ("37b_review_key_menu", Page::PlayerAt("review_key"), mid),
-            ("37c_review_key_none", Page::PlayerAt("review_key_none"), mid),
             (
                 "37_restart_hover-daylight",
                 Page::PlayerAt("restart_hover"),
-                ThemeName::Daylight,
-            ),
-            (
-                "37b_review_key_menu-daylight",
-                Page::PlayerAt("review_key"),
-                ThemeName::Daylight,
-            ),
-            (
-                "37c_review_key_none-daylight",
-                Page::PlayerAt("review_key_none"),
                 ThemeName::Daylight,
             ),
             // the controls' View tab (P35.1; Practise is 14_controls, Sound 14b), and the three in Daylight
@@ -225,11 +212,6 @@ impl Shots {
                 Page::PlayerAt("controls_view"),
                 ThemeName::Graphite,
             ),
-            // the run's review (P29.1)
-            ("33_review", Page::PlayerAt("review"), mid),
-            ("34_review_spot", Page::PlayerAt("review_spot"), mid),
-            ("35_review_continuous", Page::PlayerAt("review_continuous"), mid),
-            ("36_review_history", Page::PlayerAt("review_history"), mid),
             // the library with no songs: its card and Add a folder (P54.7)
             ("01e_library_empty", Page::Lib("empty"), mid),
             (
@@ -402,32 +384,6 @@ impl Shots {
                 ThemeName::Graphite,
             ),
             ("10_player-daylight", Page::Player, ThemeName::Daylight),
-            // recording what you hear (P23.9): the room and the player while recording, paused, saved; the folders
-            ("96_player_recording", Page::PlayerAt("recording"), mid),
-            ("96b_player_rec_paused", Page::PlayerAt("rec_paused"), mid),
-            ("96c_player_rec_saved", Page::PlayerAt("rec_saved"), mid),
-            (
-                "96d_player_recording-daylight",
-                Page::PlayerAt("recording"),
-                ThemeName::Daylight,
-            ),
-            // the lamp row's synth guitar and rec keys (P23.11): off is 10_player; on, being prepared
-            ("98_player_song_synth", Page::PlayerAt("song_synth"), mid),
-            (
-                "98b_player_song_synth_prep",
-                Page::PlayerAt("song_synth_prep"),
-                mid,
-            ),
-            (
-                "98c_player_song_synth-daylight",
-                Page::PlayerAt("song_synth"),
-                ThemeName::Daylight,
-            ),
-            (
-                "97_settings_library_recordings",
-                Page::Settings("library_rec"),
-                mid,
-            ),
         ];
         // each pointer shot straight after the shot of its page, as py_shots.py takes them (later, the player has
         // added plays to Home); only at 1440 x 900, where the Python shots' coordinates are
@@ -527,7 +483,6 @@ impl Shots {
                 ("99a_controls", Page::PlayerControls),
                 ("99a_tiles_lyrics", Page::PlayerAt("tuner_lyrics")),
                 ("99a_lyrics_tab", Page::PlayerAt("lyrics_tab")),
-                ("99a_recording", Page::PlayerAt("recording")),
                 ("99a_loop", Page::PlayerSelection),
             ] {
                 plan.push(Shot {
@@ -752,24 +707,6 @@ impl Shots {
                     name: format!("{name}-{}", th.key()),
                     theme: th,
                     page: *page,
-                    pointer: None,
-                });
-            }
-        }
-        // takes (P17.11-P17.13): analysing, the result card and "your tab"
-        for (name, what) in [
-            ("85_take_analysing", "take_analysing"),
-            ("85b_take_result", "take_result"),
-        ] {
-            for th in [ThemeName::Daylight, ThemeName::Graphite, mid] {
-                plan.push(Shot {
-                    name: if th == mid {
-                        name.to_string()
-                    } else {
-                        format!("{name}-{}", th.key())
-                    },
-                    theme: th,
-                    page: Page::PlayerAt(what),
                     pointer: None,
                 });
             }

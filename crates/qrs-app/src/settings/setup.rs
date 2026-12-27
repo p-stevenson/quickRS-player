@@ -315,7 +315,7 @@ impl FirstSetup {
             }
             "openfolder" => {
                 if let Some(d) = st.dirs.first() {
-                    crate::recording::open_dir(d);
+                    crate::saved::open_dir(d);
                 }
             }
             // Settings' own: the switches, the folders, the keys

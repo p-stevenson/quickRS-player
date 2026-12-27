@@ -5,21 +5,17 @@
 //! New here: ear mode (H), and note by note (W,
 //! notebynote.rs: the song waits at each note until you play it).
 
-mod arcade;
-mod continuous;
 pub(crate) mod controls;
 pub(crate) mod dd;
 mod dock;
 mod footer_keys;
 pub mod hints;
-pub(crate) mod history;
 mod hud;
 mod marks;
 mod notebynote;
 mod pick;
 mod playclock;
 pub(crate) mod progress;
-mod review;
 mod rules;
 mod runstats;
 #[cfg(test)]
@@ -30,9 +26,7 @@ pub use shapes_tile::SOURCE as SHAPES_SOURCE;
 mod facekit;
 mod sizepop;
 mod songaudio;
-mod songsynth;
 mod tab;
-mod take;
 mod teacher;
 pub mod tiles;
 pub(crate) mod transport_art;
@@ -172,18 +166,6 @@ fn ipos(x: f32, y: f32) -> Pos2 {
     pos2(snap(x), snap(y))
 }
 
-/// R's action: record what you hear, pause, resume (the lamp row's rec key too); Shift R stops and saves; Ctrl R
-/// records a take of the loop, scored (D30, D53).
-fn r_key(ctrl: bool, shift: bool) -> &'static str {
-    if ctrl {
-        "take:record"
-    } else if shift {
-        "rec:stop"
-    } else {
-        hud::REC_ACT
-    }
-}
-
 /// A key cap's width (size 11; one cap for a chord, P54.19).
 fn cap_w(ctx: &egui::Context, key: &str) -> f32 {
     qrs_ui::keys::keycap_width(ctx, key, 11.0)
@@ -303,7 +285,7 @@ pub fn written_tuning(offsets: &[i32], n_strings: usize, open_midi: &[i32]) -> (
 /// Capo songs' frets written from the capo (P54.13, D424; config `frets_from_capo`, on by default): the tab, the
 /// highway's numbers and the chord tile's shape count from the capo (Wonderwall's Em7 "0 2 2 0 3 3", as every
 /// lesson writes it) and chords are named as the shape held, the sounding name after it. Positions, scoring, the
-/// synth and takes keep the chart's frets.
+/// synth keeps the chart's frets.
 static FROM_CAPO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn set_from_capo(on: bool) {
@@ -632,26 +614,6 @@ impl Chart {
             })
             .collect()
     }
-
-    /// A hash of what the synth plays (`synth_notes`): the synth guitar renders again when it changes (round-3
-    /// E3: a level change that leaves the note count and the song's level the same is still caught).
-    pub fn synth_hash(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        for n in self.synth_notes() {
-            (
-                n.t.to_bits(),
-                n.string,
-                n.fret,
-                n.sus.to_bits(),
-                n.tech,
-                n.slide_to,
-            )
-                .hash(&mut h);
-            (n.bend.to_bits(), n.in_chord).hash(&mut h);
-        }
-        h.finish()
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -691,10 +653,6 @@ pub fn tab_pdf_cli(argv: &[String]) -> anyhow::Result<()> {
 pub enum PlayerReq {
     Library,
     Settings(&'static str),
-    /// Another song (by its id).
-    Song {
-        id: String,
-    },
 }
 
 #[derive(Clone, Debug)]
@@ -736,37 +694,18 @@ pub struct PlayerView {
     pub audio_error: String,
     pub scorer: Scorer,
     states: Vec<Option<Judgement>>,
-    /// The scorer's own states last frame (not `states`, which a take's "your tab" paints over): what continuous
-    /// mode's game compares with to find the notes judged since.
-    judged_was: Vec<Option<Judgement>>,
     /// Ear mode (H, P13.1): the tab's notes hidden until you find them.
     pub ear: bool,
     /// For each of `chart.glyphs`: shown in ear mode (played right).
     pub revealed: Vec<bool>,
-    /// A take of a stretch (P17.11): recording, analysing, its report and "your tab".
-    take: Option<take::Session>,
-    /// The last run's review (P29.1): its spots, and the one being practised.
-    review: Option<review::Review>,
-    /// This part's saved runs (newest first), as last read or written; and where they live.
-    runs: Vec<history::SavedRun>,
-    /// Whose runs `runs` are (the history key they were read for; the review key reads them once per part).
-    runs_for: String,
-    /// The footer's restart key and the review key's hit rect (P37.8), and whether the review key's menu is up.
+    /// The data folder (practice.jsonl lives there).
+    data_root: std::path::PathBuf,
+    /// The footer's restart key's hit rect (P37.8).
     restart_rect: Rect,
-    review_rect: Rect,
-    /// The note-by-note and rec keys' hit rects on the same row (P54.26; screenshot mode points at them).
+    /// The note-by-note key's hit rect on the row (P54.26; screenshot mode points at it).
     nbn_rect: Rect,
-    rec_rect: Rect,
-    review_menu: bool,
-    reviews_path: std::path::PathBuf,
     /// Time the song has played, for practice.jsonl (P54.39c).
     clock: playclock::PlayClock,
-    /// Continuous mode (O, P29.2): the loop runs straight on, every pass scored.
-    continuous: bool,
-    /// Continuous mode's game (P29.3): multiplier, score, confetti.
-    arcade: arcade::Arcade,
-    /// Each loop's pass accuracies while the song is open (by `continuous::loop_key`).
-    pass_hist: std::collections::HashMap<(i64, i64), Vec<f64>>,
     /// Note by note (W, P15.3): the song stops at each note still to be played until you play it.
     pub nbn: bool,
     /// The note the song is stopped at, waiting for you.
@@ -808,10 +747,6 @@ pub struct PlayerView {
     countdown_on: bool,
     /// Where the practice range came from (rules.rs, D119).
     range_from: Option<rules::RangeFrom>,
-    /// The review page's return: where the song was and whether it played (rules.rs).
-    review_return: Option<rules::ReviewReturn>,
-    /// Your range before a review spot replaced it (rules.rs).
-    range_before: Option<rules::RangeBefore>,
     /// Chart time at the last frame (the loop goes round only when the song plays out of its end); none after a seek.
     loop_prev: Option<f64>,
     pub lyrics: Vec<Line>,
@@ -914,8 +849,6 @@ pub struct PlayerView {
     stretch: Option<StretchJob>,
     /// The song's stem mixer and pitch shift (P20.3).
     mixer: songaudio::Mixer,
-    /// The synth guitar playing the part in place of the song's (P23.11).
-    song_synth: songsynth::SongSynth,
     pub nota: Nota,
     /// Capo songs played without the capo (P54.14, D270; config `play_without_capo`, off by default): the open strings
     /// under it are shown, scored and heard at its fret.
@@ -929,7 +862,7 @@ pub struct PlayerView {
     practice: progress::Practice,
     recorded: bool,
     new_best: bool,
-    /// The results card was closed (its x or Esc, P23.12): the song page stays as it is, any recording running,
+    /// The results card was closed (its x or Esc, P23.12): the song page stays as it is
     /// until the song plays again or ends again.
     summary_dismissed: bool,
     result_scored: bool,
@@ -1103,10 +1036,8 @@ impl PlayerView {
             audio_error,
             scorer,
             states: Vec::new(),
-            judged_was: Vec::new(),
             ear: false,
             revealed,
-            take: None,
             nbn: false,
             waiting: None,
             loop_label: None,
@@ -1138,8 +1069,6 @@ impl PlayerView {
             fresh: false,
             countdown_on: st.config.bool("countdown", true),
             range_from: None,
-            review_return: None,
-            range_before: None,
             loop_prev: None,
             lyrics,
             lyric_starts,
@@ -1207,7 +1136,6 @@ impl PlayerView {
             speed_at: Instant::now(),
             stretch: None,
             mixer: songaudio::Mixer::new(stems, &saved_audio),
-            song_synth: songsynth::SongSynth::from_config(&st.config),
             nota,
             no_capo,
             capo_off,
@@ -1216,19 +1144,10 @@ impl PlayerView {
             recorded: false,
             new_best: false,
             summary_dismissed: false,
-            review: None,
-            runs: Vec::new(),
-            runs_for: String::new(),
             restart_rect: Rect::NOTHING,
-            review_rect: Rect::NOTHING,
             nbn_rect: Rect::NOTHING,
-            rec_rect: Rect::NOTHING,
-            review_menu: false,
-            reviews_path: st.data.root.join("reviews.json"),
+            data_root: st.data.root.clone(),
             clock: Default::default(),
-            continuous: false,
-            arcade: Default::default(),
-            pass_hist: Default::default(),
             result_scored: false,
             result_rank: None,
             tile_drag: None,
@@ -1293,6 +1212,11 @@ impl PlayerView {
 
     pub fn engine(&self) -> Option<&Arc<qrs_audio::Engine>> {
         self.transport.engine()
+    }
+
+    /// The key of this song's part in progress.json.
+    fn history_key(&self) -> String {
+        format!("{}|{}", self.sid, self.part_name)
     }
 
     fn has_input(&self) -> bool {
@@ -1408,7 +1332,7 @@ impl PlayerView {
         match got {
             Ok(()) => {
                 self.toast = None;
-                st.rec.show_saved(path);
+                st.saved.show(path);
             }
             Err(e) => self.say_for("Couldn't save the PDF: ", e, 6.0),
         }
@@ -1439,8 +1363,7 @@ impl PlayerView {
             || self
                 .toast
                 .as_ref()
-                .is_some_and(|t| Instant::now() < t.2 + Duration::from_millis(400))
-            || self.take.as_ref().is_some_and(|t| t.recording());
+                .is_some_and(|t| Instant::now() < t.2 + Duration::from_millis(400));
         let heard = self
             .engine()
             .is_some_and(|e| e.status().input.is_some() && e.meters().level > 0.002);
@@ -1479,7 +1402,6 @@ impl PlayerView {
         // (a count-in running goes on from the new place: rules.rs)
         self.sec_jump = None;
         self.loop_prev = None;
-        self.take_listen_stop(); // (listening back is over the take's own place)
         let time = time.clamp(0.0, self.transport.duration());
         self.transport.seek(time);
         self.nbn_release(true); // waiting at a note: play on from there
@@ -2001,9 +1923,6 @@ impl PlayerView {
             self.export_pdf();
             return;
         }
-        if name.starts_with("review") && self.review_act(name) {
-            return;
-        }
         if name.starts_with("dd_") && (self.dd_act(st, name) || self.teacher_act(name)) {
             return;
         }
@@ -2032,7 +1951,7 @@ impl PlayerView {
     fn act_panels(&mut self, st: &mut AppState, name: &str) -> bool {
         match name {
             "library" => self.reqs.push(PlayerReq::Library),
-            // the results card closed: the song page as it was, stopped at the end (a recording keeps running)
+            // the results card closed: the song page as it was, stopped at the end
             "summary_close" => {
                 self.summary_dismissed = true;
                 self.backdrop.clear();
@@ -2376,7 +2295,6 @@ impl PlayerView {
                     self.seek_lead_in(a);
                 }
             }
-            "continuous" => self.toggle_continuous(),
             "clear_loop" => {
                 self.clear_range();
                 self.say("Loop cleared", "");
@@ -2454,16 +2372,6 @@ impl PlayerView {
             "auto_level" | "speed_ladder" => {
                 let on = !self.practice.ladder_on;
                 self.set_auto(st, on);
-            }
-            "sum_worst" => {
-                if let Some((a, b, v)) = self.worst_part_loop() {
-                    self.act_summary_close();
-                    self.set_range(a, b, rules::RangeFrom::Marks);
-                    self.seek_lead_in(a);
-                    if (v - self.speed()).abs() > 1e-6 {
-                        self.set_speed_to(v);
-                    }
-                }
             }
             "sum_faster" => {
                 let v = ((self.speed() + 0.1).min(1.0) * 20.0).round() / 20.0;
@@ -2578,7 +2486,6 @@ impl PlayerView {
                     .set("av_offset", (self.offset * 1000.0).round() / 1000.0);
                 self.say(format!("Sync offset {:+.0} ms", self.offset * 1000.0), "");
             }
-            "song_synth" => self.toggle_song_synth(st),
             "monitor" => {
                 if let Some(e) = self.engine().cloned() {
                     let on = !e.monitor();
@@ -2628,21 +2535,10 @@ impl PlayerView {
         true
     }
 
-    /// The acts that carry a value or a sub-act ("stem:", "take:", "rec:", "part:", "tile:", "nota:" ...).
+    /// The acts that carry a value or a sub-act ("stem:", "part:", "tile:", "nota:" ...).
     fn act_prefixed(&mut self, st: &mut AppState, name: &str) {
         if let Some(what) = name.strip_prefix("stem:") {
             self.stem_action(st, what);
-        } else if let Some(what) = name.strip_prefix("take:") {
-            self.take_act(what);
-        } else if let Some(what) = name.strip_prefix("rec:") {
-            // R: record what you hear, pause, resume; Shift R or a click on the badge: stop and save (P23.9)
-            let said = match what {
-                "stop" => crate::recording::finish(st),
-                _ => crate::recording::press(st, crate::recording::Page::Player, &self.entry.display_title()),
-            };
-            if let Some((a, b)) = said {
-                self.say_for(a, b, 2.5);
-            }
         } else if let Some(rest) = name.strip_prefix("setvol:") {
             let mut it = rest.splitn(2, ':');
             if let (Some(kind), Some(v)) = (it.next(), it.next().and_then(|v| v.parse::<f32>().ok())) {
@@ -2748,13 +2644,6 @@ impl PlayerView {
         if key == Key::F1 || (matches!(key, Key::Questionmark | Key::Slash)) {
             return Some("shortcuts".into());
         }
-        // R: record what you hear, pause, resume (Shift R stops and saves); Ctrl R: a take of the loop, scored (D30)
-        if key == Key::R {
-            return Some(r_key(ctrl, shift).into());
-        }
-        if !ctrl && key == Key::B {
-            return Some("take:listen".into());
-        }
         if matches!(key, Key::Equals | Key::Plus) {
             return Some(if ctrl { "slower" } else { "faster" }.into());
         }
@@ -2843,13 +2732,10 @@ impl PlayerView {
             Key::A => "part",
             Key::Y => "lyrics",
             Key::H => "ear",
-            Key::E if !ctrl => "review",
-            Key::O if !ctrl => "continuous",
             Key::W => "nbn",
             Key::N => "nota:show",
             Key::M if shift && !ctrl => "song_click",
             Key::M => "monitor",
-            Key::G if !ctrl => "song_synth",
             Key::Num7 => "gvol-",
             Key::Num8 => "gvol+",
             Key::Num9 => "vol-",
@@ -2872,9 +2758,6 @@ impl PlayerView {
             } = ev
         {
             self.pick_menu = None; // (the right-click menu's own Esc)
-            return;
-        }
-        if self.review_event(ev) {
             return;
         }
         match ev {
@@ -3020,7 +2903,6 @@ impl PlayerView {
             // keep the job (its buffer is the engine's) but stop showing progress
         }
         self.update_song_audio();
-        self.update_song_synth();
         if self.countdown_until.is_some_and(|t0| Instant::now() >= t0) {
             self.countdown_until = None;
             self.transport.play();
@@ -3032,12 +2914,7 @@ impl PlayerView {
             && self.loop_due(prev, self.now())
         {
             self.loop_pass_done();
-            if self.continuous {
-                // straight on from the loop's start, as if the song went round
-                self.seek(a + self.offset);
-            } else {
-                self.seek_lead_in(a);
-            }
+            self.seek_lead_in(a);
             self.countdown_until = None;
         }
         self.loop_prev = Some(self.now());
@@ -3058,11 +2935,6 @@ impl PlayerView {
             self.dd_flush(); // (the last phrase's pass)
             self.record_completion(st);
             self.dd_save();
-            if self.loop_a.zip(self.loop_b).is_none() {
-                // (a run, not a loop reaching the end: saved with the last ones, its review ready for the card's
-                // Review)
-                self.record_review_run();
-            }
         }
         // what the input plays (P32): a bass's notes are read as a bass's
         let inst = st.instrument();
@@ -3085,8 +2957,6 @@ impl PlayerView {
         {
             let wall = Instant::now();
             let onsets = e.take_onsets();
-            // the coach reads each pluck's note, playing or not
-            self.take_frame(&e, &onsets); // (a take's guitar off the ring)
             if self.transport.playing() {
                 let (av, io) = (self.offset, self.input_offset);
                 self.scorer.feed(onsets.iter().filter_map(|o| {
@@ -3123,15 +2993,9 @@ impl PlayerView {
         self.dd_tick(); // (a phrase played through is a pass; a chart built for new levels is swapped in, P54.28)
         self.loop_resume();
         self.nbn_watch();
-        // (compared with the scorer's states last frame: `states` may carry a take's marks)
-        let before = std::mem::replace(
-            &mut self.judged_was,
-            self.scorer.groups.iter().map(|g| g.state).collect(),
-        );
-        self.states.clone_from(&self.judged_was);
-        self.arcade_notes(&before);
+        self.states.clear();
+        self.states.extend(self.scorer.groups.iter().map(|g| g.state));
         self.reveal_played();
-        self.take_tick(st);
     }
 
     /// Feed the tuner (and the note tile's "you:") from the guitar input.
@@ -3212,11 +3076,7 @@ impl PlayerView {
         self.dd_flush(); // (the phrases played through in this pass, before the loop goes round)
         self.loop_passes += 1;
         let acc = self.loop_pass_accuracy();
-        self.review_pass(acc);
-        self.continuous_pass(acc);
-        if !self.take.as_ref().is_some_and(take::Session::going) {
-            self.loop_pass_level(acc);
-        }
+        self.loop_pass_level(acc);
     }
 
     /// The loop pass's accuracy (hits, and half for late or early), None without notes in it or a guitar.
@@ -3250,24 +3110,16 @@ impl PlayerView {
     }
 
     /// After a loop pass: the ladder (P54.9, P54.13, D423): two clean passes in a row step the speed up 5% below
-    /// full speed and the difficulty up 10% at it; rough ones step back what it raised. In continuous mode only the
-    /// speed climbs (a new difficulty would reload the chart under the passes) and the score panel says the rest.
+    /// full speed and the difficulty up 10% at it; rough ones step back what it raised.
     fn loop_pass_level(&mut self, acc: Option<f64>) {
         let Some(acc) = acc else { return };
         let pc = |v: f64| (v * 100.0).round() as i64;
         let head = format!("Loop pass: {}%", pc(acc));
-        let quiet = self.continuous;
         if !self.practice.ladder_on || self.nbn {
-            if !quiet {
-                self.say(head, "");
-            }
+            self.say(head, "");
             return;
         }
-        let Some(key) = self
-            .loop_a
-            .zip(self.loop_b)
-            .map(|(a, b)| continuous::loop_key(a, b))
-        else {
+        let Some(key) = self.loop_a.zip(self.loop_b).map(|(a, b)| rules::loop_key(a, b)) else {
             return;
         };
         let speed = self.speed();
@@ -3276,10 +3128,10 @@ impl PlayerView {
         // at full speed the looped phrases go up a step (P54.28, D465), and the loop goes back to 85% to learn the
         // new notes (P54.39b, D577); the seek back to the loop's start shows them. Rough passes after it take the
         // notes back first.
-        let raised = (step == progress::Step::Level && !quiet)
+        let raised = (step == progress::Step::Level)
             .then(|| self.dd_raise_loop())
             .flatten();
-        let lowered = (step == progress::Step::Unlevel && !quiet)
+        let lowered = (step == progress::Step::Unlevel)
             .then(|| self.dd_lower_loop())
             .flatten();
         match step {
@@ -3330,14 +3182,13 @@ impl PlayerView {
                     format!("rough passes: fewer notes again, {}", lowered.unwrap_or_default()),
                 );
             }
-            _ if !quiet => {
+            _ => {
                 if state.is_empty() {
                     self.say(head, "");
                 } else {
                     self.say(format!("{head}  ·  "), state);
                 }
             }
-            _ => {}
         }
     }
 
@@ -3363,10 +3214,7 @@ impl PlayerView {
     /// left: its speed and where it started (P54.39b, D584; it forgot on close, D423). Once per loop while the song
     /// is open; a ladder already going this session wins.
     fn loop_resume(&mut self) {
-        let k = self
-            .loop_a
-            .zip(self.loop_b)
-            .map(|(a, b)| continuous::loop_key(a, b));
+        let k = self.loop_a.zip(self.loop_b).map(|(a, b)| rules::loop_key(a, b));
         if k == self.loop_seen {
             return;
         }
@@ -3396,40 +3244,16 @@ impl PlayerView {
         );
     }
 
-    /// The results card's next step: (the key's words, its action), or None for plain Play again. Under 60% with a
-    /// review: loop the part that cost most, slower; 90%+ below full speed: 10% faster.
+    /// The results card's next step: (the key's words, its action), or None for plain Play again. A run of 90% or
+    /// better below full speed: 10% faster.
     fn run_advice(&self) -> Option<(String, String)> {
-        let r = self.review.as_ref()?;
-        let acc = r.accuracy();
-        let pc = |v: f64| (v * 100.0).round() as i64;
-        if acc < 0.6
-            && let Some((_, _, v)) = self.worst_part_loop()
-        {
-            let name = r
-                .list
-                .first()
-                .and_then(|&i| r.parts.get(i))
-                .map(|p| p.name.clone())?;
-            return Some((format!("Loop {name} at {}%", pc(v)), "sum_worst".into()));
-        }
         let sp = self.speed();
-        if acc >= 0.9 && sp < 1.0 - 1e-6 {
+        if self.scorer.accuracy() >= 0.9 && sp < 1.0 - 1e-6 {
             let v = ((sp + 0.1).min(1.0) * 20.0).round() / 20.0;
-            return Some((format!("Play it at {}%", pc(v)), "sum_faster".into()));
+            let pc = (v * 100.0).round() as i64;
+            return Some((format!("Play it at {pc}%"), "sum_faster".into()));
         }
         None
-    }
-
-    /// The costliest part of the run's review as a loop: (start, end, speed to loop it at: 70% of the run's, on
-    /// the 5% grid, 10% lower when the run was already that slow, 40% at the least).
-    fn worst_part_loop(&self) -> Option<(f64, f64, f64)> {
-        let r = self.review.as_ref()?;
-        let part = r.parts.get(*r.list.first()?)?;
-        let pl = part.place();
-        let sp = self.speed();
-        let v = if sp > 0.75 { 0.7 } else { sp - 0.1 };
-        let v = ((v * 20.0).round() / 20.0).clamp(0.4, 1.0);
-        Some((pl.start, pl.end, v))
     }
 
     /// The results card closed (as Esc does).
@@ -3447,7 +3271,7 @@ impl PlayerView {
         let Some(l) = self
             .loop_a
             .zip(self.loop_b)
-            .and_then(|(a, b)| self.practice.ladders.get(&continuous::loop_key(a, b)))
+            .and_then(|(a, b)| self.practice.ladders.get(&rules::loop_key(a, b)))
         else {
             return String::new();
         };
@@ -3578,11 +3402,6 @@ impl PlayerView {
         self.pick_menu = None;
         self.shot_menu = None;
         self.tab.sel = None;
-        self.take = None;
-        // (the review page and its history menu stayed up from 36_review_history into every player shot after it:
-        // 13h-13l, 18, 19, 70-72 showed the review, P37.4)
-        self.review = None;
-        self.continuous = false;
         self.nbn = false;
         self.waiting = None;
         self.set_ear(false);
@@ -3883,16 +3702,13 @@ impl PlayerView {
                     self.set_ear(true);
                 }
                 "chips_none" => {}
-                // the row's three keys on (P54.26): note by note (not waiting yet), recording, a review waiting;
-                // and note by note's and rec's keys under the pointer (off)
+                // note by note's key on (P54.26, not waiting yet); and under the pointer (off)
                 "keys_on" => {
                     self.size_pop = false;
                     self.transport.pause();
                     self.nbn = true;
-                    let dir = st.config.recordings_dir(&st.data.root);
-                    st.rec.stage(&dir, "recording", &self.entry.display_title());
                 }
-                "nbn_hover" | "rec_hover" => self.transport.pause(),
+                "nbn_hover" => self.transport.pause(),
                 "indicators" => {
                     // everything the shortcuts light at once: muted, transposed, a loop, the lamps, a key's flash
                     if let Some(e) = self.engine() {
@@ -3909,14 +3725,6 @@ impl PlayerView {
                     self.say_for("Pitch ", "+1 semitone", 30.0);
                 }
                 "shortcuts" => self.shortcuts = true,
-                // the synth guitar's key on, and being prepared (P23.11)
-                "song_synth" => self.song_synth.shot = Some(1.0),
-                "song_synth_prep" => self.song_synth.shot = Some(0.4),
-                "recording" | "rec_paused" | "rec_saved" => {
-                    let dir = st.config.recordings_dir(&st.data.root);
-                    let what = what.strip_prefix("rec_").unwrap_or(what);
-                    st.rec.stage(&dir, what, &self.entry.display_title());
-                }
                 "toast" => {
                     self.transport.pause();
                     self.say_for(
@@ -3937,36 +3745,6 @@ impl PlayerView {
                 }
                 "slowing" => self.shot_stretch = Some(0.42),
                 "results_practice" | "no_audio" => self.shot_song_end(st, what),
-                // the run's review (P29.1): a run with a few rough stretches, its page or a spot being practised
-                "review" | "review_spot" | "review_continuous" | "review_history" => {
-                    self.shot_song_end(st, "results");
-                    self.stage_review(what);
-                }
-                // the footer's review key (P37.8): three saved runs and its menu up, or none (dimmed, its tip)
-                "review_key" | "review_key_none" => {
-                    self.transport.pause();
-                    self.review = None;
-                    self.runs = if what == "review_key" {
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map_or(0.0, |d| d.as_secs_f64());
-                        [(600.0, 0.93), (3600.0 * 20.0, 0.81), (3600.0 * 50.0, 0.57)]
-                            .map(|(ago, acc)| history::SavedRun {
-                                at: now - ago,
-                                acc,
-                                notes: Vec::new(),
-                                gist: None,
-                            })
-                            .to_vec()
-                    } else {
-                        // (nothing played yet either: notes judged would light the key, E reviews them)
-                        for g in &mut self.scorer.groups {
-                            g.state = None;
-                        }
-                        Vec::new()
-                    };
-                    self.runs_for = self.history_key();
-                }
                 "restart_hover" => self.transport.pause(),
                 // the results card closed (its x or Esc, P23.12): the page under it, stopped at the end
                 "results_closed" => {
@@ -3991,10 +3769,6 @@ impl PlayerView {
                 }
                 "ear" => self.set_ear(true),
                 "nbn" | "nbn_wrong" => self.nbn_shot(what == "nbn_wrong"),
-                w if w.starts_with("take_") => {
-                    self.transport.pause();
-                    self.stage_take(w);
-                }
                 _ => {}
             },
             Some(Page::Results) => self.shot_song_end(st, "results"),
@@ -4018,8 +3792,6 @@ impl PlayerView {
                 self.result_scored = true;
                 self.result_rank = rank;
                 self.new_best = best;
-                // (and its review, which the shot before cleared: else no Review key on a repeat, P53.3)
-                self.make_review();
             }
             None => {
                 self.run_scored = true;
@@ -4080,10 +3852,6 @@ impl PlayerView {
             }
             Page::PlayerAt("nbn_hover") => (self.nbn_rect != Rect::NOTHING)
                 .then(|| pos2(self.nbn_rect.max.x - px(10.0), self.nbn_rect.center().y)),
-            Page::PlayerAt("rec_hover") => (self.rec_rect != Rect::NOTHING)
-                .then(|| pos2(self.rec_rect.max.x - px(10.0), self.rec_rect.center().y)),
-            Page::PlayerAt("review_key" | "review_key_none") => (self.review_rect != Rect::NOTHING)
-                .then(|| pos2(self.review_rect.max.x - px(10.0), self.review_rect.center().y)),
             _ => None,
         }
     }
@@ -4091,7 +3859,8 @@ impl PlayerView {
     /// A line in practice.jsonl for the time played since the last one (`acc`: a whole run's accuracy).
     pub fn log_practice(&mut self, acc: Option<f64>) {
         let secs = self.clock.take();
-        if let Some(root) = self.reviews_path.parent() {
+        {
+            let root = &self.data_root;
             let (speed, level) = (self.speed(), self.run_level());
             playclock::log(root, &self.sid, &self.part_name, secs, speed, level, acc);
         }
@@ -4172,13 +3941,9 @@ impl PlayerView {
         crate::repaint::request(&ctx, self.motion());
         if self.overlay_up() {
             if self.backdrop.ready(&ctx) {
-                // the song has ended (or is held under the review), so what's under the card doesn't change
+                // the song has ended, so what's under the card doesn't change
                 self.backdrop.draw(ui.painter(), area);
-                if self.review_open() {
-                    self.draw_review(ui, area);
-                } else {
-                    self.draw_summary(ui, st, area);
-                }
+                self.draw_summary(ui, st, area);
                 let acts = std::mem::take(&mut self.acts);
                 for a in acts {
                     self.act(st, &a);
@@ -4225,10 +3990,7 @@ impl PlayerView {
             vec2(px(10.0), well.height()),
         );
         self.well = well;
-        let synth_t = self
-            .engine()
-            .and_then(|e| self.synth.position(e))
-            .or_else(|| self.take_listen_pos());
+        let synth_t = self.engine().and_then(|e| self.synth.position(e));
         let numerals = self.chart.key.filter(|_| self.chord_numerals);
         // (below full: the phrases' level ticks, and the notes left out faded, P54.39b)
         let ghost = self.dd_ghost(self.tab_faded && !self.ear);
@@ -4279,7 +4041,6 @@ impl PlayerView {
         for a in tab_acts {
             self.tab_act(a);
         }
-        self.draw_take_overlay(ui); // (a take's "your tab")
         self.draw_tab_tools(ui, well);
         if !self.tab_dock_panels.is_empty() {
             // the full-screen tab's dock, over the tab (placed after it, D681)
@@ -4296,12 +4057,6 @@ impl PlayerView {
             self.draw_aside(ui, st, aside, now);
         }
         self.draw_states(ui, well);
-        let strip = self.draw_review_strip(ui, well);
-        let plate = self.draw_continuous(ui, well, strip.map(|r| r.min.y));
-        // continuous mode's score panel, beside the strip (or the passes' plate)
-        if let Some(r) = strip.or(plate) {
-            self.draw_arcade(ui, r.max.x + px(10.0), r.max.y, area);
-        }
         if self.sec_menu.is_some() {
             if self.overlay_up() {
                 self.sec_menu = None; // (it closes under the results, as in the Python app)
@@ -4309,10 +4064,6 @@ impl PlayerView {
                 self.draw_section_menu(ui);
             }
         }
-        if self.tab_full || self.overlay_up() {
-            self.review_rect = Rect::NOTHING;
-        }
-        self.draw_review_menu(ui);
         if self.overlay_up() {
             self.size_pop = false;
         }
@@ -4542,10 +4293,6 @@ impl PlayerView {
                     "from 70%, 5% faster after two clean passes  ·  Space plays",
                     3.0,
                 );
-            }
-            pick::Item::Take => {
-                select_bar(self);
-                self.take_record_loop();
             }
             pick::Item::LoopSection => {
                 if let Some((i, name)) = menu.section.clone() {
@@ -5646,8 +5393,6 @@ impl PlayerView {
             self.acts.push("play".into());
         }
         self.draw_restart_key(ui, cradle);
-        // recording what you hear (R) adds its badge to the lamps' row (P23.9), in the label line (P54.37, D549)
-        let rec = st.rec.status();
         // the volumes: your guitar, then the song
         let song = self.draw_knob_unit(
             ui,
@@ -5826,8 +5571,8 @@ impl PlayerView {
             let x = left.max.x + if left.width() > 0.0 { px(10.0) } else { 0.0 };
             // (kept while the row fits beside it with the keys' names and the chips' short words: it goes before
             // they do, P54.39a, D561)
-            let items = self.lamps_items(ui, rec);
-            let need = footer_keys::row_w(&ctx, &items, footer_keys::FITS[footer_keys::KEEP_BAR]);
+            let items = self.lamps_items(ui);
+            let need = footer_keys::row_w(&items, footer_keys::FITS[footer_keys::KEEP_BAR]);
             let room_for_keys = || {
                 let lw = text::width(&ctx, &label, Style::new(13.0, 500, th.caption)).min(third);
                 x + lw + 2.0 * px(footer_keys::LINE_CLEAR) + need <= right.min.x
@@ -5851,7 +5596,7 @@ impl PlayerView {
         let line_y = top + text::line_height(&ctx, Style::new(13.0, 700, th.text)) / 2.0;
         let span = footer_keys::label_line_span(left.max.x, right.min.x);
         self.label_line = (left.max.x, right.min.x);
-        self.draw_lamps_row(ui, r, snap(line_y), span, rec);
+        self.draw_lamps_row(ui, r, snap(line_y), span);
         let _ = st;
     }
 
@@ -6186,13 +5931,6 @@ impl PlayerView {
         if kr.clicked() {
             self.acts.push("shortcuts".into());
         }
-        if self.take_panel_up() {
-            // a take: its card (Close goes back to the tiles)
-            self.tile_rects.clear();
-            let full = Rect::from_min_max(area.min, btn.max);
-            self.draw_take_panel(ui, full);
-            return;
-        }
         if self.show_controls {
             self.tile_rects.clear();
             self.draw_controls(ui, st, area);
@@ -6223,7 +5961,7 @@ impl PlayerView {
         let ctx = ui.ctx().clone();
         let pad = px(16.0);
         // the card's one action is the one that can help (P54.7): the sound settings when the engine is down, the
-        // keys when the file needs them, else the synth guitar (a damaged file can't be fixed in Settings)
+        // keys when the file needs them; a damaged file can't be fixed in Settings
         let plain = plain_audio_error(&self.audio_error);
         let (why, then, action): (String, &str, Option<(&str, &str, &str)>) = if self.engine().is_none() {
             (
@@ -6247,8 +5985,8 @@ impl PlayerView {
         } else {
             (
                 format!("{}.", capitalised(&plain)),
-                "The chart plays silently; the synth guitar can play the part.",
-                (!self.song_synth.on).then_some(("Play it on the synth guitar", "G", "song_synth")),
+                "The chart plays silently.",
+                None,
             )
         };
         let lines: Vec<String> = text::wrap(
@@ -6532,9 +6270,9 @@ impl PlayerView {
         );
     }
 
-    /// The results card or the review is up, over the blurred player.
+    /// The results card is up, over the blurred player.
     fn overlay_up(&self) -> bool {
-        self.review_open() || self.summary_up()
+        self.summary_up()
     }
 
     /// The results are up: the song ran to its end with something played.
@@ -6562,9 +6300,7 @@ impl PlayerView {
         // the best runs with repeats folded into one row (P37.6d)
         let best = runstats::collapse_runs(&top);
         let stats = self.run_stats();
-        // what to do next (P54.13, the teacher's review: an 11% run's main key was "Play again"): a weak run loops
-        // its costliest part slower, a clean slow one goes faster; a row of its own over the keys, Play again
-        // beside Review on Space
+        // what to do next (P54.13): a clean slow run goes faster; a row of its own over the keys, Play again on Space
         let advice = self.run_advice();
         let (w, h) = (snap(area.width()), snap(area.height()));
         let pw = pixels(to_px(620.0).min(ipx(w) - to_px(40.0)).trunc() as f32);
@@ -6790,7 +6526,6 @@ impl PlayerView {
                 format!("other speeds: {others}")
             };
             summary_line(&p, &[(line, th.caption, 600)], pos2(sx, ly), line_w);
-            ly = snap(ly + px(19.0));
         } else if !scored {
             for line in text::wrap(
                 &ctx,
@@ -6839,29 +6574,6 @@ impl PlayerView {
                         ),
                         (" on your old best".into(), th.text_2, 500),
                     ],
-                    pos2(sx, ly),
-                    line_w,
-                );
-                ly = snap(ly + px(19.0));
-            }
-        }
-        // the change since the last run (any run saved, scored or practice: the same notes, so it compares)
-        if let Some(last) = stats.last_acc {
-            let d = ((stats.acc - last) * 100.0).round() as i64;
-            let (num, col) = match d {
-                0 => ("same accuracy".to_string(), th.text),
-                d if d > 0 => (format!("+{d}%"), th.hit),
-                d => (format!("\u{2212}{}%", -d), th.miss),
-            };
-            let tail = if d == 0 {
-                " as your last run"
-            } else {
-                " on your last run"
-            };
-            if ly <= y + px(146.0) {
-                summary_line(
-                    &p,
-                    &[(num, col, 800), (tail.into(), th.text_2, 500)],
                     pos2(sx, ly),
                     line_w,
                 );
@@ -7019,34 +6731,7 @@ impl PlayerView {
         let next = advice;
         let lib_w = snap(button_w(&ctx, "Library", "⌫", 15.0, false) + px(20.0));
         let lib = Rect::from_min_size(ipos(rx - lib_w, y), vec2(lib_w, px(54.0)));
-        // the run's review (P29.1): where the notes went, to practise
-        let rev_w = if self.review.is_some() {
-            snap(button_w(&ctx, "Review", "E", 15.0, true) + px(20.0))
-        } else {
-            0.0
-        };
-        let rev = Rect::from_min_size(ipos(lib.min.x - px(14.0) - rev_w, y), vec2(rev_w, px(54.0)));
-        let again_end = if rev_w > 0.0 { rev.min.x } else { lib.min.x };
-        let again = Rect::from_min_size(pos2(lx, y), vec2(snap(again_end - px(14.0) - lx), px(54.0)));
-        if rev_w > 0.0
-            && button(
-                ui,
-                rev,
-                "sum-review",
-                "Review",
-                "E",
-                ButtonStyle {
-                    icon: Some(Icon::Search),
-                    accent: self.review.as_ref().is_some_and(|r| !r.list.is_empty()),
-                    size: 15.0,
-                    r: Some(17.0),
-                    ..Default::default()
-                },
-            )
-            .clicked()
-        {
-            self.acts.push("review".into());
-        }
+        let again = Rect::from_min_size(pos2(lx, y), vec2(snap(lib.min.x - px(14.0) - lx), px(54.0)));
         if button(
             ui,
             again,
@@ -7345,14 +7030,6 @@ mod tests {
         assert_eq!(f(80.0), TransposeForm::Compact);
         assert_eq!(f(79.0), TransposeForm::Hidden);
         assert_eq!(f(0.0), TransposeForm::Hidden);
-    }
-
-    #[test]
-    fn the_rec_key_is_r() {
-        assert_eq!(super::r_key(false, false), super::hud::REC_ACT);
-        assert_eq!(super::hud::REC_ACT, "rec:press");
-        assert_eq!(super::r_key(false, true), "rec:stop");
-        assert_eq!(super::r_key(true, false), "take:record");
     }
 
     #[test]

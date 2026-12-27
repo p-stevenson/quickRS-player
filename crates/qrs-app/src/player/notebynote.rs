@@ -98,11 +98,6 @@ impl PlayerView {
     /// Every frame: when the song reaches a note still to be played, stop it there. The guitar lost while the song waits lets
     /// it play on (as the song keeps time without it).
     pub(super) fn nbn_watch(&mut self) {
-        if self.take.as_ref().is_some_and(super::take::Session::going) {
-            // (a take is played through: the mode stands aside until it's over)
-            self.nbn_release(true);
-            return;
-        }
         if !self.has_input() {
             self.nbn_release(true);
             return;

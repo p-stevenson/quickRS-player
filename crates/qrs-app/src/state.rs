@@ -73,8 +73,8 @@ pub struct AppState {
     pub audio_mode: AudioMode,
     pub previewer: Previewer,
     pub toast: Option<(String, Instant)>,
-    /// Recording what you hear (P23.9): one recorder for the song player and the amp room.
-    pub rec: crate::recording::Recording,
+    /// The last file saved, for its notice over the page.
+    pub saved: crate::saved::Saved,
     /// Checks for a newer release, and installs it (P20.1, D36).
     pub updater: crate::update::Updater,
     /// The open song's part: its tuning (offsets per string), capo and whether it's a bass part (P54.39d: the
@@ -100,8 +100,6 @@ impl AppState {
             None
         };
         let first_run = !data.config().is_file();
-        // reviews.json read on a thread from now (Home's Carry on card asks for it soon: P54.39c, D591)
-        crate::player::history::preload(&data.root.join("reviews.json"));
         let mut config = Config::load(data.config());
         // a new version's first start: the user's files as the old version left them (P54.39c, D594; Update now
         // made one already, before swapping: not twice)
@@ -231,7 +229,7 @@ impl AppState {
             audio,
             audio_mode,
             previewer,
-            rec: Default::default(),
+            saved: Default::default(),
             toast: if unreadable.is_empty() {
                 migrated.map(|r| {
                     (
@@ -299,7 +297,7 @@ impl AppState {
             audio_mode: AudioMode::Off,
             previewer: Previewer::new(None, keys),
             toast: None,
-            rec: Default::default(),
+            saved: Default::default(),
             updater: crate::update::Updater::new(None),
             song_tuning: None,
             data,
@@ -878,7 +876,6 @@ fn backup_on_new_version(data: &DataDir, config: &Config) {
 /// Settings › About's Restore: the backup's files put back (what's there now backed up first), this session kept
 /// from saving over them, and quickRS started again on them. Returns how many files came back.
 pub fn restore_backup(st: &mut AppState, b: &qrs_library::backup::Backup) -> Result<usize, String> {
-    crate::player::history::flush_all();
     let done = qrs_library::backup::restore(&st.data.backups(), &st.data.root, b, env!("CARGO_PKG_VERSION"))
         .map_err(|e| e.to_string())?;
     crate::applog::write(&format!(
@@ -890,7 +887,6 @@ pub fn restore_backup(st: &mut AppState, b: &qrs_library::backup::Backup) -> Res
     let why = "restored from a backup: quickRS is starting again".to_string();
     st.config.unreadable = Some(why.clone());
     st.userdata.unreadable = Some(why);
-    crate::player::history::forget(&st.data.root.join("reviews.json"));
     st.updater.restart_now();
     Ok(done.len())
 }

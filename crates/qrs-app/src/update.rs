@@ -1278,10 +1278,10 @@ pub fn act(st: &mut crate::state::AppState, what: &str) {
         "page" => open_url(RELEASES_PAGE),
         "bug" => open_url(&bug_report_url()),
         "log" => match crate::applog::path() {
-            Some(p) if p.exists() => crate::recording::reveal(&p),
+            Some(p) if p.exists() => crate::saved::reveal(&p),
             Some(p) => {
                 if let Some(dir) = p.parent() {
-                    crate::recording::open_dir(dir);
+                    crate::saved::open_dir(dir);
                 }
             }
             None => {}

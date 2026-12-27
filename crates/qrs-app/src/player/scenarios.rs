@@ -1,8 +1,8 @@
 //! Practice scenarios (new in quickRS, P37.11, owner request; D119-D121): the real player on the null audio devices
 //! with a synthetic part, driven as a user drives it (keys through `handle`, clicks as the acts they send, the
 //! tab's drag as its `TabAct`), the clock stepped by hand, and the state checked after each step. Each test is
-//! one combination of the practice features (the loop / selection range, speed, the review, takes, note by note,
-//! ear mode, continuous, the count-in, seeking, restart, the sections menu) and what the rules (rules.rs) say it
+//! one combination of the practice features (the loop / selection range, speed, note by note,
+//! ear mode, the count-in, seeking, restart, the sections menu) and what the rules (rules.rs) say it
 //! must do.
 
 use std::sync::Arc;
@@ -43,7 +43,7 @@ fn part() -> qrs_formats::Arrangement {
             measure: if i % 4 == 0 { (i / 4) as i32 + 1 } else { -1 },
         })
         .collect();
-    // a riff that repeats every two bars, so the review finds its parts
+    // a riff that repeats every two bars
     for i in 0..BARS * 4 {
         let fret = [3, 5, 7, 5, 3, 5, 8, 7][i % 8];
         a.notes
@@ -359,49 +359,16 @@ impl H {
             });
         }
     }
-
-    /// A whole run played to the end (rough in the chorus), the song stopped there: its review saved.
-    pub fn a_run(&mut self) {
-        self.played_to(100.0, (34.0, 40.0));
-        let d = self.p.transport.duration();
-        self.p.transport.seek(d);
-        self.p.transport.pause();
-        self.p.countdown_until = None;
-        self.tick(0.1);
-        assert!(self.p.review.is_some(), "the run's review is made");
-        // back on the song: the results card closed
-        self.act("summary_close");
-    }
-
-    /// Play from where it is (Space), through any count-in.
-    pub fn play(&mut self) {
-        self.key(Key::Space);
-        self.settle();
-    }
 }
 
 // -- the count-in (D121) ---------------------------------------------------------------------------------------
 
 #[test]
-fn countdown_on_counts_in_everywhere() {
+fn a_song_opens_counting_in() {
     let mut h = H::new();
     assert!(h.counting(), "a song opens counting in");
     h.settle();
     assert!(h.playing());
-    // a review spot from stopped
-    h.a_run();
-    h.key(Key::E);
-    assert!(h.p.review_open());
-    h.key(Key::Enter);
-    assert!(h.range().is_some());
-    assert!(h.counting(), "a review spot from stopped counts in");
-    h.settle();
-    assert!(h.playing());
-    // continuous from stopped
-    h.key(Key::Space);
-    assert!(!h.playing());
-    h.key(Key::O);
-    assert!(h.counting(), "continuous from stopped counts in");
 }
 
 #[test]
@@ -409,33 +376,9 @@ fn countdown_off_never_counts_in() {
     let mut h = H::with(|c| c.set("countdown", false));
     assert!(!h.counting(), "the song starts without a count-in");
     assert!(h.playing(), "and plays at once");
-    // a review spot from stopped
-    h.a_run();
-    h.key(Key::E);
-    h.key(Key::Enter);
-    assert!(!h.counting(), "a review spot: no count-in");
-    assert!(h.playing());
-    // continuous from stopped
-    h.key(Key::Space);
-    h.key(Key::O);
-    assert!(!h.counting(), "continuous: no count-in");
-    assert!(h.playing());
-    // the review's whole song
-    h.key(Key::Space);
-    h.key(Key::E);
-    h.act("review:whole");
-    assert!(!h.counting(), "the whole song: no count-in");
-    assert!(h.playing());
     // a seek while playing plays on; a loop going round doesn't count in
     h.act("fwd1");
     assert!(h.playing() && !h.counting());
-    // a take
-    h.key(Key::Space);
-    h.key(Key::L);
-    h.ctrl(Key::R);
-    assert!(h.p.take.is_some(), "{}", h.toast());
-    assert!(!h.counting(), "a take: no count-in");
-    assert!(h.playing());
 }
 
 #[test]
@@ -551,42 +494,18 @@ fn a_clean_loop_below_full_speed_steps_the_speed_up() {
 }
 
 #[test]
-fn the_review_stops_the_selection_playing() {
-    let mut h = H::new();
-    h.settle();
-    h.a_run();
-    h.select(16.0, 24.0);
-    h.key(Key::P);
-    assert_ne!(h.p.synth.state, SynthState::Idle);
-    h.key(Key::E);
-    assert!(h.p.review_open());
-    assert_eq!(
-        h.p.synth.state,
-        SynthState::Idle,
-        "nothing plays under the review"
-    );
-    h.key(Key::Escape);
-    assert_eq!(h.range(), Some((16.0, 24.0)), "the selection's range as it was");
-}
-
-#[test]
 fn the_countdown_key_switches_it_everywhere_and_is_kept() {
     let mut h = H::new();
     h.settle();
     h.act("countdown");
     assert!(!h.st.config.bool("countdown", true), "kept in the config");
     assert!(h.toast().contains("off"), "{}", h.toast());
-    h.key(Key::Space);
-    h.key(Key::L);
-    h.key(Key::O);
-    assert!(!h.counting());
-    assert!(h.playing());
+    assert!(
+        !h.counting() && h.playing(),
+        "off while counting in: it plays at once"
+    );
     h.act("countdown");
     assert!(h.st.config.bool("countdown", false));
-    h.key(Key::O); // continuous off
-    h.key(Key::Space); // stop
-    h.key(Key::O); // and on again: counts in
-    assert!(h.counting(), "on again: it counts in again");
 }
 
 #[test]
@@ -601,28 +520,6 @@ fn a_seek_during_the_count_in_counts_in_from_there() {
 }
 
 // -- speed (D120) ----------------------------------------------------------------------------------------------
-
-#[test]
-fn speed_keys_work_while_the_review_is_up() {
-    let mut h = H::new();
-    h.settle();
-    h.a_run();
-    h.key(Key::E);
-    assert!(h.p.review_open());
-    h.ctrl(Key::Equals); // slower
-    assert!(
-        h.speed() < 0.999,
-        "the speed changes under the review: {}",
-        h.speed()
-    );
-    h.key(Key::Enter); // play the spot
-    h.settle();
-    assert!(h.speed() < 0.999, "the spot plays at the speed set");
-    let s = h.speed();
-    h.ctrl(Key::Equals);
-    h.settle();
-    assert!(h.speed() < s, "and slows down while it plays");
-}
 
 #[test]
 fn the_selection_player_follows_the_speed() {
@@ -734,168 +631,6 @@ fn restart_while_looping_restarts_the_loop() {
     assert!(h.now() < 0.05, "without a loop, the song's start");
 }
 
-// -- the review (D120, D121) -----------------------------------------------------------------------------------
-
-#[test]
-fn opening_and_closing_the_review_returns_to_where_you_were() {
-    let mut h = H::new();
-    h.settle();
-    h.a_run();
-    h.p.transport.seek(20.0);
-    h.key(Key::L);
-    h.play();
-    let at = h.now();
-    h.key(Key::E);
-    assert!(h.p.review_open());
-    assert!(!h.playing(), "the review pauses");
-    h.key(Key::E);
-    assert!(!h.p.review_open());
-    assert_eq!(h.range(), Some((16.0, 32.0)), "the loop as it was");
-    assert!((h.now() - at).abs() < 0.05, "the same place");
-    h.settle();
-    assert!(h.playing(), "and playing again, as it was");
-}
-
-#[test]
-fn leaving_a_review_spot_gives_back_your_loop() {
-    let mut h = H::new();
-    h.settle();
-    h.a_run();
-    h.p.transport.seek(20.0);
-    h.key(Key::L);
-    h.key(Key::E);
-    h.key(Key::Enter);
-    let spot = h.range();
-    assert!(spot.is_some() && spot != Some((16.0, 32.0)), "{spot:?}");
-    h.act("review:leave");
-    assert_eq!(h.range(), Some((16.0, 32.0)), "your loop back");
-}
-
-#[test]
-fn the_review_during_a_take_says_so() {
-    let mut h = H::new();
-    h.settle();
-    h.a_run();
-    h.key(Key::L);
-    h.ctrl(Key::R);
-    assert!(h.p.take.as_ref().is_some_and(|s| s.going()), "{}", h.toast());
-    h.key(Key::E);
-    assert!(!h.p.review_open(), "not over a take");
-    assert!(h.toast().contains("waits for the take"), "{}", h.toast());
-}
-
-#[test]
-fn the_review_while_note_by_note_waits() {
-    let mut h = H::new();
-    h.settle();
-    h.a_run();
-    h.p.transport.seek(0.0);
-    h.p.scorer.reset_from(0.0);
-    h.key(Key::W);
-    assert!(h.p.nbn);
-    h.play();
-    h.tick(0.5);
-    assert!(h.p.waiting.is_some(), "waiting at the first note");
-    h.key(Key::E);
-    assert!(h.p.review_open());
-    assert!(h.p.waiting.is_none());
-    h.key(Key::E);
-    assert!(h.p.nbn, "note by note still on");
-}
-
-// -- takes -----------------------------------------------------------------------------------------------------
-
-#[test]
-fn a_take_in_a_loop_at_seventy_percent() {
-    let mut h = H::new();
-    h.settle();
-    h.p.transport.seek(20.0);
-    h.key(Key::L);
-    for _ in 0..6 {
-        h.ctrl(Key::Equals);
-    }
-    h.settle();
-    let speed = h.speed();
-    assert!((speed - 0.7).abs() < 0.051, "{speed}");
-    h.ctrl(Key::R);
-    let s = h.p.take.as_ref().expect("a take");
-    assert!((s.speed - speed).abs() < 1e-9);
-    assert_eq!((s.a, s.b), (16.0, 32.0));
-    assert!(h.counting());
-    h.settle();
-    assert!(h.playing());
-    assert_eq!(h.range(), Some((16.0, 32.0)));
-}
-
-#[test]
-fn a_take_with_note_by_note_on_says_it_stands_aside() {
-    let mut h = H::new();
-    h.settle();
-    h.key(Key::W);
-    h.key(Key::L);
-    h.ctrl(Key::R);
-    assert!(h.p.take.is_some());
-    assert!(h.toast().contains("note by note"), "{}", h.toast());
-}
-
-#[test]
-fn listening_back_then_seeking_stops_listening() {
-    let mut h = H::new();
-    h.settle();
-    h.p.transport.seek(30.0);
-    h.p.stage_take("take");
-    h.p.transport.pause();
-    h.key(Key::B);
-    assert!(h.p.take.as_ref().is_some_and(|s| s.listening()));
-    h.act("fwd1");
-    assert!(
-        !h.p.take.as_ref().is_some_and(|s| s.listening()),
-        "a seek stops listening back"
-    );
-}
-
-#[test]
-fn listening_back_follows_the_speed() {
-    let mut h = H::new();
-    h.settle();
-    h.p.transport.seek(30.0);
-    h.p.stage_take("take");
-    h.p.transport.pause();
-    h.ctrl(Key::Equals);
-    h.tick(0.6);
-    h.key(Key::B);
-    let l = h.p.take.as_ref().and_then(|s| s.listen_speed());
-    assert!(
-        l.is_some_and(|v| (v - h.speed()).abs() < 1e-9),
-        "{l:?} vs {}",
-        h.speed()
-    );
-}
-
-#[test]
-fn a_takes_tab_in_continuous_mode_doesnt_score_the_game_again() {
-    let mut h = H::new();
-    h.settle();
-    h.p.transport.seek(30.0);
-    h.p.stage_take("take"); // its stretch looped, "your tab" up
-    h.p.transport.pause();
-    h.p.continuous = true;
-    let (a, b) = h.range().expect("the take's loop");
-    // the scorer judged the stretch; the take couldn't check those notes (none on "your tab")
-    h.played_to(b, (0.0, 0.0));
-    let marks: Vec<(usize, Option<Judgement>)> = (h.p.scorer.groups.iter().enumerate())
-        .filter(|(_, g)| g.t >= a && g.t < b)
-        .map(|(i, _)| (i, None))
-        .collect();
-    assert!(!marks.is_empty());
-    h.p.take.as_mut().expect("a take").set_marks(marks);
-    h.tick(0.1);
-    assert!(h.p.take.as_ref().is_some_and(|s| s.overlay));
-    let total = h.p.arcade.total;
-    h.tick(0.5);
-    assert_eq!(h.p.arcade.total, total, "the same notes don't score every frame");
-}
-
 // -- modes -----------------------------------------------------------------------------------------------------
 
 #[test]
@@ -914,22 +649,6 @@ fn ear_mode_and_a_loop() {
         h.p.revealed.iter().filter(|r| **r).count() >= shown,
         "found notes stay found"
     );
-}
-
-#[test]
-fn continuous_needs_a_range_and_goes_with_it() {
-    let mut h = H::new();
-    h.settle();
-    h.key(Key::O);
-    assert!(!h.p.continuous);
-    h.key(Key::L);
-    h.key(Key::O);
-    assert!(h.p.continuous);
-    h.key(Key::Backslash);
-    assert!(!h.p.continuous, "no range, no continuous");
-    h.select(16.0, 24.0);
-    h.key(Key::O);
-    assert!(h.p.continuous, "a selection is a range for continuous too");
 }
 
 /// P37.6b (D135; a plate on the tab since P54.37, D547): the tab's toolbar, drawn at 1100 x 700 and 1440 x 900 (and in full-screen
@@ -1524,14 +1243,6 @@ fn note_by_note_holds_the_levels_and_a_run_is_kept_at_the_tenth_below() {
         h.st.config.bool("auto_level", false) && h.st.config.bool("speed_ladder", false),
         "the old keys follow"
     );
-    h.key(Key::O);
-    assert!(
-        h.p.continuous && !h.p.dd_counting(),
-        "continuous mode holds the levels"
-    );
-    h.ctrl(Key::ArrowUp);
-    assert!(h.toast().contains("holds still"), "{}", h.toast());
-    assert_eq!(levels(&h).1, [2; 8]);
     // a whole run with a phrase raised on the way: kept at the level it was played at, rounded down
     let mut h = H::with_ladder(medium);
     h.settle();
@@ -1725,7 +1436,7 @@ fn layout_a_regions_never_overlap_and_the_tab_is_taller() {
         }
         // the keys' row: in the footer, under the well, its items apart
         let keys = h.p.keys_row.clone();
-        assert_eq!(keys.len(), 3, "{tag}: note by note, rec, review");
+        assert_eq!(keys.len(), 1, "{tag}: note by note");
         for k in &keys {
             assert!(k.min.y > well.max.y + 8.0 && k.max.y < ht - 20.0, "{tag}: {k:?}");
             assert!(k.min.x >= well.min.x && k.max.x <= well.max.x, "{tag}: {k:?}");
@@ -1825,8 +1536,8 @@ fn row_h_foot(h: &H) -> f64 {
 }
 
 /// P54.37: every control that moved still does what it did: the song card's back key, favourite star, part pill and
-/// speed knob; the tab's plate (view, size card, full screen); the keys' row in the footer (note by note, rec,
-/// review); Esc still goes back to the library.
+/// speed knob; the tab's plate (view, size card, full screen); the keys' row in the footer (note by note);
+/// Esc still goes back to the library.
 #[test]
 fn every_moved_control_still_sends_its_act() {
     let mut h = H::new();
@@ -1888,16 +1599,11 @@ fn every_moved_control_still_sends_its_act() {
     draw_at(&mut h, w, ht, 2);
     // the keys' row in the footer's label line
     let keys = h.p.keys_row.clone();
-    for (k, want) in keys.iter().zip(["nbn", super::hud::REC_ACT, "review"]) {
-        let acts = click(&mut h, egui::pos2(k.max.x - 8.0, k.center().y));
-        assert!(acts.iter().any(|a| a.starts_with(want)), "{want}: {acts:?}");
-        h.p.nbn = false;
-        if h.st.rec.status().is_some() {
-            h.p.act(&mut h.st, "rec:stop");
-        }
-        h.p.review = None;
-        draw_at(&mut h, w, ht, 2);
-    }
+    let k = keys[0];
+    let acts = click(&mut h, egui::pos2(k.max.x - 8.0, k.center().y));
+    assert!(acts.iter().any(|a| a == "nbn"), "{acts:?}");
+    h.p.nbn = false;
+    draw_at(&mut h, w, ht, 2);
     // the part pill and the speed knob are in the card
     assert!(
         h.p.card_rect.contains_rect(h.p.part_rect),

@@ -1,6 +1,5 @@
 //! Home: the page the app opens on, the first page in the sidebar (port of rsplay/homeview.py). A Carry on card
-//! with the last song you played (Enter to play it again), your best runs of it and its last review (a click opens
-//! it), a row of recently played songs, and at its foot a quiet Settings key with a warning line only when
+//! with the last song you played (Enter to play it again), your best runs of it, a row of recently played songs, and at its foot a quiet Settings key with a warning line only when
 //! something stands in the way of playing (P54.6; it was a strip summing up every Settings page). Laid out in the
 //! Python app's whole pixels, as the library (`px`, `snap`).
 
@@ -22,7 +21,6 @@ use crate::library::{
     LibView, RANK_W, Req, View, caps, centerx, centery, draw_rank, draw_search, inflate, ipx, last_part,
     page_rects, pick_random, random_seed, rank_tip, scale, snap, song_rank, trunc_px, txt,
 };
-use crate::player::history::{self, Gist};
 use crate::state::AppState;
 
 fn local(t: f64) -> Option<chrono::DateTime<Local>> {
@@ -97,22 +95,12 @@ pub fn songs_note(st: &AppState) -> String {
     )
 }
 
-/// A part's newest saved run, for the Carry on card.
-#[derive(Clone)]
-struct LastReview {
-    at: f64,
-    acc: f64,
-    gist: Option<Gist>,
-}
-
 #[derive(Default)]
 pub struct HomeView {
     pub reqs: Vec<Req>,
     /// `Shelves` as of (the library's and the user data's versions, the day): working them out goes through every
     /// row (2-5 ms with ~3000), too much for every frame.
     shelves: Option<((u64, i32), Shelves)>,
-    /// The carry-on part's last review as of (its key, the reviews store's generation: `history::generation`).
-    review: Option<(String, u64, Option<LastReview>)>,
     /// The shelf's tab picked by hand: true for Good to start with (None: that one while little has been played).
     starters_tab: Option<bool>,
 }
@@ -597,15 +585,7 @@ impl HomeView {
         let ids = st.ids(g);
         let runs_w = trunc_px((300.0 * scale()).min(ipx(r.width()) * 0.28));
         let runs = Rect::from_min_size(pos2(r.max.x - pad - runs_w, r.min.y + pad), vec2(runs_w, size));
-        if self.draw_best_runs(ui, st, runs, &ids, &arr.name) {
-            // the last review, as E on that song
-            st.config.set("last_arrangement", arr.name.to_lowercase());
-            lv.view = View::All;
-            self.reqs.push(Req::Review {
-                g,
-                part: arr.key.clone(),
-            });
-        }
+        self.draw_best_runs(ui, st, runs, &ids, &arr.name);
         let x = art_r.max.x + px(32.0);
         let tw = runs.min.x - px(32.0) - x;
         // the middle column, centred top to bottom
@@ -785,50 +765,8 @@ impl HomeView {
         }
     }
 
-    /// The newest saved run of a song's part (reviews.json, P29.3): when, its accuracy, its review's gist. From the
-    /// reviews store in memory, read on a thread at start (P54.39c, D591: it was parsed here, on the UI thread, which
-    /// held Home up by a second with a big file); asked again only when the song, the part or the store changes.
-    /// Nothing while the store is still being read (a repaint is asked for).
-    fn last_review(&mut self, st: &AppState, ids: &[String], part: &str) -> Option<LastReview> {
-        let path = st.data.root.join("reviews.json");
-        let key = format!("{}|{part}", ids.join(","));
-        let Some(stamp) = history::generation(&path) else {
-            st.ctx
-                .request_repaint_after(std::time::Duration::from_millis(100));
-            return self.review.as_ref().and_then(|r| r.2.clone());
-        };
-        if let Some((k, g, r)) = &self.review
-            && *k == key
-            && *g == stamp
-        {
-            return r.clone();
-        }
-        let mut newest: Option<LastReview> = None;
-        for id in ids {
-            match history::peek_newest(&path, &format!("{id}|{part}")) {
-                None => {
-                    // (being written this moment: next frame)
-                    st.ctx.request_repaint_after(std::time::Duration::from_millis(50));
-                    return self.review.as_ref().and_then(|r| r.2.clone());
-                }
-                Some(Some(run)) if newest.as_ref().is_none_or(|n| run.at > n.at) => {
-                    newest = Some(LastReview {
-                        at: run.at,
-                        acc: run.acc,
-                        gist: run.gist,
-                    })
-                }
-                Some(_) => {}
-            }
-        }
-        let r = newest;
-        self.review = Some((key, stamp, r.clone()));
-        r
-    }
-
-    /// The part's screen at the right: your best three runs at the top (score, when, a bar of its accuracy), and
-    /// from about the middle down the last review in a few lines (P34.6), a click opening it. True when clicked.
-    fn draw_best_runs(&mut self, ui: &Ui, st: &AppState, r: Rect, ids: &[String], part: &str) -> bool {
+    /// The part's screen at the right: your best three runs (score, when, a bar of its accuracy).
+    fn draw_best_runs(&mut self, ui: &Ui, st: &AppState, r: Rect, ids: &[String], part: &str) {
         let p = ui.painter().clone();
         let th = t();
         paint::display(&p, r, Some(20.0), 5.0);
@@ -842,42 +780,9 @@ impl HomeView {
             Align2::LEFT_TOP,
             Some(w),
         );
-        // the last review's lines (text, size, weight, colour), wrapped
-        let last = self.last_review(st, ids, part);
-        let mut rows: Vec<(String, f32, u16, egui::Color32)> = Vec::new();
-        match &last {
-            Some(lr) => {
-                for (i, l) in history::gist_lines(lr.acc, lr.gist.as_ref()).iter().enumerate() {
-                    let (size, weight, col) = match i {
-                        0 => (14.0, 800, th.text),
-                        1 => (13.0, 600, th.text_2),
-                        _ => (13.0, 500, th.caption),
-                    };
-                    for w in text::wrap(&st.ctx, l, Style::new(size, weight, col), wrap_w) {
-                        rows.push((w, size, weight, col));
-                    }
-                }
-            }
-            None => {
-                for w in text::wrap(
-                    &st.ctx,
-                    "Finish a run and press Review (E) to see where to practise.",
-                    Style::new(13.0, 500, th.caption),
-                    wrap_w,
-                ) {
-                    rows.push((w, 13.0, 500, th.caption));
-                }
-            }
-        }
-        let row_h = |size: f32| px(if size >= 14.0 { 20.0 } else { 18.0 });
-        let head_h = px(16.0) + px(8.0);
-        let bottom = r.max.y - px(14.0);
-        let need = head_h + rows.iter().map(|x| row_h(x.1)).sum::<f32>();
-        let rev_y = snap((bottom - need).min(r.min.y + r.height() * 0.55)).max(r.min.y + px(96.0));
-        // the best runs, compact, above it
         let top = st.userdata.top(ids, part);
         let mut y = r.min.y + px(16.0) + px(16.0) + px(10.0);
-        let runs_end = rev_y - px(10.0);
+        let runs_end = r.max.y - px(14.0);
         if top.is_empty() {
             for line in text::wrap(
                 &st.ctx,
@@ -946,40 +851,6 @@ impl HomeView {
             }
             y += px(30.0);
         }
-        // the last review
-        let area = Rect::from_min_max(
-            pos2(r.min.x + px(8.0), rev_y - px(8.0)),
-            pos2(r.max.x - px(8.0), r.max.y - px(6.0)),
-        );
-        let resp = last.as_ref().map(|_| {
-            interact(ui, area, "home-review", Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)
-        });
-        let hovered = resp.as_ref().is_some_and(|r| r.hovered());
-        let clicked = resp.as_ref().is_some_and(|r| r.clicked());
-        let cr = caps(&p, "LAST REVIEW", pos2(x, rev_y), 11.0, Align2::LEFT_TOP, Some(w));
-        if let Some(lr) = &last {
-            let when = played_when(lr.at);
-            txt(
-                &p,
-                when.trim_start_matches("played "),
-                pos2(x + w, rev_y),
-                12.0,
-                if hovered { th.accent_ink } else { th.caption },
-                500,
-                Align2::RIGHT_TOP,
-                Some((x + w - cr.max.x - px(12.0)).max(0.0)),
-            );
-        }
-        let mut y = rev_y + head_h;
-        for (i, (line, size, weight, col)) in rows.iter().enumerate() {
-            if ipx(y + row_h(*size)) > ipx(bottom + px(4.0)) {
-                break;
-            }
-            let col = if i == 0 && hovered { th.accent_ink } else { *col };
-            txt(&p, line, pos2(x, y), *size, col, *weight, Align2::LEFT_TOP, None);
-            y += row_h(*size);
-        }
-        clicked
     }
 
     fn draw_welcome(&mut self, ui: &Ui, lv: &mut LibView, st: &mut AppState, r: Rect) {

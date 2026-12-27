@@ -11,7 +11,7 @@
 //!     Display   theme, string colours, notation's fine-tuning, the tiles'
 //!               order, the quickRS Widget card; fold: more looks (knobs, note colours and boxes, the lyrics' line)
 //!     Library   song folders (add, remove, RS's dlc folder or not), rescan, the song list, RS's keys
-//!               (folded once found); fold: the recordings folders
+//!               (folded once found)
 //!     About     this version and its updates, report a bug, the first-time setup again, Reset all settings…
 //!
 //! P54.5 (D208): quickRS Widget became Display's card, and a
@@ -212,7 +212,7 @@ pub fn page_intro(section: &str) -> (&'static str, &'static str) {
         ),
         _ => (
             "Library",
-            "Where your songs are, the keys that open RS's files, and your recordings.",
+            "Where your songs are and the keys that open RS's files.",
         ),
     }
 }
@@ -386,13 +386,6 @@ impl SettingsView {
         if section == "display_end" {
             // (the screenshots: the Display page at its end, the highway notes and the tuner's face, P48.3)
             self.section = "display";
-            self.scroll = 4000.0;
-            return;
-        }
-        if section == "library_rec" {
-            // (the screenshots: the Library page's recordings folders, at its end)
-            self.section = "library";
-            self.folds.open("recordings");
             self.scroll = 4000.0;
             return;
         }
@@ -666,7 +659,6 @@ impl SettingsView {
             }
             "convert" => self.convert_act(st, arg),
             "savekeys" => self.save_keys(st),
-            "recdir_change" | "recdir_open" | "recdir_reset" => self.rec_folder(st, verb, arg),
             "loadkeys" => self.load_keys_file(st),
             "findkeys" => self.find_keys(st, None),
             "rsmods" => crate::update::open_url(crate::keyfile::RSMODS_PAGE),
@@ -775,8 +767,8 @@ impl SettingsView {
             ),
             "library" => (
                 format!("Reset {name} to defaults?"),
-                "Expand & preview, which copy of a song in both formats plays, and the recordings folders. Your \
-                 song folders and keys are kept.",
+                "Expand & preview, and which copy of a song in both formats plays. Your song folders and keys are \
+                 kept.",
             ),
             _ => (
                 format!("Reset {name} to defaults?"),

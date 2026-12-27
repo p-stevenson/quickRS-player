@@ -315,11 +315,6 @@ pub enum Req {
         g: usize,
         part: String,
     },
-    /// Open the player on row g's part paused, its last review up (Home's Carry on card, P34.6: as E there).
-    Review {
-        g: usize,
-        part: String,
-    },
     /// Open the player on a saved lick: row g's part `part` (its key), the stretch start..end looped.
     Lick {
         g: usize,

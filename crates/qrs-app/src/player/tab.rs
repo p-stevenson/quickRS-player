@@ -1141,31 +1141,12 @@ impl TabView {
         Some(&self.measures[self.measure_index(time).min(self.measures.len() - 1)])
     }
 
-    /// Where a note at a chart time on a string is drawn (points; P17.11, a take's "your tab" marks), when its row is
-    /// in view. `time` as the page places it (`TabView::tt`).
-    pub fn note_pos(&self, time: f64, string: i32, n_strings: usize) -> Option<Pos2> {
-        let m = self.measure_at(time)?;
-        let x = self.x_of(time, Some(m));
-        let y0 = self.top + self.row_top(m.row) - self.scroll_px + self.top_m + self.stave_h;
-        let n = n_strings.max(1) as i32;
-        let y = y0 + (n - 1 - string.clamp(0, n - 1)) as f64 * self.line_gap;
-        if y < self.region.y || y > self.region.bottom() {
-            return None;
-        }
-        Some(pos2(pt(x), pt(y)))
-    }
-
-    /// The gap between two strings (points; P53.9, "your tab"'s badges sit in it).
-    pub fn string_gap(&self) -> f32 {
-        pt(self.line_gap)
-    }
-
+    #[cfg(test)]
     /// The well's inside, where the rows are drawn (points).
     pub fn view_rect(&self) -> Rect {
         self.region.rect()
     }
 
-    /// Where a chart time sits across the page (pixels).
     /// The lyric line's middle, from its row's top (pixels; P54.21): under the staff, the tab's gap below it (the
     /// staff's band ends with the line), or with the tab alone at the row's foot, under the rhythm.
     fn lyric_y(&self, c: &TabCtx) -> f64 {
@@ -1177,6 +1158,7 @@ impl TabView {
         }
     }
 
+    /// Where a chart time sits across the page (pixels).
     fn x_of(&self, time: f64, m: Option<&Measure>) -> f64 {
         let Some(m) = m.or_else(|| self.measure_at(time)) else {
             return self.left;

@@ -2,9 +2,8 @@
 //! P35.1 (D90, the owner's layout A of the controls review): three tabs, Practise / Sound / View, as a segmented strip
 //! at the top, each fitting the panel at 1440 x 900 (it scrolls only in a smaller window).
 //! - Practise: speed (a stepper and presets 50 / 70 / 100), difficulty (a notched slider) with level-up, the
-//!   loop and Save as a lick, the practice modes (note by note, continuous, ear, count-in: its one home) with a line
-//!   each, the take, the review.
-//! - Sound: your guitar (hear it: its one home, recorded or synth guitar in the song), pitch, the stems one
+//!   loop and Save as a lick, the practice modes (note by note, ear, count-in: its one home) with a line each.
+//! - Sound: your guitar (hear it: its one home), pitch, the stems one
 //!   row each, and TIMING: the low-latency (FAST) switch (P54.20, D341: the same switch as the note widget's pill
 //!   and Settings › Timing's, through `fastout::apply`) and a link to Settings › Timing (the buffer, the sync).
 //! - View: what the tab shows (notation on or off: its one home).
@@ -760,12 +759,12 @@ impl PlayerView {
         r.max.y
     }
 
-    /// PRACTISE IT: note by note, continuous, ear mode, each with a line; a take and listening back; the review.
+    /// PRACTISE IT: note by note, ear mode, count-in, the click, each with a line.
     /// Returns its bottom.
     fn draw_modes_card(&mut self, ui: &Ui, x: f32, y: f32, w: f32) -> f32 {
         let p = ui.painter().clone();
         let row_h = px(39.0);
-        let h = px(PAD) * 2.0 + px(26.0) + 5.0 * row_h + px(8.0) + px(KEY_H) + px(10.0) + px(22.0);
+        let h = px(PAD) * 2.0 + px(26.0) + 4.0 * row_h;
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         card(&p, r);
         let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
@@ -779,13 +778,6 @@ impl PlayerView {
                 "nbn",
             ),
             (
-                "Continuous",
-                "O",
-                "loops without stopping, every pass scored",
-                self.continuous,
-                "continuous",
-            ),
-            (
                 "Ear mode",
                 "H",
                 "notes hidden until you play them",
@@ -795,7 +787,7 @@ impl PlayerView {
             (
                 "Count-in",
                 "Shift C",
-                "3, 2, 1 before playing: songs, loops, spots, takes",
+                "3, 2, 1 before playing: songs, loops",
                 self.countdown_on,
                 "countdown",
             ),
@@ -812,44 +804,6 @@ impl PlayerView {
             self.switch_row(ui, row, label, key, explain, on, action, true);
             yy += row_h;
         }
-        yy += px(8.0);
-        let gap = px(8.0);
-        let bw = ((rx - lx - gap) / 2.0).floor();
-        let recording = self.take.as_ref().is_some_and(|s| s.recording());
-        let can_listen = self.take.as_ref().is_some_and(|s| s.has_input());
-        let listening = self.take.as_ref().is_some_and(|s| s.listening());
-        self.key_btn(
-            ui,
-            Rect::from_min_size(pos2(lx, yy), vec2(bw, px(KEY_H))),
-            "Record a take",
-            "Ctrl R",
-            "take:record",
-            recording,
-            true,
-        );
-        self.key_btn(
-            ui,
-            Rect::from_min_size(pos2(lx + bw + gap, yy), vec2(rx - lx - bw - gap, px(KEY_H))),
-            if listening {
-                "Stop listening"
-            } else {
-                "Listen back"
-            },
-            "B",
-            "take:listen",
-            listening,
-            can_listen,
-        );
-        yy += px(KEY_H) + px(10.0);
-        self.link_row(
-            ui,
-            lx,
-            yy + px(11.0),
-            rx - lx,
-            "Review the run: spots to practise",
-            "E",
-            "review",
-        );
         r.max.y
     }
 
@@ -867,7 +821,7 @@ impl PlayerView {
         self.draw_timing_card(ui, st, x, y, w)
     }
 
-    /// YOUR GUITAR: hear it, recorded or synth guitar in the song. Returns its bottom.
+    /// YOUR GUITAR: hear it. Returns its bottom.
     fn draw_guitar_card(&mut self, ui: &Ui, st: &AppState, x: f32, y: f32, w: f32) -> f32 {
         let p = ui.painter().clone();
         let row_h = px(36.0);
@@ -896,12 +850,12 @@ impl PlayerView {
             );
             return r.max.y;
         };
-        let h = px(PAD) * 2.0 + px(26.0) + 2.0 * row_h;
+        let h = px(PAD) * 2.0 + px(26.0) + row_h;
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         card(&p, r);
         let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
         let inst = st.instrument();
-        let mut yy = self.card_top(
+        let yy = self.card_top(
             &p,
             &inst.say("YOUR GUITAR"),
             lx,
@@ -919,19 +873,6 @@ impl PlayerView {
             e.monitor(),
             "monitor",
             true,
-        );
-        yy += row_h;
-        let cy = yy + row_h / 2.0;
-        let nr = self.row_name(&p, "In the song", "G", lx, cy);
-        let synth = self.song_synth.on;
-        let cw = (rx - nr.max.x - px(12.0)).min((rx - lx) * 0.6);
-        self.choice(
-            ui,
-            Rect::from_min_size(pos2(rx - cw, cy - px(15.0)), vec2(cw, px(30.0))),
-            "ctrl-synth",
-            &["Recorded", "Synth"],
-            usize::from(synth),
-            "song_synth",
         );
         r.max.y
     }

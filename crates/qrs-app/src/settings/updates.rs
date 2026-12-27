@@ -446,7 +446,7 @@ impl SettingsView {
             "open" => {
                 let dir = st.data.backups();
                 let _ = std::fs::create_dir_all(&dir);
-                crate::recording::open_dir(&dir);
+                crate::saved::open_dir(&dir);
             }
             "ask" => {
                 let Some(b) = find(st) else { return };

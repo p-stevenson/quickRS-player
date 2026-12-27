@@ -606,7 +606,7 @@ mod tests {
         assert!(note_widget(&c));
         set_note_widget(&mut c, false);
         assert!(!c.bool("note_widget", true));
-        // folders: a songs folder added is in library_dirs (Settings > Library's list); recordings' folders
+        // folders: a songs folder added is in library_dirs (Settings > Library's list)
         let songs = songs_in(Some(Path::new("M:/Music")), Path::new("D:/data"));
         assert_eq!(songs, Path::new("M:/Music").join("quickRS Songs"));
         assert_eq!(
@@ -615,9 +615,6 @@ mod tests {
         );
         c.add_dir(&songs);
         assert!(c.added_dirs().iter().any(|d| d == &songs));
-        let rec = std::env::temp_dir().join("Rec"); // (absolute on every OS; "M:/Rec" isn't on a Mac)
-        c.set_folder(qrs_library::config::RECORDINGS_DIR, Some(&rec));
-        assert_eq!(c.recordings_dir(Path::new("D:/data")), rec);
         // and an upgrade now: no setup forced on the next start
         assert!(upgrader(&c, false));
     }

@@ -1,5 +1,5 @@
 //! What the player's shortcuts are doing, shown (owner request, 2026-10-25; new in the Rust port): a state that
-//! takes something away glows red (the guitar muted, a take recording), one changed from normal glows amber (speed,
+//! takes something away glows red (the guitar muted), one changed from normal glows amber (speed,
 //! difficulty, transpose, loop, tone, sync); a one-off key flashes its keycap with what it did; and the Shortcuts
 //! sheet lists every key.
 
@@ -16,7 +16,7 @@ use qrs_ui::units::px;
 pub(super) enum Lit {
     /// Changed from normal.
     Amber,
-    /// Something is missing (the guitar muted, recording).
+    /// Something is missing (the guitar muted).
     Red,
 }
 
@@ -48,11 +48,6 @@ pub(super) fn frame(p: &Painter, rect: Rect, lit: Lit) {
     p.rect_filled(rect, px(12.0), alpha(c, 0.07));
     paint::ring(p, rect, Some(12.0), 1.5, alpha(c, 0.55), false);
 }
-
-/// The rec key's action: R's (record what you hear, pause, resume).
-pub(super) const REC_ACT: &str = "rec:press";
-/// The recording's red light in the rec key's lens (P54.26: a ruby's red, the colour recording has had since P23.11).
-const REC_DOT: Color32 = Color32::from_rgb(232, 36, 64);
 
 /// The width of a chip of `label`.
 pub(super) fn chip_width(ctx: &egui::Context, label: &str) -> f32 {
@@ -218,20 +213,16 @@ pub(super) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("L / Shift L", "Loop this section, this phrase"),
             ("[ ]", "Loop start, loop end"),
             ("\\", "Clear the loop"),
-            ("E", "Review the run: spots to practise"),
             ("W", "Note by note"),
             ("H", "Ear mode (notes hidden)"),
-            ("Ctrl R / B", "Loop take (scored), listen back"),
         ],
     ),
     (
         "Sound",
         &[
             ("M", "Hear your instrument, or mute it"),
-            ("G", "Synth or real guitar in the song"),
             ("7 8", "Your instrument quieter, louder"),
             ("9 0", "Song quieter, louder"),
-            ("R", "Record, pause, resume"),
         ],
     ),
     (
@@ -264,14 +255,12 @@ pub(super) const MORE: &[(&str, &str)] = &[
     ("Ctrl Shift ↑ ↓", "This phrase harder, easier"),
     ("Z", "Replay this bar"),
     ("Ctrl S", "Save the loop as a lick"),
-    ("O", "Continuous: every pass scored"),
     ("Enter", "Skip the note it waits for"),
     ("Shift C", "Count-in (3, 2, 1) on or off"),
     ("Shift M", "Click on the song's beats"),
     ("Shift ↑ ↓", "Transpose the song"),
     (", .", "Sync offset"),
     ("Ctrl , .", "Instrument delay: shorter, longer"),
-    ("Shift R", "Stop and save the recording"),
     ("C", "Compact rows"),
     ("K", "Chord names: charted or in key"),
     ("Y", "Lyrics tile: fold or open"),
@@ -432,20 +421,12 @@ pub(super) fn draw_shortcuts(p: &Painter, area: Rect) -> Rect {
 }
 
 impl super::PlayerView {
-    /// The lamps' row over the transport (P37.11, owner request; chips since P54.6, D220): a chip for each practice
-    /// mode that's on (loop, ear, take, synth guitar), then the note-by-note, rec and review keys (P54.26: one family
-    /// of lenses, note by note's words in its name while it waits) and the recording's badge while R records, centred under the tab and kept between the footer's left and the tab's right; names
-    /// dropped (the chips' × and the keys alone, their tips saying what they are) when the window is too narrow for
-    /// them. Since P54.37 (D549) it sits in the footer's label line (`band` the footer, `y` the line's middle, laid
-    /// out in `span`: lo, hi, centre). Returns where the row ends.
-    pub(super) fn draw_lamps_row(
-        &mut self,
-        ui: &egui::Ui,
-        band: Rect,
-        y: f32,
-        span: (f32, f32, f32),
-        rec: Option<crate::recording::Status>,
-    ) -> f32 {
+    /// The row over the transport (P37.11, owner request; chips since P54.6, D220): a chip for each practice mode
+    /// that's on (loop, ear), then the note-by-note key (its words in its name while it waits), centred under the tab
+    /// and kept between the footer's left and the tab's right; names dropped (their tips saying what they are) when
+    /// the window is too narrow for them. Since P54.37 (D549) it sits in the footer's label line (`band` the footer,
+    /// `y` the line's middle, laid out in `span`: lo, hi, centre). Returns where the row ends.
+    pub(super) fn draw_lamps_row(&mut self, ui: &egui::Ui, band: Rect, y: f32, span: (f32, f32, f32)) -> f32 {
         use super::footer_keys::{Item, row_layout};
         let ctx = ui.ctx().clone();
         // (its lights' halos clipped to its band: they bled into the tab's last line, P54.34, D521)
@@ -457,9 +438,9 @@ impl super::PlayerView {
         );
         row.set_clip_rect(band);
         let ui = &row;
-        let items = self.lamps_items(ui, rec);
+        let items = self.lamps_items(ui);
         let (lo, hi, centre) = span;
-        let (slots, fit) = row_layout(&ctx, &items, centre, lo, hi);
+        let (slots, fit) = row_layout(&items, centre, lo, hi);
         let compact = !fit.named;
         self.keys_row = slots
             .iter()
@@ -471,15 +452,6 @@ impl super::PlayerView {
                 // (a chip's words in the form its slot holds, never the × alone: P54.39a, D561)
                 Item::Chip(m, ws) => self.draw_chip(ui, *m, x, w, y, ws.form_for(w)),
                 Item::Nbn(_) => self.draw_nbn_key(ui, x, w, y, compact),
-                Item::Rec => self.draw_rec_key(ui, x, w, y, compact, rec),
-                Item::Review => self.draw_review_key(ui, x, w, y, compact),
-                Item::Badge(whole, _) => {
-                    if let Some(s) = rec
-                        && crate::recording::badge_sized(ui, pos2(x, y), s, w < *whole - 0.5).clicked()
-                    {
-                        self.acts.push("rec:stop".into());
-                    }
-                }
             }
             end = x + w;
         }
@@ -487,11 +459,7 @@ impl super::PlayerView {
     }
 
     /// The keys' row's items, left to right (P54.37: draw_footer measures them before laying out the label line).
-    pub(super) fn lamps_items(
-        &mut self,
-        ui: &egui::Ui,
-        rec: Option<crate::recording::Status>,
-    ) -> Vec<super::footer_keys::Item> {
+    pub(super) fn lamps_items(&mut self, ui: &egui::Ui) -> Vec<super::footer_keys::Item> {
         use super::footer_keys::{
             ChipW, Item, Mode, NBN_NAME, NBN_WAITS, NBN_WRONG, chip_width, key_name_style,
         };
@@ -521,11 +489,7 @@ impl super::PlayerView {
             .iter()
             .map(|s| text::width(&ctx, s, key_name_style(t().caption)))
             .fold(0.0f32, f32::max);
-        items.extend([Item::Nbn(nbn_w), Item::Rec, Item::Review]);
-        if let Some(s) = rec {
-            let (short, whole) = crate::recording::badge_widths(ui, s);
-            items.push(Item::Badge(whole, short));
-        }
+        items.push(Item::Nbn(nbn_w));
         items
     }
 
@@ -533,14 +497,13 @@ impl super::PlayerView {
     /// key.
     fn chip_of(&mut self, m: super::footer_keys::Mode) -> Option<Chip> {
         use super::footer_keys::Mode;
-        use super::songsynth::{How, Status};
         Some(match m {
             Mode::Loop => {
                 let (a, b) = self.range()?;
                 let bars = match &self.loop_label {
                     Some((span, s)) if *span == (a, b) => s.clone(),
                     _ => {
-                        let s = super::take::bars_label(&self.chart.arr, a, b).to_lowercase();
+                        let s = super::rules::bars_label(&self.chart.arr, a, b).to_lowercase();
                         self.loop_label = Some(((a, b), s.clone()));
                         s
                     }
@@ -556,7 +519,7 @@ impl super::PlayerView {
                     .loop_a
                     .zip(self.loop_b)
                     .filter(|_| self.practice.ladder_on)
-                    .and_then(|(a, b)| self.practice.ladders.get(&super::continuous::loop_key(a, b)))
+                    .and_then(|(a, b)| self.practice.ladders.get(&super::rules::loop_key(a, b)))
                     .map(|l| l.state())
                     .unwrap_or_default();
                 if !rung.is_empty() {
@@ -611,65 +574,6 @@ impl super::PlayerView {
                     key: "H",
                 }
             }
-            Mode::Take => {
-                if !self.take.as_ref().is_some_and(super::take::Session::going) {
-                    return None;
-                }
-                let name = "take  \u{b7}  recording".to_string();
-                Chip {
-                    widths: vec![name.clone()],
-                    name,
-                    short: "take".into(),
-                    tag: "take".into(),
-                    name_col: Lit::Red.color(),
-                    col: Lit::Red.color(),
-                    act: "take:record",
-                    tip: "Recording a take of the loop, scored  \u{b7}  click: stop it".into(),
-                    key: "Ctrl R",
-                }
-            }
-            Mode::Synth => {
-                let status = self.song_synth_status();
-                let part = self.part_name.clone();
-                let (name, tip) = match status {
-                    Status::Off => return None,
-                    Status::Preparing(f) => (
-                        format!("synth guitar  {}%", (f * 100.0).round() as i64),
-                        format!(
-                            "Preparing the synth guitar for the {part}\u{2026}  \u{b7}  click: the real one"
-                        ),
-                    ),
-                    Status::On => (
-                        m.name().to_string(),
-                        match self.synth_how() {
-                            (How::Stem, stems) => format!(
-                                "Synth guitar: the {part} on the synth in place of the {} stem  \u{b7}  click: the \
-                                 real one",
-                                stems.join(" and ")
-                            ),
-                            (How::Over, _) => format!(
-                                "Synth guitar: the {part} on the synth over the song, turned down (its guitar can't \
-                                 be taken out)  \u{b7}  click: the real one"
-                            ),
-                        },
-                    ),
-                };
-                let short = match status {
-                    Status::Preparing(f) => format!("synth {}%", (f * 100.0).round() as i64),
-                    _ => "synth".into(),
-                };
-                Chip {
-                    name,
-                    short,
-                    tag: "synth".into(),
-                    name_col: Lit::Amber.color(),
-                    col: Lit::Amber.color(),
-                    widths: vec![m.name().into(), "synth guitar  100%".into()],
-                    act: "song_synth",
-                    tip,
-                    key: "G",
-                }
-            }
         })
     }
 
@@ -710,7 +614,7 @@ impl super::PlayerView {
     /// its name lit too, and while the song waits its name says what for ("your note · Enter skips" / "not that
     /// one", as its chip did). A click does what W does.
     fn draw_nbn_key(&mut self, ui: &egui::Ui, x: f32, w: f32, y: f32, compact: bool) {
-        use super::footer_keys::{Glyph, Item, NBN_NAME, NBN_WAITS, NBN_WRONG, RowKey, row_key};
+        use super::footer_keys::{Item, NBN_NAME, NBN_WAITS, NBN_WRONG, RowKey, row_key};
         let th = t();
         let (name, name_col) = match self.waiting {
             Some(wt) if self.nbn && wt.wrong() > 0.0 => (NBN_WRONG, th.miss),
@@ -721,10 +625,7 @@ impl super::PlayerView {
             id: "nbn-key",
             name,
             name_col,
-            glyph: Glyph::Note,
-            ink: None,
             ring: Lit::Amber.color(),
-            ready: true,
             on: self.nbn,
         };
         let resp = row_key(ui, x, w, y, compact, &key);
@@ -747,62 +648,6 @@ impl super::PlayerView {
         }
         if resp.clicked()
             && let Some(act) = Item::Nbn(0.0).act()
-        {
-            self.acts.push(act.into());
-        }
-    }
-
-    /// The rec key (P23.11) in its slot: "rec" and its lens (P54.26: the row's family, a dot cut in it) that does what
-    /// R does (record what you hear, pause, resume); recording, lit with the dot a red light in it; paused, lit with
-    /// two bars.
-    fn draw_rec_key(
-        &mut self,
-        ui: &egui::Ui,
-        x: f32,
-        w: f32,
-        y: f32,
-        compact: bool,
-        rec: Option<crate::recording::Status>,
-    ) {
-        use super::footer_keys::{Glyph, Item, RowKey, row_key};
-        let recording = rec.is_some_and(|s| !s.paused);
-        let paused = rec.is_some_and(|s| s.paused);
-        let (glyph, ink, col) = if recording {
-            (Glyph::Dot, Some(REC_DOT), Lit::Red.color())
-        } else if paused {
-            (Glyph::Pause, None, Lit::Amber.color())
-        } else {
-            (Glyph::Dot, None, Lit::Amber.color())
-        };
-        let key = RowKey {
-            id: "rec-key",
-            name: Item::Rec.name(),
-            name_col: col,
-            glyph,
-            ink,
-            ring: col,
-            ready: true,
-            on: recording || paused,
-        };
-        let resp = row_key(ui, x, w, y, compact, &key);
-        self.rec_rect = resp.rect;
-        if resp.hovered() {
-            let tip = if recording {
-                "Pause the recording  \u{b7}  Shift R stops and saves it"
-            } else if paused {
-                "Resume the recording  \u{b7}  Shift R stops and saves it"
-            } else {
-                "Record what you hear (the song and you) to a WAV"
-            };
-            self.tip = Some((
-                tip.into(),
-                "R".into(),
-                pos2(x, resp.rect.min.y - px(4.0)),
-                Align2::LEFT_BOTTOM,
-            ));
-        }
-        if resp.clicked()
-            && let Some(act) = Item::Rec.act()
         {
             self.acts.push(act.into());
         }

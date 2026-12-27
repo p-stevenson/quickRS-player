@@ -566,26 +566,6 @@ pub fn offer(hit_dts: &[f64]) -> Option<f64> {
     (m.abs() > 0.020 && s < 0.030).then(|| ms_round(-m))
 }
 
-/// After a take (the song's notes, played to what you hear): when the timed notes sit one way, the amount to add to
-/// `input_offset` (s) to centre them. At least 30 timed notes, the
-/// median 15 ms or more off (below that it is the player's feel, and inside the noise), the spread (standard
-/// deviation, as the report gives it) under 70 ms. A take is a better witness than the calibrator: 30-60 notes of
-/// the actual song, played as you play it.
-pub fn take_offer(n: usize, median_ms: f64, spread_ms: f64) -> Option<f64> {
-    (n >= 30 && median_ms.abs() >= 15.0 && spread_ms < 70.0).then(|| ms_round(-median_ms / 1000.0))
-}
-
-/// The most `input_offset` a take may offer (s, `SCREEN_SANE`'s size): a take that says more is more likely off for
-/// a chart's sync (Settings' song sync) or a bad pass than the guitar; the click tool covers a slow output's larger.
-pub const TAKE_MAX: f64 = 0.120;
-
-/// The `input_offset` a take offer sets, from the one the take was made with (`io`, s) and `take_offer`'s `d`;
-/// None past `TAKE_MAX`.
-pub fn take_target(io: f64, d: f64) -> Option<f64> {
-    let t = ms_round(io + d);
-    (t.abs() <= TAKE_MAX).then_some(t)
-}
-
 // -- the note check's diagnosis (P1.3) ---------------------------------------------------------------------------
 
 /// One note of the note check, as it was played.
@@ -954,22 +934,6 @@ mod tests {
             MAX_SCORED,
         );
         assert_eq!(t.verdict, Some(Verdict::Out));
-    }
-
-    #[test]
-    fn a_take_offers_the_delay_that_centres_it() {
-        // 31 s of takes: 56-66 timed notes, 140-190 ms late, as the owner's first take was: 150 ms earlier
-        assert_eq!(take_offer(56, 153.0, 33.5), Some(-0.153));
-        // early plucks: count them later (+)
-        assert_eq!(take_offer(66, -30.0, 43.0), Some(0.030));
-        // already centred (a median of -11 ms is feel, not a setup), too few notes, too scattered: no offer
-        assert_eq!(take_offer(66, -11.2, 43.0), None);
-        assert_eq!(take_offer(20, 80.0, 30.0), None);
-        assert_eq!(take_offer(60, 80.0, 90.0), None);
-        // from the delay the take was made with: a bad calibration (+116 ms) and a take 153 ms late come back near 0;
-        // a take that would set more than TAKE_MAX offers nothing
-        assert_eq!(take_target(0.116, -0.153), Some(-0.037));
-        assert_eq!(take_target(-0.05, -0.153), None);
     }
 
     #[test]

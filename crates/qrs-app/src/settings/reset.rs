@@ -43,7 +43,7 @@ pub fn keys(page: &str) -> &'static [&'static str] {
             "note_widget_heat",
             "note_widget_lock",
         ],
-        "library" => &["select_preview", "prefer", "recordings_dir", "takes_dir"],
+        "library" => &["select_preview", "prefer"],
         "about" | "updates" => &[update::KEY_CHECK, update::KEY_SKIP],
         _ => &[],
     }
