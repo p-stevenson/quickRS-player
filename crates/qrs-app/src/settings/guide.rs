@@ -1031,12 +1031,9 @@ impl SettingsView {
         let row_h = 44.0;
         let list_h = 2.0 * px(8.0) + rows * px(row_h) + (rows - 1.0) * px(4.0);
         let left_h = pad + hh + list_h + px(14.0) + line_h(&ctx, 13.0) + pad;
-        let slider_h = line_h(&ctx, 15.0) + px(16.0) + px(12.0) + px(14.0);
         let right_h = pad
             + hh
             + Self::h_switch("lg", true)
-            + px(20.0)
-            + slider_h
             + px(20.0)
             + 3.0 * line_h(&ctx, 13.0)
             + pad
@@ -1111,18 +1108,6 @@ impl SettingsView {
             "lg",
             "M",
             700,
-        ) + px(20.0);
-        let gvol = engine.as_ref().map(|e| e.guitar_gain()).unwrap_or(0.8);
-        yy += self.slider_row(
-            ui,
-            bx,
-            yy,
-            bw,
-            "Guitar volume",
-            &format!("{}%", (gvol * 100.0).round() as i64),
-            gvol / 2.0,
-            "gvol",
-            "",
         ) + px(20.0);
         let lines = text::wrap(
             &ctx,

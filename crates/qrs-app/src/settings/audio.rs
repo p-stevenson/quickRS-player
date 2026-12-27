@@ -834,7 +834,7 @@ impl SettingsView {
         y + card_h
     }
 
-    /// Hearing yourself and the volumes live in a song's Controls › Sound since P54.5 (D208; the keys M, 7 8, 9 0 work
+    /// Hearing yourself and the volumes live in a song's Controls › Sound since P54.5 (D208; the keys M and 9 0 work
     /// here too): one quiet line says so where they were.
     fn draw_hearing(
         &mut self,
@@ -845,7 +845,7 @@ impl SettingsView {
     ) -> f32 {
         let p = ui.painter().clone();
         let words = format!(
-            "Hear guitar: {}  \u{b7}  M switches it, 7 8 and 9 0 set the guitar and song volumes; in a song: Controls \u{203a} Sound.",
+            "Hear guitar: {}  \u{b7}  M switches it, 9 0 set the song volume. The guitar's volume is in a song: Controls \u{203a} Sound.",
             if engine.monitor() { "on" } else { "off" }
         );
         caption_lines(

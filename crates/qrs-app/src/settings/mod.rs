@@ -22,7 +22,7 @@
 //! <page> to defaults" (`reset.rs`).
 //!
 //! Everything is stored in config.json straight away; an open song picks the changes up
-//! (`PlayerView::reload_settings`). The keys shown in the panel work here too (N, Y, 7 8 9 0, M, the sync keys,
+//! (`PlayerView::reload_settings`). The keys shown in the panel work here too (N, Y, 9 0, M, the sync keys,
 //! F5). Esc, Done or a click outside the panel closes it; Up / Down scroll, Tab and Ctrl+Up / Down switch pages.
 //!
 //! The layout is the Python app's in its whole pixels (`qrs_ui::units`): `px(n)` where it has `int(n * s)`, `snap`
@@ -152,7 +152,7 @@ pub struct SettingsView {
     /// Set when the panel should close (the app drops it).
     pub closed: bool,
     message: Option<(String, Instant)>,
-    /// The volume slider being dragged ("vol" / "gvol").
+    /// The slider being dragged ("vol").
     slider: Option<&'static str>,
     tile_drag: Option<TileDrag>,
     scroll: f32,
@@ -488,8 +488,6 @@ impl SettingsView {
                     }
                     Key::Num9 => Some("vol:-0.1".into()),
                     Key::Num0 => Some("vol:0.1".into()),
-                    Key::Num7 => Some("gvol:-0.1".into()),
-                    Key::Num8 => Some("gvol:0.1".into()),
                     Key::M => Some("monitor".into()),
                     Key::N => Some("nota:show".into()),
                     Key::Y => Some("tile:lyrics".into()),
@@ -694,32 +692,23 @@ impl SettingsView {
                 st.config.set(key, on);
                 self.changed(st, player);
             }
-            "vol" | "gvol" | "setvol" | "setgvol" => {
+            "vol" | "setvol" => {
                 let step: f32 = arg.parse().unwrap_or(0.0);
                 let set = verb.starts_with("set");
-                if verb.ends_with("gvol") {
-                    let now = engine
-                        .as_ref()
-                        .map(|e| e.guitar_gain())
-                        .unwrap_or(st.config.f64("guitar_volume", 0.8) as f32);
-                    let v = (((if set { step } else { now + step }).clamp(0.0, 2.0)) * 100.0).round() / 100.0;
-                    if let Some(e) = &engine {
-                        e.set_guitar_gain(v);
-                    }
-                    st.config.set("guitar_volume", v as f64);
-                } else {
-                    let now = match (&engine, player.as_deref()) {
-                        (Some(e), _) => e.song_gain(),
-                        (None, Some(p)) => p.transport.volume(),
-                        _ => st.config.f64("volume", 0.8) as f32,
-                    };
-                    let v = (((if set { step } else { now + step }).clamp(0.0, 1.0)) * 100.0).round() / 100.0;
-                    match (&engine, player.as_deref_mut()) {
-                        (Some(e), _) => e.set_song_gain(v),
-                        (None, Some(p)) => p.transport.set_volume(v),
-                        _ => {}
-                    }
-                    st.config.set("volume", v as f64);
+                let now = match (&engine, player.as_deref()) {
+                    (Some(e), _) => e.song_gain(),
+                    (None, Some(p)) => p.transport.volume(),
+                    _ => st.config.f64("volume", 0.8) as f32,
+                };
+                let v = (((if set { step } else { now + step }).clamp(0.0, 1.0)) * 100.0).round() / 100.0;
+                match (&engine, player.as_deref_mut()) {
+                    (Some(e), _) => e.set_song_gain(v),
+                    (None, Some(p)) => p.transport.set_volume(v),
+                    _ => {}
+                }
+                st.config.set("volume", v as f64);
+                if let Some(b) = self.setup.as_ref().and_then(|g| g.timing.band.as_ref()) {
+                    b.follow_song_volume();
                 }
                 if !set {
                     self.changed(st, player);
@@ -1384,8 +1373,7 @@ impl SettingsView {
             self.slider = Some(kind);
             if let Some(pos) = resp.interact_pointer_pos() {
                 let u = ((pos.x - groove.min.x) / groove.width().max(1.0)).clamp(0.0, 1.0);
-                let v = if kind == "gvol" { 2.0 * u } else { u };
-                self.acts.push(format!("set{kind}:{v}"));
+                self.acts.push(format!("set{kind}:{u}"));
             }
         } else if self.slider == Some(kind) {
             self.slider = None;

@@ -346,15 +346,37 @@ fn from_f32(src: &[f32], data: &mut cpal::Data) {
     }
 }
 
-fn capture_ns(info: &cpal::InputCallbackInfo) -> u64 {
+/// How long before its callback an input block was captured. Kept from the last block that said (`SteadyLag::MAX_NS`
+/// tells the story: once cpal's ASIO time has overflowed it reports no age at all, or one that can't be true).
+#[derive(Default)]
+struct CaptureAge(u64);
+
+impl CaptureAge {
+    fn age(&mut self, reported_ns: u64) -> u64 {
+        if reported_ns > 0 && reported_ns <= crate::clock::SteadyLag::MAX_NS {
+            self.0 = reported_ns;
+        }
+        self.0
+    }
+}
+
+/// When this input block was captured: now less the age the device reports.
+fn capture_ns(info: &cpal::InputCallbackInfo, age: &mut CaptureAge) -> u64 {
     let t = info.timestamp();
-    now_ns().saturating_sub(t.callback.duration_since(t.capture).as_nanos() as u64)
+    now_ns().saturating_sub(age.age(t.callback.duration_since(t.capture).as_nanos() as u64))
 }
 
 /// When this output block will be heard: now plus the delay the device reports, steadied (`SteadyLag`, P51.4).
-fn playback_ns(info: &cpal::OutputCallbackInfo, lag: &mut crate::clock::SteadyLag) -> u64 {
+/// `frames` at `rate`: this block's length.
+fn playback_ns(
+    info: &cpal::OutputCallbackInfo,
+    lag: &mut crate::clock::SteadyLag,
+    frames: usize,
+    rate: u32,
+) -> u64 {
     let t = info.timestamp();
-    now_ns() + lag.delay(t.playback.duration_since(t.callback).as_nanos() as u64)
+    let block = frames as u64 * 1_000_000_000 / rate.max(1) as u64;
+    now_ns() + lag.delay(t.playback.duration_since(t.callback).as_nanos() as u64, block)
 }
 
 /// What a stream thread builds: an input, an output, or both (duplex). (Sent once per stream: size is fine.)
@@ -443,13 +465,14 @@ pub fn open(
                         let (cfg, fmt) = inc.ok_or("no input config")?;
                         let ch = cfg.channels as usize;
                         let mut buf = Vec::with_capacity(sample_cap(&cfg));
+                        let mut age = CaptureAge::default();
                         streams.push(
                             dev.build_input_stream_raw(
                                 cfg,
                                 fmt,
                                 move |data: &cpal::Data, info| {
                                     to_f32(data, &mut buf);
-                                    s.process(&buf, ch, capture_ns(info));
+                                    s.process(&buf, ch, capture_ns(info, &mut age));
                                 },
                                 on_err(f_in),
                                 timeout,
@@ -460,6 +483,7 @@ pub fn open(
                     Side::Output(mut s) => {
                         let (cfg, fmt) = outc.ok_or("no output config")?;
                         let ch = cfg.channels as usize;
+                        let rate = cfg.sample_rate;
                         let mut buf = vec![0.0f32; sample_cap(&cfg)];
                         let mut lag = crate::clock::SteadyLag::default();
                         streams.push(
@@ -468,7 +492,7 @@ pub fn open(
                                 fmt,
                                 move |data: &mut cpal::Data, info| {
                                     let n = data.len().min(buf.len());
-                                    s.process(&mut buf[..n], ch, playback_ns(info, &mut lag));
+                                    s.process(&mut buf[..n], ch, playback_ns(info, &mut lag, n / ch, rate));
                                     from_f32(&buf[..n], data);
                                 },
                                 on_err(f_out),
@@ -487,17 +511,19 @@ pub fn open(
                         let shared = Arc::new(Mutex::new((d, Vec::<f32>::with_capacity(block * ich), 0u64)));
                         let s_in = shared.clone();
                         let mut conv = Vec::with_capacity(block * ich);
+                        let mut age = CaptureAge::default();
                         streams.push(
                             dev.build_input_stream_raw(
                                 icfg,
                                 ifmt,
                                 move |data: &cpal::Data, info| {
                                     to_f32(data, &mut conv);
+                                    let at = capture_ns(info, &mut age);
                                     if let Some(mut g) = s_in.try_lock() {
                                         let (_, pending, t) = &mut *g;
                                         pending.clear();
                                         pending.extend_from_slice(&conv);
-                                        *t = capture_ns(info);
+                                        *t = at;
                                     }
                                 },
                                 on_err(f_in),
@@ -505,6 +531,7 @@ pub fn open(
                             )
                             .map_err(|e| e.to_string())?,
                         );
+                        let rate = ocfg.sample_rate;
                         let mut obuf = vec![0.0f32; block * och];
                         let mut lag = crate::clock::SteadyLag::default();
                         streams.push(
@@ -513,7 +540,7 @@ pub fn open(
                                 ofmt,
                                 move |data: &mut cpal::Data, info| {
                                     let n = data.len().min(obuf.len());
-                                    let play = playback_ns(info, &mut lag);
+                                    let play = playback_ns(info, &mut lag, n / och, rate);
                                     match shared.try_lock() {
                                         Some(mut g) => {
                                             let (d, pending, t) = &mut *g;
@@ -590,6 +617,16 @@ pub fn open(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_capture_age_outlives_broken_timestamps() {
+        let mut a = CaptureAge::default();
+        assert_eq!(a.age(0), 0);
+        assert_eq!(a.age(4_000_000), 4_000_000);
+        assert_eq!(a.age(0), 4_000_000);
+        assert_eq!(a.age(u64::MAX), 4_000_000);
+        assert_eq!(a.age(5_000_000), 5_000_000);
+    }
 
     /// A device buffer larger than ours gets silence past what was rendered, not the stale samples it held.
     #[test]
