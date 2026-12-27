@@ -7,15 +7,15 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use qrs_analysis::Pluck;
 use qrs_analysis::detect::Live;
+use qrs_analysis::{Held, Pluck};
 use qrs_audio::clock::now_ns;
 use qrs_audio::decode::{SongBuffer, decode_song};
 use qrs_audio::rt::NO_CHANNEL;
 use qrs_audio::stems::StemSet;
 use qrs_audio::stretch::StretchJob;
 use qrs_audio::{Audio, AudioPrefs, Choice, DevicePref, Engine};
-use qrs_formats::{Arrangement, Keys, Package};
+use qrs_formats::{Arrangement, Keys, Ladder, Package};
 use qrs_library::art::ArtCache;
 use qrs_library::paths::DataDir;
 use qrs_library::scan::{PartEntry, SongEntry};
@@ -24,9 +24,10 @@ use qrs_library::{Config, Library, Prefer, group};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 
-use crate::chart::{self, ChartView};
-use crate::guitar::{Done, Heard, Move, Now, Score, Tally};
+use crate::chart::{self, ChartView, Retabbed};
+use crate::guitar::{Done, HOLD_LEAD, Heard, Move, Now, Score, Tally};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
+use crate::teacher::{self, Ask, LEVEL_SPEED, Retab, Teacher, TeacherView};
 
 /// What's played before the loop's start on each turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +92,14 @@ pub struct Playing {
     /// The loop pass before this one's, and the best whole run's at full speed.
     pub last_pass: Option<f64>,
     pub best: Option<f64>,
+    /// Note by note: the note the song is waiting at (its group), and the wrong ones played so far.
+    pub held: Option<usize>,
+    pub wrong: u32,
+    /// When they've changed: the tab with other levels (sent before its marks), and what Teacher says.
+    pub tab: Option<Box<Retabbed>>,
+    pub teacher: Option<TeacherView>,
+    /// Said once: what a loop's passes came to.
+    pub says: Option<String>,
 }
 
 /// The song's clock, as the page is sent it: chart time `t` at engine time `ns`, going at `rate`.
@@ -102,6 +111,9 @@ pub struct Update {
     pub rate: f64,
     pub playing: bool,
     pub buffering: bool,
+    /// Note by note, and whether the song has stopped at a note to be played.
+    pub by_note: bool,
+    pub waiting: bool,
     pub speed: f64,
     pub jump: u64,
     pub range: Option<(f64, f64)>,
@@ -148,6 +160,14 @@ pub struct AudioView {
     pub log: String,
 }
 
+/// The note the song is waiting at.
+#[derive(Clone, Copy)]
+struct Waiting {
+    group: usize,
+    /// How much of the guitar had been recorded as it stopped.
+    since: u64,
+}
+
 #[derive(Default)]
 struct Play {
     range: Option<(f64, f64)>,
@@ -160,6 +180,8 @@ struct Play {
     stretch: Option<StretchJob>,
     speed: f64,
     channel: Option<Channel<Update>>,
+    by_note: bool,
+    waiting: Option<Waiting>,
     /// Where the song went, for the guitar's thread.
     moves: Vec<Move>,
     /// The page's channel for what's played; `greet`: it hasn't had everything yet.
@@ -370,11 +392,12 @@ impl Session {
         self.audio.wait_ready(Duration::from_secs(20));
         self.engine.settle(Duration::from_secs(10));
         let rate = self.engine.rate();
-        let (mut view, song, arr) = if path.is_empty() {
+        let (mut view, song, arr, ladder) = if path.is_empty() {
             let song = chart::test_audio(rate);
             let arr = chart::test_song();
             let view = ChartView::new(&arr, chart::TEST_TITLE, "", "Lead", song.duration());
-            (view, song, arr)
+            let ladder = chart::test_ladder(&arr);
+            (view, song, arr, Some(ladder))
         } else {
             read_song(Path::new(path), song_key, part, &self.keys, rate)?
         };
@@ -383,14 +406,24 @@ impl Session {
         } else {
             qrs_library::userdata::song_id(Path::new(path), song_key)
         };
+        // (the test song's levels aren't kept, as its runs aren't)
+        let file = (!id.is_empty()).then(|| {
+            let file = self.data.root.join("progress.json");
+            (file, format!("{id}|{}", view.part))
+        });
+        let teacher = Teacher::new(arr, ladder, file, &self.config.lock());
+        let arr = teacher.arrangement();
         let score = Score::new(&arr, id, view.part.clone());
-        view.link(&score.times());
+        let shown = ChartView::retabbed(&arr, 0, &score.times());
+        (view.notes, view.chords, view.shapes) = (shown.notes, shown.chords, shown.shapes);
+        view.phrases = teacher.phrases();
         self.engine.pause();
         let mut p = self.play.lock();
         p.charts += 1;
         view.id = p.charts;
         p.moves.clear();
-        p.moves.push(Move::Open(Box::new(score)));
+        p.moves.push(Move::Open(Box::new(score), Box::new(teacher)));
+        p.waiting = None;
         if let Some(j) = p.stretch.take() {
             j.cancel();
         }
@@ -414,6 +447,7 @@ impl Session {
     fn jump_to(&self, p: &mut Play, t: f64) {
         p.moves.push(Move::To { t, wall: now_ns() });
         self.place(p, t);
+        self.go_on(p); // (waiting at a note: it plays on from there)
     }
 
     /// The jump itself; what's played hears of it as something else.
@@ -423,10 +457,41 @@ impl Session {
         p.prev = None;
     }
 
+    /// The song stops waiting at a note, and plays on.
+    fn go_on(&self, p: &mut Play) {
+        if p.waiting.take().is_some() {
+            self.engine.play(None);
+        }
+    }
+
+    pub fn set_by_note(&self, on: bool) {
+        let mut p = self.play.lock();
+        p.by_note = on;
+        if !on {
+            self.go_on(&mut p);
+        }
+    }
+
+    /// Past the note the song is waiting at.
+    pub fn skip_note(&self) {
+        let mut p = self.play.lock();
+        if p.waiting.is_some() {
+            p.moves.push(Move::Skip);
+        }
+    }
+
+    pub fn teach(&self, ask: Ask) {
+        self.play.lock().moves.push(Move::Teach(ask));
+    }
+
     /// (With the session held throughout, so the song's end can't come in between.)
     pub fn toggle(&self) {
         let e = &self.engine;
         let mut p = self.play.lock();
+        // (waiting at a note, the song has stopped already: this makes it a pause)
+        if p.waiting.take().is_some() {
+            return;
+        }
         if e.playing() {
             e.pause();
             return;
@@ -700,6 +765,8 @@ impl Session {
             rate,
             playing,
             buffering: e.buffering(),
+            by_note: p.by_note,
+            waiting: p.waiting.is_some(),
             speed: p.speed,
             jump,
             range: p.range,
@@ -712,10 +779,19 @@ impl Session {
                     last.rate,
                     last.playing,
                     last.buffering,
+                    (last.by_note, last.waiting),
                     last.jump,
                     last.range,
                     last.speed,
-                ) != (up.rate, up.playing, up.buffering, up.jump, up.range, up.speed)
+                ) != (
+                    up.rate,
+                    up.playing,
+                    up.buffering,
+                    (up.by_note, up.waiting),
+                    up.jump,
+                    up.range,
+                    up.speed,
+                )
         });
         if due && let Some(c) = p.channel.clone() {
             p.sent = Some((Instant::now(), up.clone()));
@@ -740,6 +816,10 @@ impl Session {
 #[derive(Default)]
 struct Ear {
     score: Option<Box<Score>>,
+    teacher: Option<Box<Teacher>>,
+    /// The levels moved since the page was told.
+    taught: Option<TeacherView>,
+    wrong: u32,
     chart: u64,
     /// The input open now, if any: its delay (s), which calibration is on for it, and when that was last asked.
     delay: Option<f64>,
@@ -749,6 +829,7 @@ struct Ear {
     marks: Vec<u8>,
     best: Option<f64>,
     sent: Playing,
+    sent_range: Option<(f64, f64)>,
     level_at: Option<Instant>,
 }
 
@@ -787,8 +868,8 @@ impl Session {
         let e = &self.engine;
         self.ask_input(ear);
         // (before the moves: a pluck found is never from after a move not yet known)
-        let heard: Vec<Heard> = e
-            .take_onsets()
+        let onsets = e.take_onsets();
+        let heard: Vec<Heard> = onsets
             .iter()
             .filter_map(|o| {
                 Some(Heard {
@@ -800,26 +881,30 @@ impl Session {
                 })
             })
             .collect();
-        let (mut moves, t, playing, full_speed, range, channel, greet) = {
+        let (mut moves, t, playing, speed, range, by_note, waiting, channel, greet) = {
             let mut p = self.play.lock();
             (
                 std::mem::take(&mut p.moves),
                 e.position() - self.offset,
                 e.playing(),
-                (p.speed - 1.0).abs() < 1e-6,
+                p.speed,
                 p.range,
+                p.by_note,
+                p.waiting,
                 p.playing.clone(),
                 std::mem::take(&mut p.greet),
             )
         };
-        if let Some(i) = moves.iter().rposition(|m| matches!(m, Move::Open(_))) {
-            if let Move::Open(score) = moves.remove(i) {
+        if let Some(i) = moves.iter().rposition(|m| matches!(m, Move::Open(..))) {
+            if let Move::Open(score, teacher) = moves.remove(i) {
                 ear.best = self.best(&score);
                 ear.score = Some(score);
+                ear.teacher = Some(teacher);
             }
             moves.drain(..i);
             ear.chart = self.play.lock().charts;
             ear.marks.clear();
+            ear.taught = None;
         }
         let meters = e.meters();
         let input = match ear.delay {
@@ -827,40 +912,151 @@ impl Session {
             Some(_) if e.channel() == NO_CHANNEL => "channel",
             Some(_) => "on",
         };
-        let live = ear.delay.filter(|_| input == "on").map(|delay| Live {
+        let live = |delay: f64| Live {
             source: e.capture(),
             level: meters.level,
-            latency: delay - self.input_offset,
-        });
+            latency: delay,
+        };
+        let wall = now_ns() as f64 / 1e9;
         let mut now = Playing {
             input,
             level: ear.sent.level,
-            chart: ear.chart,
             best: ear.best,
             ..Default::default()
         };
-        if let Some(score) = &mut ear.score {
+        if let Some((score, teacher)) = ear.score.as_mut().zip(ear.teacher.as_mut()) {
+            // waiting at a note: until it's played, skipped, or there's no guitar to play it on
+            if let Some(w) = waiting {
+                let mut over = input != "on";
+                if moves.iter().any(|m| matches!(m, Move::Skip)) {
+                    score.skip(w.group, wall);
+                    over = true;
+                } else if !over {
+                    let plucks: Vec<u64> = onsets.iter().map(|o| o.index).collect();
+                    match score.listen(w.group, w.since, &plucks, &live(0.0), wall) {
+                        Held::Played => over = true,
+                        Held::Wrong => ear.wrong += 1,
+                        Held::Waiting => {}
+                    }
+                }
+                if over {
+                    self.go_on(&mut self.play.lock());
+                }
+            }
+            if ear.sent_range != range {
+                ear.sent_range = range;
+                teacher.new_loop();
+            }
             let at = Now {
                 t,
                 playing,
-                full_speed,
+                in_full: (speed - 1.0).abs() < 1e-6 && !by_note && teacher.full(),
                 range,
-                live,
-                wall: now_ns() as f64 / 1e9,
+                live: ear
+                    .delay
+                    .filter(|_| input == "on")
+                    .map(|delay| live(delay - self.input_offset)),
+                wall,
             };
             let done = score.step(&moves, &heard, &at);
+            // -- Teacher: the page's asks, the phrases and loop passes played, and the levels where the song is
+            let fast = speed >= LEVEL_SPEED - 1e-6;
+            let counts = input == "on" && fast && !by_note && range.is_none();
+            let mut tabs: Vec<Retab> = Vec::new();
+            let mut to_speed = None;
+            for m in &moves {
+                match *m {
+                    Move::Teach(ask) => {
+                        teacher.ask(ask);
+                        if matches!(ask, Ask::Auto)
+                            && let Err(err) = teacher::keep_auto(&mut self.config.lock(), teacher.auto())
+                        {
+                            now.says = Some(format!("Auto couldn't be saved: {err}"));
+                        }
+                    }
+                    Move::To { t, .. } => tabs.extend(teacher.jumped(t)),
+                    Move::Turn { start, .. } => {
+                        tabs.extend(teacher.jumped(start));
+                        to_speed = teacher.turned(speed);
+                    }
+                    Move::End => teacher.end(score.groups(), counts),
+                    Move::Open(..) | Move::Skip => {}
+                }
+            }
+            if playing {
+                teacher.play(t, score.groups(), counts);
+            }
             for d in &done {
                 match d {
-                    Done::Pass { tally, timing } => self.note_score("loop pass", tally, *timing, ear.delay),
+                    Done::Pass { tally, timing } => {
+                        self.note_score("loop pass", tally, *timing, ear.delay);
+                        let step = range
+                            .filter(|_| !by_note)
+                            .zip(tally.accuracy())
+                            .and_then(|(range, acc)| teacher.loop_pass(range, speed, acc, t));
+                        if let Some((says, tab, to)) = step {
+                            self.note(&format!("teacher: {says}"));
+                            now.says = Some(says);
+                            tabs.extend(tab);
+                            to_speed = to.or(to_speed);
+                        }
+                    }
                     Done::Song { tally, whole } => {
                         self.note_score("song's end", tally, score.timing(), ear.delay);
                         if *whole {
                             ear.best = self.keep_run(score, tally);
+                            now.best = ear.best;
                         }
                     }
                 }
             }
-            if done.is_empty() && ear.was_playing && !playing && score.tally().judged() > 0 {
+            tabs.extend(teacher.follow(t, playing));
+            if let Some(v) = to_speed {
+                let mut p = self.play.lock();
+                // (unless it was changed by hand just now)
+                if (p.speed - speed).abs() < 1e-6 {
+                    self.restretch(&mut p, v);
+                }
+            }
+            if let Some(last) = tabs.pop() {
+                let seam = tabs.iter().fold(last.seam, |a, b| a.min(b.seam));
+                score.rechart(last.arr.clone(), seam, t);
+                let mut p = self.play.lock();
+                // (another song opened meanwhile has its own number already)
+                if !p.moves.iter().any(|m| matches!(m, Move::Open(..))) {
+                    p.charts += 1;
+                    ear.chart = p.charts;
+                    if seam <= t {
+                        self.go_on(&mut p); // (the note it waited at was the old tab's)
+                    }
+                }
+                drop(p);
+                now.tab = Some(Box::new(ChartView::retabbed(
+                    &last.arr,
+                    ear.chart,
+                    &score.times(),
+                )));
+                ear.marks.clear();
+            }
+            if let Err(err) = teacher.save() {
+                now.says = Some(format!("Teacher's levels couldn't be saved: {err}"));
+            }
+            let view = teacher.view();
+            if greet || ear.taught.as_ref() != Some(&view) {
+                ear.taught = Some(view.clone());
+                now.teacher = Some(view);
+            }
+            // -- note by note: stopped at a note still to be played
+            if by_note && playing && input == "on" && waiting.is_none() {
+                self.hold(score, t);
+            }
+            if done.is_empty()
+                && ear.was_playing
+                && !playing
+                && waiting.is_none()
+                && !by_note
+                && score.tally().judged() > 0
+            {
                 self.note_score("paused", &score.tally(), score.timing(), ear.delay);
             }
             ear.marks.resize(score.marks().count(), 0);
@@ -873,8 +1069,10 @@ impl Session {
             now.tally = score.tally();
             now.accuracy = now.tally.accuracy();
             now.last_pass = score.last_pass;
-            now.best = ear.best;
         }
+        now.chart = ear.chart;
+        now.wrong = ear.wrong;
+        now.held = self.play.lock().waiting.map(|w| w.group);
         ear.was_playing = playing;
         if ear.level_at.is_none_or(|at| at.elapsed() >= SEND_LEVEL) {
             ear.level_at = Some(Instant::now());
@@ -886,14 +1084,36 @@ impl Session {
             let mut s = self.shown.lock();
             *s = (now.clone(), ear.marks.clone(), last.unwrap_or(s.2));
         }
-        let mut same = ear.sent.clone();
-        same.marks.clear();
-        if greet || now != same {
-            ear.sent = now.clone();
+        // (`sent` is without what's said only once)
+        if greet || now != ear.sent {
+            ear.sent = Playing {
+                marks: Vec::new(),
+                tab: None,
+                teacher: None,
+                says: None,
+                ..now.clone()
+            };
             if let Some(c) = channel {
                 let _ = c.send(now);
             }
         }
+    }
+
+    /// Note by note: stops the song, seen at `t`, if it has come to a note still to be played.
+    fn hold(&self, score: &Score, t: f64) {
+        let Some(group) = score.hold_at(t) else { return };
+        let e = &self.engine;
+        let mut p = self.play.lock();
+        // (it went elsewhere meanwhile: looked at again next time)
+        if !p.moves.is_empty() || !e.playing() || !p.by_note {
+            return;
+        }
+        e.pause();
+        self.place(&mut p, score.groups()[group].t - HOLD_LEAD);
+        p.waiting = Some(Waiting {
+            group,
+            since: e.capture().written(),
+        });
     }
 
     fn note_score(&self, what: &str, sum: &Tally, timing: Option<f64>, delay: Option<f64>) {
@@ -957,10 +1177,10 @@ fn read_song(
     part: &str,
     keys: &Keys,
     rate: u32,
-) -> Result<(ChartView, SongBuffer, Arrangement), String> {
+) -> Result<(ChartView, SongBuffer, Arrangement, Option<Ladder>), String> {
     let sk = (!song_key.is_empty()).then_some(song_key);
     let mut pkg = Package::open(path, keys, sk).map_err(|e| e.to_string())?;
-    let arr = pkg.load(Some(part), 1.0).map_err(|e| e.to_string())?;
+    let (arr, ladder) = pkg.load_ladder(Some(part), 1.0).map_err(|e| e.to_string())?;
     let stems = match qrs_formats::song_audio::song_stems(&mut pkg) {
         Ok(Some((stems, full))) => StemSet::decode(rate, stems, full).ok(),
         _ => None,
@@ -980,7 +1200,7 @@ fn read_song(
         view.warning = format!("Playing without sound: {why}");
         SongBuffer::silent(rate, view.length)
     });
-    Ok((view, song, arr))
+    Ok((view, song, arr, ladder))
 }
 
 #[cfg(test)]
@@ -1000,6 +1220,14 @@ mod tests {
         let s = Session::start(DataDir::at(root.clone()));
         s.open("", "", "lead").unwrap();
         (s, root)
+    }
+
+    /// Another chart for the song that's open.
+    fn give(s: &Session, arr: Arrangement) {
+        let score = Score::new(&arr, "test".into(), "Lead".into());
+        let teacher = Teacher::new(arr, None, None, &s.config.lock());
+        let open = Move::Open(Box::new(score), Box::new(teacher));
+        s.play.lock().moves.push(open);
     }
 
     fn until(what: &str, f: impl Fn() -> bool) {
@@ -1162,8 +1390,7 @@ mod tests {
             arr.notes
                 .push(qrs_formats::model::Note::new(k as f64 + 0.5, 1, 4));
         }
-        let score = Score::new(&arr, "test".into(), "Lead".into());
-        s.play.lock().moves.push(Move::Open(Box::new(score)));
+        give(&s, arr);
         // played so that its plucks fall on the seconds (plucks are only timed while a song plays, so: find one
         // first, then start the song again a whole number of seconds after it)
         s.toggle();
@@ -1179,6 +1406,102 @@ mod tests {
         let (now, marks, _) = s.shown.lock().clone();
         assert_eq!(marks, [1, 4, 1, 4, 1, 4, 1, 4], "{now:?}");
         assert_eq!(now.accuracy, Some(0.5));
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn note_by_note_the_song_waits_for_the_right_note() {
+        let (s, root) = session("by-note");
+        let i = s
+            .audio_view()
+            .inputs
+            .iter()
+            .find(|d| d.label.contains("Test signal"))
+            .map(|d| d.index);
+        s.set_audio(i, None).unwrap();
+        until("the input", || s.shown.lock().0.input == "on");
+        // the guitar plucks an open A every second; the chart wants it twice, then something else
+        let mut arr = Arrangement::new("Lead");
+        for (t, fret) in [(1.0, 0), (1.3, 0), (1.6, 4), (30.0, 0)] {
+            arr.notes.push(qrs_formats::model::Note::new(t, 1, fret));
+        }
+        give(&s, arr);
+        s.set_by_note(true);
+        s.toggle();
+        let held = || s.shown.lock().0.held;
+        until("the first note", || held() == Some(0));
+        assert!((s.engine.position() - 0.97).abs() < 0.02 && !s.engine.playing());
+        until("the second, once the first was played", || held() == Some(1));
+        until("the third", || held() == Some(2));
+        // the open A isn't it
+        until("a wrong note", || s.shown.lock().0.wrong >= 1);
+        assert_eq!(held(), Some(2));
+        // Space pauses there, and playing again waits there again
+        s.toggle();
+        until("let go", || held().is_none());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!s.engine.playing());
+        s.toggle();
+        until("held again", || held() == Some(2));
+        s.skip_note();
+        until("on after it", || s.engine.playing() && s.engine.position() > 1.7);
+        assert_eq!(s.shown.lock().1, [1, 1, 4, 0]);
+        // turned off while it waits, the song plays on
+        s.seek(0.9);
+        until("held at the start", || held() == Some(0));
+        s.set_by_note(false);
+        until("playing on", || s.engine.playing() && s.engine.position() > 1.5);
+        s.engine.pause();
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn note_by_note_goes_round_a_loop() {
+        let (s, root) = session("by-note-loop");
+        let i = s
+            .audio_view()
+            .inputs
+            .iter()
+            .find(|d| d.label.contains("Test signal"))
+            .map(|d| d.index);
+        s.set_audio(i, None).unwrap();
+        until("the input", || s.shown.lock().0.input == "on");
+        let mut arr = Arrangement::new("Lead");
+        for t in [4.0, 4.3] {
+            arr.notes.push(qrs_formats::model::Note::new(t, 1, 0));
+        }
+        give(&s, arr);
+        s.set_by_note(true);
+        s.set_lead_in(LeadIn::None).unwrap();
+        s.set_loop(Some((4.0, 4.6)));
+        s.toggle();
+        let held = || s.shown.lock().0.held;
+        for _ in 0..2 {
+            until("the first note", || held() == Some(0));
+            until("the second", || held() == Some(1));
+        }
+        s.engine.pause();
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn teachers_levels_change_the_tab() {
+        let (s, root) = session("teacher");
+        let marks = || s.shown.lock().1.len();
+        until("the chart", || marks() == 384);
+        s.teach(Ask::Down { phrase: 0 });
+        until("fewer notes in its first phrase", || marks() == 384 - 16);
+        s.seek(20.0);
+        s.teach(Ask::Easier);
+        // (stopped: from the phrase it's in on)
+        until("in the phrases from there on", || marks() == 384 - 16 - 11 * 16);
+        s.teach(Ask::Auto);
+        until("Auto kept", || {
+            std::fs::read_to_string(root.join("config.json")).is_ok_and(|c| c.contains("\"dd_auto\": true"))
+        });
         drop(s);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1213,7 +1536,7 @@ mod tests {
         std::fs::write(&file, qrs_formats::testutil::demo_psarc(keys.psarc.as_ref())).unwrap();
         let songs = qrs_library::scan::read_entries(&file, &keys);
         let e = songs.iter().find(|e| !e.arrangements.is_empty()).expect("a song");
-        let (v, song, _) = read_song(&file, &e.song_key, &e.arrangements[0].key, &keys, 48_000).unwrap();
+        let (v, song, ..) = read_song(&file, &e.song_key, &e.arrangements[0].key, &keys, 48_000).unwrap();
         assert!(!v.notes.is_empty() && !v.bars.is_empty() && !v.title.is_empty());
         assert!(song.duration() > 0.0);
         let _ = std::fs::remove_dir_all(dir);

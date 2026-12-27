@@ -3,10 +3,10 @@
 use qrs_audio::decode::SongBuffer;
 use qrs_formats::ascii_tab::{note_token, section_label};
 use qrs_formats::model::{Beat, Note, Section, note_name_in, prefers_flats};
-use qrs_formats::{Arrangement, Techs};
+use qrs_formats::{Arrangement, Ladder, LadderLevel, LadderPhrase, Techs};
 use serde::Serialize;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct NoteView {
     pub t: f64,
     /// 0 is the lowest string.
@@ -21,14 +21,14 @@ pub struct NoteView {
     pub group: Option<usize>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Bar {
     pub start: f64,
     pub end: f64,
     pub number: i32,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Named {
     pub t: f64,
     pub name: String,
@@ -46,7 +46,16 @@ pub struct Shape {
     pub fingers: Vec<i32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// The part with other levels (`teacher`): what replaces the `ChartView`'s own.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Retabbed {
+    pub id: u64,
+    pub chords: Vec<Named>,
+    pub shapes: Vec<Shape>,
+    pub notes: Vec<NoteView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ChartView {
     /// Which song opened this is (`Playing::chart`).
     pub id: u64,
@@ -64,6 +73,10 @@ pub struct ChartView {
     pub chords: Vec<Named>,
     pub shapes: Vec<Shape>,
     pub notes: Vec<NoteView>,
+    /// When the part with every note has one: bars are as wide as those need, so nothing moves with the levels.
+    pub spacing: Vec<f64>,
+    /// Where each phrase starts and its top level; empty for a chart with one level.
+    pub phrases: Vec<(f64, i32)>,
     /// Said beside the title (no audio found...).
     pub warning: String,
 }
@@ -196,8 +209,22 @@ impl ChartView {
                 })
                 .collect(),
             shapes: shapes(arr),
+            spacing: notes.iter().map(|n| n.t).collect(),
+            phrases: Vec::new(),
             notes,
             warning: String::new(),
+        }
+    }
+
+    /// This part's tab with other levels.
+    pub fn retabbed(arr: &Arrangement, id: u64, groups: &[f64]) -> Retabbed {
+        let mut v = ChartView::new(arr, "", "", "", 0.0);
+        v.link(groups);
+        Retabbed {
+            id,
+            chords: v.chords,
+            shapes: v.shapes,
+            notes: v.notes,
         }
     }
 
@@ -243,6 +270,39 @@ pub fn test_song() -> Arrangement {
         })
         .collect();
     a
+}
+
+/// Levels for the test song, to try Teacher on: phrases of eight bars, with each bar's first beat, then its first
+/// and third, then all four.
+pub fn test_ladder(arr: &Arrangement) -> Ladder {
+    let phrases = arr.sections.iter().map(|s| {
+        let some = |every: usize| LadderLevel {
+            notes: arr
+                .notes
+                .iter()
+                .filter(|n| n.time >= s.start - 1e-6 && n.time < s.end - 1e-6)
+                .step_by(every)
+                .cloned()
+                .collect(),
+            ..Default::default()
+        };
+        LadderPhrase {
+            start: s.start,
+            end: s.end,
+            phrase: -1,
+            top: 2,
+            levels: vec![some(4), some(2), some(1)],
+            hero: [0, 1, 2],
+            ..Default::default()
+        }
+    });
+    let mut l = Ladder {
+        phrases: phrases.collect(),
+    };
+    for (i, p) in l.phrases.iter_mut().enumerate() {
+        (p.phrase, p.group) = (i as i32, i);
+    }
+    l
 }
 
 /// The test song's sound: a short click on every beat, higher on each bar's first.

@@ -1,21 +1,30 @@
 //! What you play against the chart: quickRS's own detector (`qrs_analysis::Scorer`) fed on a thread of its own, so a
 //! slow look at the sound never holds up a loop turn or the page. The session says where the song goes (`Move`).
 
-use qrs_analysis::detect::{EARLY, IN_FLIGHT, LATE, Live};
-use qrs_analysis::{Judgement, Pluck, Scorer};
+use std::sync::Arc;
+
+use qrs_analysis::detect::{EARLY, IN_FLIGHT, LATE, Live, NoteGroup};
+use qrs_analysis::{Held, Judgement, Pluck, Scorer};
 use qrs_formats::Arrangement;
 use serde::Serialize;
+
+use crate::teacher::{Ask, Teacher};
 
 /// Seconds (of the song) after a turn that a pluck just before it is left to the loop's last notes; then, if none of
 /// them took it, it's the loop's first note played a little early.
 const CARRY: f64 = 0.15;
 /// A note this little before the place jumped to is still played (a jump to a bar lands on its first note).
 const HAIR: f64 = 0.02;
+/// Note by note: the song stops this far before a note, so the record's note is heard whole with yours.
+pub const HOLD_LEAD: f64 = 0.03;
+/// A pluck still being read as the song reaches a note may be that note, played in time: the song goes on up to this
+/// far past it for the verdict.
+const HOLD_GRACE: f64 = 0.15;
 
-/// Where the song went, in the order it happened (chart time; `wall` is the engine's clock, ns).
+/// Where the song went and what the page asked, in the order it happened (chart time; `wall` is the engine's clock, ns).
 pub enum Move {
     /// Another song or part.
-    Open(Box<Score>),
+    Open(Box<Score>, Box<Teacher>),
     To {
         t: f64,
         wall: u64,
@@ -27,6 +36,9 @@ pub enum Move {
     },
     /// Played to the song's end.
     End,
+    /// Note by note: past the note it's waiting at.
+    Skip,
+    Teach(Ask),
 }
 
 /// A pluck in chart time, and when it was played.
@@ -76,7 +88,8 @@ pub enum Done {
 pub struct Now<'a> {
     pub t: f64,
     pub playing: bool,
-    pub full_speed: bool,
+    /// A run kept as a best may be played like this: at full speed, with every note, never stopped to wait.
+    pub in_full: bool,
     pub range: Option<(f64, f64)>,
     /// None without a guitar input: nothing is judged then.
     pub live: Option<Live<'a>>,
@@ -104,6 +117,8 @@ pub struct Score {
     /// The pass before's, while `tail` is there; else blank or stale.
     other: Scorer,
     tail: Option<Tail>,
+    /// `scorer` has other notes from this time on, which `other` gets once it has judged the pass before.
+    behind: Option<(Arc<Arrangement>, f64)>,
     /// Notes just before the place jumped to: never played, so never missed.
     skipped: Vec<usize>,
     recent: Vec<Pluck>,
@@ -169,6 +184,7 @@ impl Score {
             scorer: Scorer::new(arr),
             other: Scorer::new(arr),
             tail: None,
+            behind: None,
             skipped: Vec::new(),
             recent: Vec::new(),
             range: None,
@@ -251,7 +267,19 @@ impl Score {
 
     /// The pass before is over: what it came to.
     fn close_tail(&mut self, done: &mut Vec<Done>) {
-        let Some(tail) = self.tail.take() else { return };
+        if let Some(tail) = self.tail.take() {
+            self.sum_up(&tail, done);
+        }
+        self.catch_up();
+    }
+
+    fn catch_up(&mut self) {
+        if let Some((arr, seam)) = self.behind.take() {
+            self.other.rechart(&arr, seam);
+        }
+    }
+
+    fn sum_up(&mut self, tail: &Tail, done: &mut Vec<Done>) {
         let sum = tally(&self.other, tail.range);
         if tail.whole && sum.judged() > 0 {
             self.last_pass = sum.accuracy();
@@ -260,6 +288,55 @@ impl Score {
                 timing: timing(&self.other, tail.range),
             });
         }
+    }
+
+    /// The chart has other notes from `seam` on, with the song at `t`. What was judged before the seam stays.
+    pub fn rechart(&mut self, arr: Arc<Arrangement>, seam: f64, t: f64) {
+        self.scorer.rechart(&arr, seam);
+        let seam_other = self.behind.as_ref().map_or(seam, |b| b.1.min(seam));
+        self.behind = Some((arr, seam_other));
+        if self.tail.is_none() {
+            self.catch_up();
+        }
+        if seam <= t {
+            // (the first notes are still all to come before the song has started)
+            self.whole &= t < self.first() - 0.5;
+            self.start_at(t);
+        }
+    }
+
+    pub fn groups(&self) -> &[NoteGroup] {
+        &self.scorer.groups
+    }
+
+    // -- note by note --
+
+    /// The note the song, at `t`, is to stop at: the first still to be played, from just behind it to `HOLD_LEAD`
+    /// ahead; none yet while a pluck being read may be it.
+    pub fn hold_at(&self, t: f64) -> Option<usize> {
+        let groups = &self.scorer.groups;
+        let i0 = groups.partition_point(|g| g.t < t - HOLD_GRACE - 0.05);
+        let gi = (i0..groups.len())
+            .take_while(|&i| groups[i].t <= t + HOLD_LEAD)
+            .find(|&i| groups[i].state.is_none() && !self.skipped.contains(&i))?;
+        let at = groups[gi].t;
+        (t >= at + HOLD_GRACE || !self.scorer.in_flight(at - EARLY)).then_some(gi)
+    }
+
+    /// While the song waits at note `gi`: whether these plucks (by their place in the sound) are it. Only one from
+    /// `since` on can be wrong: one before was meant for the note before.
+    pub fn listen(&mut self, gi: usize, since: u64, plucks: &[u64], live: &Live, wall: f64) -> Held {
+        let Some(song_time) = self.scorer.groups.get(gi).map(|g| g.t) else {
+            return Held::Played;
+        };
+        self.scorer
+            .feed(plucks.iter().map(|&index| Pluck { index, song_time }));
+        self.scorer.wait_on(gi, since, live, wall)
+    }
+
+    /// Past note `gi` without playing it: missed.
+    pub fn skip(&mut self, gi: usize, wall: f64) {
+        self.scorer.pass(gi, wall);
     }
 
     fn first(&self) -> f64 {
@@ -279,10 +356,11 @@ impl Score {
         let mut since = 0;
         for m in moves {
             match *m {
-                Move::Open(_) => {}
+                Move::Open(..) | Move::Skip | Move::Teach(_) => {}
                 Move::To { t, wall } => {
                     since = wall;
                     self.tail = None;
+                    self.catch_up();
                     if t < self.first() - 0.5 {
                         self.scorer.reset_from(f64::NEG_INFINITY);
                         self.whole = true;
@@ -325,7 +403,7 @@ impl Score {
         if !now.playing {
             return done;
         }
-        self.whole &= now.full_speed;
+        self.whole &= now.in_full;
         let Some(live) = &now.live else {
             self.deaf = true;
             return done;
@@ -334,7 +412,11 @@ impl Score {
             self.start_at(now.t);
             (self.whole, self.pass) = (false, false);
         }
-        let turned = match moves.last() {
+        let last = moves
+            .iter()
+            .rev()
+            .find(|m| !matches!(m, Move::Skip | Move::Teach(_)));
+        let turned = match last {
             Some(&Move::Turn { start, end }) => Some((start + end) / 2.0),
             _ => None,
         };
@@ -493,7 +575,7 @@ mod tests {
                 let now = Now {
                     t,
                     playing: true,
-                    full_speed: true,
+                    in_full: true,
                     range: Some(self.range),
                     live: Some(Live {
                         source: &self.tape,
@@ -566,13 +648,60 @@ mod tests {
     }
 
     #[test]
+    fn other_notes_after_a_turn_leave_the_pass_before_to_be_judged() {
+        // the last note is judged after the turn; meanwhile the loop is given two more notes
+        let few = [(4.0, 0), (5.9, 7)];
+        let mut p = Practice::new(&few, (4.0, 6.0), &[(0.01, 0), (1.92, 7), (2.51, 3), (3.01, 5)]);
+        p.until(2.02);
+        let more = Arc::new(chart(&[(4.0, 0), (4.5, 3), (5.0, 5), (5.9, 7)]));
+        p.score.rechart(more, 4.0, 4.02);
+        assert_eq!(p.score.groups().len(), 4);
+        p.until(2.68);
+        let [Done::Pass { tally, .. }] = p.done[..] else {
+            panic!("{:?}", p.done)
+        };
+        assert_eq!((tally.hit, tally.missed), (2, 0));
+        p.until(3.9);
+        assert_eq!(p.score.marks().collect::<Vec<_>>(), [4, 1, 1, 0]);
+        // and the next turn has them all
+        p.until(4.7);
+        let Some(Done::Pass { tally, .. }) = p.done.last() else {
+            panic!("{:?}", p.done)
+        };
+        assert_eq!((tally.hit, tally.missed), (2, 2));
+        assert_eq!(p.score.groups().len(), 4);
+    }
+
+    #[test]
+    fn the_song_stops_at_the_next_note_still_to_play() {
+        let mut s = Score::new(
+            &chart(&[(0.5, 0), (1.0, 3), (2.0, 5)]),
+            String::new(),
+            "Lead".into(),
+        );
+        s.scorer.groups[1].state = Some(Judgement::Hit);
+        assert_eq!(s.hold_at(0.4), None);
+        assert_eq!(s.hold_at(0.48), Some(0));
+        assert_eq!(s.hold_at(1.5), None);
+        assert_eq!(s.hold_at(1.98), Some(2));
+        assert_eq!(s.hold_at(2.1), Some(2));
+        // a pluck still being read may be it
+        s.scorer.feed([Pluck {
+            index: 0,
+            song_time: 1.95,
+        }]);
+        assert_eq!(s.hold_at(2.1), None);
+        assert_eq!(s.hold_at(2.16), Some(2));
+    }
+
+    #[test]
     fn without_a_guitar_nothing_is_judged() {
         let mut s = Score::new(&chart(&FOUR), String::new(), "Lead".into());
         for k in 0..100 {
             let now = Now {
                 t: k as f64 * 0.1,
                 playing: true,
-                full_speed: true,
+                in_full: true,
                 range: None,
                 live: None,
                 wall: 0.0,

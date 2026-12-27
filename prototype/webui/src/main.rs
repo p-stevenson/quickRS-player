@@ -7,6 +7,7 @@ mod chart;
 mod guitar;
 mod session;
 mod steady;
+mod teacher;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -72,6 +73,21 @@ fn seek(s: S, t: f64) {
 #[tauri::command(async)]
 fn set_loop(s: S, range: Option<(f64, f64)>) {
     s.set_loop(range);
+}
+
+#[tauri::command(async)]
+fn set_by_note(s: S, on: bool) {
+    s.set_by_note(on);
+}
+
+#[tauri::command(async)]
+fn skip_note(s: S) {
+    s.skip_note();
+}
+
+#[tauri::command(async)]
+fn teach(s: S, ask: teacher::Ask) {
+    s.teach(ask);
 }
 
 #[tauri::command(async)]
@@ -182,6 +198,9 @@ fn main() {
             toggle_play,
             seek,
             set_loop,
+            set_by_note,
+            skip_note,
+            teach,
             lead_in,
             set_lead_in,
             picture,
