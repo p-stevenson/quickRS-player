@@ -1,0 +1,41 @@
+# A trial of a web UI on quickRS's own audio engine. Its own workspace, so the app's build and checks don't carry
+# Tauri. See README.md.
+[workspace]
+
+[package]
+name = "quickrs-webui"
+description = "quickRS web UI prototype"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.95"
+
+[dependencies]
+qrs-formats = { path = "../../crates/qrs-formats" }
+qrs-library = { path = "../../crates/qrs-library" }
+qrs-audio = { path = "../../crates/qrs-audio" }
+tauri = { version = "2.13", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12.5"
+
+[target.'cfg(windows)'.dependencies]
+qrs-audio = { path = "../../crates/qrs-audio", features = ["asio"] }
+
+[dev-dependencies]
+qrs-formats = { path = "../../crates/qrs-formats", features = ["testutil"] }
+
+[build-dependencies]
+tauri-build = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[patch.crates-io]
+asio-sys = { path = "../../vendor/asio-sys" }
