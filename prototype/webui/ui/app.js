@@ -384,8 +384,8 @@ el.tab.addEventListener("pointerup", (e) => {
   drag = null;
   if (!range) go(t);
   else if (range[1] > range[0] + 0.2) {
+    handsOff = 0; // (the session goes to the loop when the song is outside it)
     send("set_loop", { range });
-    if (here() < range[0] - 1.5 || here() > range[1]) go(Math.max(0, range[0] - 1.5));
   } else drawRange();
 });
 el.tab.addEventListener("pointercancel", () => {

@@ -114,6 +114,11 @@ fn loop_due(range: Option<(f64, f64)>, prev: Option<f64>, now: f64) -> bool {
     range.is_some_and(|(a, b)| now >= b && prev.is_some_and(|p| p < b && p >= a - LOOP_LEAD_IN - 1.0))
 }
 
+/// Neither in the loop nor in its lead-in (the little before that is for a jump to the lead-in landing a hair early).
+fn outside((a, b): (f64, f64), now: f64) -> bool {
+    now < a - LOOP_LEAD_IN - 0.05 || now >= b
+}
+
 impl Session {
     pub fn start(data: DataDir) -> Arc<Session> {
         let config = Config::load(data.config());
@@ -262,7 +267,7 @@ impl Session {
             e.pause();
             return;
         }
-        if e.finished() {
+        if !self.go_to_loop(&mut p) && e.finished() {
             self.jump_to(&mut p, 0.0);
         }
         e.play(None);
@@ -277,6 +282,18 @@ impl Session {
         let mut p = self.play.lock();
         p.range = range.filter(|(a, b)| a.is_finite() && b.is_finite() && b - a > 0.2);
         p.prev = None;
+        self.go_to_loop(&mut p);
+    }
+
+    /// To the loop's lead-in when the song is outside the loop: as one is set, and as playing starts. (A click
+    /// elsewhere while the song plays still plays on from there.) Whether it jumped.
+    fn go_to_loop(&self, p: &mut Play) -> bool {
+        let now = self.engine.position() - self.offset;
+        let Some((a, _)) = p.range.filter(|&r| outside(r, now)) else {
+            return false;
+        };
+        self.jump_to(p, (a - LOOP_LEAD_IN).max(-self.offset));
+        true
     }
 
     pub fn set_speed(&self, speed: f64) {
@@ -574,6 +591,36 @@ mod tests {
         until("two turns", || s.play.lock().jump >= jumps + 2);
         let t = s.engine.position();
         assert!((2.4..4.6).contains(&t), "at {t}");
+        s.engine.pause();
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn playing_starts_in_the_loop_wherever_the_song_was() {
+        let (s, root) = session("into-loop");
+        let at = || s.engine.position();
+        // set with the song past its end (as `]` does when the nearest beat is just behind), and before its start
+        for from in [30.0, 14.1, 2.0] {
+            s.set_loop(None);
+            s.seek(from);
+            s.set_loop(Some((10.0, 14.0)));
+            assert!((at() - 8.5).abs() < 0.1, "from {from}: at {}", at());
+        }
+        // gone elsewhere while paused: playing comes back to it
+        for from in [40.0, 1.0] {
+            s.seek(from);
+            s.toggle();
+            until("in the loop", || {
+                s.engine.playing() && (8.4..10.0).contains(&at())
+            });
+            s.toggle();
+            until("paused", || !s.engine.playing());
+        }
+        // inside it, it stays where it is
+        s.seek(12.0);
+        s.toggle();
+        assert!((11.9..13.0).contains(&at()), "at {}", at());
         s.engine.pause();
         drop(s);
         let _ = std::fs::remove_dir_all(root);
