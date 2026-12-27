@@ -186,25 +186,7 @@ impl Shots {
             ("12f_tuner_pedal", Page::PlayerAt("tuner_face_pedal"), mid),
             ("12f_tuner_digital", Page::PlayerAt("tuner_face_digital"), mid),
             ("20_settings_display_end", Page::Settings("display_end"), mid),
-            // the highway's streak readout (D144): x4 on a 60-note streak, and Daylight
-            ("13o_highway_streak", Page::PlayerAt("highway_streak"), mid),
-            (
-                "13o_highway_streak-daylight",
-                Page::PlayerAt("highway_streak"),
-                ThemeName::Daylight,
-            ),
-            // the highway's techniques (P37.6d): the notes ahead given one family each, to judge how they read
-            ("13m_highway_bends", Page::PlayerAt("hwtech_bends"), mid),
-            ("13m_highway_slides", Page::PlayerAt("hwtech_slides"), mid),
-            ("13m_highway_mutes", Page::PlayerAt("hwtech_mutes"), mid),
-            ("13m_highway_harmonics", Page::PlayerAt("hwtech_harmonics"), mid),
-            ("13m_highway_tremolo", Page::PlayerAt("hwtech_tremolo"), mid),
-            ("13m_highway_slap", Page::PlayerAt("hwtech_slap"), mid),
-            ("13m_highway_taps", Page::PlayerAt("hwtech_taps"), mid),
             // the note size (D143): further, and closer
-            ("13n_highway_size85", Page::PlayerAt("highway_size85"), mid),
-            ("13n_highway_size150", Page::PlayerAt("highway_size150"), mid),
-            ("13n_highway_size180", Page::PlayerAt("highway_size180"), mid),
             // the lamps' row centred under the tab (P37.11): a loop's and ear mode's chips (P54.6), and no mode on
             ("37d_lamps_row", Page::PlayerAt("lamps"), mid),
             ("37e_chips_none", Page::PlayerAt("chips_none"), mid),
@@ -368,18 +350,7 @@ impl Shots {
                 ThemeName::Graphite,
             ),
             ("13m_tab_even_both", Page::PlayerAt("tab_even_both"), mid),
-            ("13l_highway", Page::PlayerAt("highway"), mid),
-            ("13l_highway_size_pop", Page::PlayerAt("highway_size_pop"), mid),
-            ("13l_highway_inverted", Page::PlayerAt("highway_invert"), mid),
-            ("13l_highway_full", Page::PlayerAt("highway_full"), mid),
-            // the keys' row lit over the highway (P54.34: its light clear of the highway's foot)
-            ("13l_highway_keys_on", Page::PlayerAt("highway_keys_on"), mid),
             ("12e_tuner_edit", Page::PlayerAt("tuner_edit"), mid),
-            (
-                "13l_highway-daylight",
-                Page::PlayerAt("highway"),
-                ThemeName::Daylight,
-            ),
             ("70_board_tile", Page::PlayerBoard, mid),
             ("70b_board_tile-daylight", Page::PlayerBoard, ThemeName::Daylight),
             ("70c_board_tile-graphite", Page::PlayerBoard, ThemeName::Graphite),
@@ -545,7 +516,7 @@ impl Shots {
             });
         }
         // the Shapes tile (P54.30): RS's shapes, quickRS's, and a part with no RS shapes (RS greyed); every theme;
-        // and its panel over the full-screen tab and highway
+        // and its panel over the full-screen tab
         let shapes: [(&str, Page); 5] = [
             ("12s_shapes_rs", Page::PlayerAt("shapes_rs")),
             ("12s_shapes_quickrs", Page::PlayerAt("shapes_quickrs")),
@@ -625,13 +596,7 @@ impl Shots {
         // P54.33: the full screens' dock: the score, the Shapes panel and the Teacher (P54.28); open, folded, the tab
         // scrolled so its cursor's row is low (the dock goes up); every theme
         for th in [mid, ThemeName::Daylight, ThemeName::Graphite] {
-            for name in [
-                "dock_tab",
-                "dock_tab_folded",
-                "dock_tab_scrolled",
-                "dock_hw",
-                "dock_hw_folded",
-            ] {
+            for name in ["dock_tab", "dock_tab_folded", "dock_tab_scrolled"] {
                 plan.push(Shot {
                     name: if th == mid {
                         format!("13u_{name}")
@@ -661,14 +626,13 @@ impl Shots {
                 pointer: None,
             });
         }
-        // P54.37 (layout A): the player's views in every theme: the tab, compact, Both, the highway, the full screen,
+        // P54.37 (layout A): the player's views in every theme: the tab, compact, Both, the full screen,
         // the tiles and the controls, lyrics under the tab, recording
         for th in [mid, ThemeName::Daylight, ThemeName::Graphite] {
             for (name, page) in [
                 ("99a_player", Page::Player),
                 ("99a_tab_compact", Page::PlayerAt("tab_compact")),
                 ("99a_tab_both", Page::PlayerAt("tab_both")),
-                ("99a_highway", Page::PlayerAt("highway")),
                 ("99a_tab_full", Page::PlayerAt("tab_full")),
                 ("99a_controls", Page::PlayerControls),
                 ("99a_tiles_lyrics", Page::PlayerAt("tuner_lyrics")),
@@ -684,8 +648,7 @@ impl Shots {
                 });
             }
         }
-        // P54.21: the lyric line under the tab, both and the staff; the full-screen tab's score open and folded; the
-        // highway's looks at their ends (soft notes, darker, no glow; bright, lighter, full glow); the highway's lyric band;
+        // P54.21: the lyric line under the tab, both and the staff; the full-screen tab's score open and folded;
         // every theme
         for th in [mid, ThemeName::Daylight, ThemeName::Graphite] {
             for (name, at) in [
@@ -694,11 +657,6 @@ impl Shots {
                 ("13t_lyrics_staff", "lyrics_staff"),
                 ("13t_tab_full_score", "tab_full_score"),
                 ("13t_tab_full_folded", "tab_full_folded"),
-                ("13t_hwlook_soft", "hwlook_soft"),
-                ("13t_hwlook_bright", "hwlook_bright"),
-                // the highway's lyric band, in the window and the full screen (with its score)
-                ("13t_hw_lyrics", "hw_lyrics"),
-                ("13t_hw_lyrics_full", "hw_lyrics_full"),
             ] {
                 plan.push(Shot {
                     name: if th == mid {
@@ -713,15 +671,13 @@ impl Shots {
             }
         }
         // P54.28: the Teacher tile with a song part-way up and on a chart with one level; its panel on the
-        // full-screen tab and highway, open and folded; every theme
+        // full-screen tab, open and folded; every theme
         for th in [mid, ThemeName::Daylight, ThemeName::Graphite] {
             for (name, at) in [
                 ("13u_teacher", "teacher"),
                 ("13u_teacher_one", "teacher_one"),
                 ("13u_tab_full_teacher", "tab_full_teacher"),
                 ("13u_tab_full_teacher_folded", "tab_full_teacher_folded"),
-                ("13u_hw_full_teacher", "hw_full_teacher"),
-                ("13u_hw_full_teacher_folded", "hw_full_teacher_folded"),
             ] {
                 plan.push(Shot {
                     name: if th == mid {
@@ -734,50 +690,6 @@ impl Shots {
                     pointer: None,
                 });
             }
-        }
-        // P54.29: every background (Midnight), the light highway and RS's stage data in every theme, Display's
-        // highway card with From the song's file open
-        for b in crate::player::Backdrop::ALL {
-            plan.push(Shot {
-                name: format!("13u_hwbg_{}", b.key()),
-                theme: mid,
-                page: Page::PlayerAt(Box::leak(format!("hwbg_{}", b.key()).into_boxed_str())),
-                pointer: None,
-            });
-        }
-        for th in [mid, ThemeName::Daylight, ThemeName::Graphite] {
-            let tail = if th == mid {
-                String::new()
-            } else {
-                format!("-{}", th.key())
-            };
-            for (name, at) in [
-                ("13u_hwbg_light", "hwbg_light"),
-                ("13u_hwbg_light_full", "hwbg_light_full"),
-                ("13v_hwstage_lights", "hwstage_lights"),
-                ("13v_hwstage_crowd", "hwstage_crowd"),
-                ("13v_hwstage_tones", "hwstage_tones"),
-                ("13v_hwstage_sections", "hwstage_sections"),
-                ("13v_hwstage_beats", "hwstage_beats"),
-                ("13v_hwstage_all", "hwstage_all"),
-                ("13v_hwstage_all_light", "hwstage_all_light"),
-            ] {
-                if th == mid && name == "13u_hwbg_light" {
-                    continue; // (made above with the other backgrounds)
-                }
-                plan.push(Shot {
-                    name: format!("{name}{tail}"),
-                    theme: th,
-                    page: Page::PlayerAt(at),
-                    pointer: None,
-                });
-            }
-            plan.push(Shot {
-                name: format!("20h_settings_display_hw{tail}"),
-                theme: th,
-                page: Page::Settings("display_hw"),
-                pointer: None,
-            });
         }
         for th in [mid, ThemeName::Daylight] {
             plan.push(Shot {
@@ -1054,7 +966,7 @@ impl Shots {
         if let Ok(only) = std::env::var("QUICKRS_SHOTS") {
             let want: Vec<&str> = only.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
             if !want.is_empty() {
-                // (a sequence takes the shot named exactly, when there is one: 13l_highway, not its variants)
+                // (a sequence takes the shot named exactly, when there is one: 13_tab_full, not its variants)
                 let exact = crate::shotclock::seq_env().is_some()
                     && plan.iter().any(|s| want.contains(&s.name.as_str()));
                 plan.retain(|s| {

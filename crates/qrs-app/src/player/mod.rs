@@ -13,13 +13,7 @@ pub(crate) mod dd;
 mod dock;
 mod footer_keys;
 pub(crate) mod gearinfo;
-mod highway;
 pub mod hints;
-pub use highway::{Backdrop, GEM_SIZES, HW_SHADE, LOOK_STEPS, NoteColours, STAGE_KEYS, gem_from, preview};
-/// The highway's note size from config, for Settings' Reset Display (D143; its one home is the Highway key's card, D441).
-pub mod highway_size {
-    pub use super::highway::size_from;
-}
 pub(crate) mod history;
 mod hud;
 mod marks;
@@ -98,8 +92,6 @@ pub const TAB_EVEN: &str = "tab_even";
 pub const TAB_FADED: &str = "tab_full_faded";
 /// config.json: the PDF prints the chart as levelled now instead of every note (P54.39b, D580; off by default).
 pub const PDF_LEVELLED: &str = "pdf_as_levelled";
-/// config.json: the highway's lyric band, RS's karaoke line over the stage (P54.21, D356-D357; on by default).
-pub const HW_LYRICS: &str = "hw_lyrics";
 /// Scale-1 pixels of mouse travel per step of a practice knob, and for a volume knob's whole range.
 const DIAL_STEP: f32 = 14.0;
 const DIAL_TRAVEL: f32 = 160.0;
@@ -227,8 +219,6 @@ pub struct Glyph {
     pub group: Option<usize>,
     /// The fretting finger the chart gives (1 index .. 4 pinky, 0 thumb; -1 none: chord notes, most charts).
     pub finger: i32,
-    /// RS shows its fret number on the highway (the chart's "numbered" flag).
-    pub numbered: bool,
 }
 
 /// One part at one difficulty, laid out for drawing.
@@ -406,7 +396,6 @@ impl Chart {
                 token: shown_token(capo, n),
                 group: None,
                 finger: n.finger,
-                numbered: n.numbered,
             })
             .collect();
         let mut chords = arr.chords.clone();
@@ -428,7 +417,6 @@ impl Chart {
                     token: shown_token(capo, &nn),
                     group: None,
                     finger: -1,
-                    numbered: false,
                 });
             }
         }
@@ -788,12 +776,7 @@ pub struct PlayerView {
     waiting: Option<notebynote::Waiting>,
     /// The loop chip's bars ("bars 25-27") for the loop it was worked out for (P54.6).
     loop_label: Option<((f64, f64), String)>,
-    /// The marks the part uses, for the highway's card (the chart they were found for).
-    part_marks: Option<(u64, Vec<marks::Mark>)>,
     pub tab: TabView,
-    /// The 3D highway (D32), shown instead of the tab while `hw_on` (V).
-    pub highway: highway::Highway,
-    pub hw_on: bool,
     pub synth: SynthPlayer,
     pub sel_loop: bool,
     pub sel_slow: f64,
@@ -845,8 +828,6 @@ pub struct PlayerView {
     pub tab_faded: bool,
     /// The PDF prints the chart as levelled now (`PDF_LEVELLED`).
     pub pdf_levelled: bool,
-    /// The highway's lyric band (P54.21, D356; config.json `hw_lyrics`, on by default).
-    pub hw_lyrics: bool,
     pub show_controls: bool,
     ctrl_scroll: f32,
     ctrl_max: f32,
@@ -888,11 +869,8 @@ pub struct PlayerView {
     zoom_what: ZoomWhat,
     /// The tab fills the screen (owner request): no header, transport or console; F or Esc to leave.
     pub tab_full: bool,
-    /// The score tile over the highway's full screen, last frame (it takes the pointer there, P47.1).
-    pub(super) hw_score_rect: Rect,
     /// The full screens' docks of floating panels (P54.33): the tab's and the highway's.
     pub(super) dock_tab: dock::Dock,
-    pub(super) dock_hw: dock::Dock,
     #[cfg_attr(not(feature = "shots"), allow(dead_code))]
     /// Screenshot mode: the shot folded panels of the docks (the next shot finds them open again).
     dock_shot: bool,
@@ -979,9 +957,6 @@ pub struct PlayerView {
     shot_streak: Option<u32>,
     /// Screenshot mode: the Teacher drawn as for a chart with one level (P54.28).
     pub(super) shot_one_level: bool,
-    #[cfg_attr(not(feature = "shots"), allow(dead_code))]
-    /// Screenshot mode: the part as loaded while a shot shows it with techniques added (`shot_techs`).
-    shot_arr: Option<Arrangement>,
     /// The score tile's streak effect (P37.7).
     streak_fx: qrs_ui::streak::StreakFx,
     #[cfg_attr(not(feature = "shots"), allow(dead_code))]
@@ -1139,7 +1114,6 @@ impl PlayerView {
             take: None,
             nbn: false,
             waiting: None,
-            part_marks: None,
             loop_label: None,
             tab: TabView::shaped(
                 (st.config.f64("tab_width", 1.0) as f32).clamp(WIDTH_K.0, WIDTH_K.1),
@@ -1179,7 +1153,6 @@ impl PlayerView {
             tab_lyrics: st.config.bool(TAB_LYRICS, true),
             tab_faded: st.config.bool(TAB_FADED, true),
             pdf_levelled: st.config.bool(PDF_LEVELLED, false),
-            hw_lyrics: st.config.bool(HW_LYRICS, true),
             show_controls: false,
             ctrl_scroll: 0.0,
             ctrl_max: 0.0,
@@ -1210,9 +1183,7 @@ impl PlayerView {
             zoom_at: None,
             zoom_what: ZoomWhat::Zoom,
             tab_full: st.config.bool("tab_full", false),
-            hw_score_rect: Rect::NOTHING,
             dock_tab: dock::Dock::default(),
-            dock_hw: dock::Dock::default(),
             dock_shot: false,
             shapes_pill: String::new(),
             chord_numerals: st.config.bool("chord_numerals", false),
@@ -1220,16 +1191,6 @@ impl PlayerView {
             art: None,
             gem_glow: transport_art::Glow::default(),
             art_at: None,
-            highway: highway::Highway::new(
-                st.config.bool("hw_invert", false),
-                st.config.f64("hw_speed", highway::SPEED_DEFAULT as f64).max(0.0) as usize,
-                st.config
-                    .f64("hw_camera", highway::CAMERA_DEFAULT as f64)
-                    .max(0.0) as usize,
-                highway::Backdrop::parse(&st.config.str("hw_backdrop", "live")),
-            )
-            .with_size(highway::size_from(&st.config)),
-            hw_on: st.config.bool("view_highway", false),
             tools_rect: Rect::NOTHING,
             tab_dock_panels: Vec::new(),
             tab_tools_used: None,
@@ -1286,7 +1247,6 @@ impl PlayerView {
             shot_runs: false,
             shot_streak: None,
             shot_one_level: false,
-            shot_arr: None,
             streak_fx: Default::default(),
             shot_result: None,
             tiles_top: 0.0,
@@ -1564,27 +1524,6 @@ impl PlayerView {
     }
 
     /// A high score only counts at full difficulty and full speed (and not note by note).
-    /// The highway's streak readout (D144): the score tile's streak and heat (the same `streak_fx`, so the two agree
-    /// and cool together), the multiplier only when the run is scored.
-    fn streak_hud(&mut self, ctx: &egui::Context) -> highway::Hud {
-        let streak = self.shot_streak.unwrap_or(self.scorer.streak);
-        let clock = crate::shotclock::shot_now().unwrap_or_else(|| ctx.input(|i| i.time));
-        if self.shot_streak.is_some() {
-            self.streak_fx.snap(streak);
-        }
-        let heat = self.streak_fx.update(clock, streak);
-        let scored = self.run_scored && self.at_max_settings() && self.has_input();
-        highway::Hud {
-            streak,
-            mult: if scored {
-                qrs_analysis::detect::multiplier(streak)
-            } else {
-                0
-            },
-            heat: if self.has_input() { heat } else { 0.0 },
-        }
-    }
-
     fn at_max_settings(&self) -> bool {
         self.mastery >= 0.999 && (self.speed() - 1.0).abs() < 1e-6 && !self.nbn
     }
@@ -1991,7 +1930,6 @@ impl PlayerView {
     pub fn reload_settings(&mut self, st: &AppState) {
         self.lyrics_next = st.config.bool("lyrics_next", true);
         self.tab_lyrics = st.config.bool(TAB_LYRICS, true);
-        self.hw_lyrics = st.config.bool(HW_LYRICS, true);
         self.countdown_on = st.config.bool("countdown", true);
         self.practice.ladder_on = dd::auto_on(&st.config);
         if st.config.bool("frets_from_capo", true) != from_capo() {
@@ -2005,12 +1943,6 @@ impl PlayerView {
         self.practice.click_on = st.config.bool("song_click", false);
         self.offset = st.config.f64("av_offset", 0.0);
         self.input_offset = st.config.f64("input_offset", 0.0);
-        self.highway.backdrop = highway::Backdrop::parse(&st.config.str("hw_backdrop", "live"));
-        self.highway.size = highway::size_from(&st.config);
-        self.highway.colours = highway::NoteColours::parse(&st.config.str("hw_colours", "vivid"));
-        self.highway.gem = highway::gem_from(&st.config);
-        self.highway.tune = highway::Tune::from(&st.config);
-        self.highway.stage = highway::StageOpts::from(&st.config);
         self.tuner_face = tuner_face::Face::parse(&st.config.str("tuner_face", ""));
         self.display_offset = st.config.f64("display_offset", 0.0);
         let old = self.nota;
@@ -2355,91 +2287,11 @@ impl PlayerView {
                     "C",
                 );
             }
-            "view" => {
-                self.hw_on = !self.hw_on;
-                st.config.set("view_highway", self.hw_on);
-                self.tab.jump = true;
-                if self.hw_on {
-                    let msg = match self.highway.moves(&self.chart) {
-                        Some(moves) => format!("Highway: the camera moves {moves} times in this part"),
-                        None => "Highway".to_string(),
-                    };
-                    self.say(msg, "V");
-                } else {
-                    self.say("Tab", "V");
-                }
-            }
-            "hw_speed_reset" | "hw_camera_reset" => {
-                let camera = name == "hw_camera_reset";
-                self.highway.reset(camera);
-                if camera {
-                    st.config.set("hw_camera", self.highway.camera as f64);
-                    self.say(format!("Camera: {}", highway::CAMERAS[self.highway.camera]), "");
-                } else {
-                    st.config.set("hw_speed", self.highway.speed as f64);
-                    self.say(format!("Note speed {}%", self.highway.speed_pct()), "");
-                }
-            }
-            "hw_smaller" | "hw_bigger" | "hw_size_reset" => {
-                if name == "hw_size_reset" {
-                    self.highway.reset_size();
-                } else {
-                    self.highway.step_size(if name == "hw_bigger" { 1 } else { -1 });
-                }
-                st.config
-                    .set("hw_size", highway::size_pct(self.highway.size) as f64);
-                let what = if self.highway.size == highway::SIZE_DEFAULT {
-                    " (RS's)"
-                } else {
-                    ""
-                };
-                self.say(
-                    format!("Note size {}{what}", highway::size_label(self.highway.size)),
-                    "",
-                );
-            }
-            "hw_slower" | "hw_faster" => {
-                if self.highway.step_speed(if name == "hw_faster" { 1 } else { -1 }) {
-                    st.config.set("hw_speed", self.highway.speed as f64);
-                }
-                self.say(format!("Note speed {}%", self.highway.speed_pct()), "");
-            }
-            "hw_steadier" | "hw_livelier" => {
-                if self
-                    .highway
-                    .step_camera(if name == "hw_livelier" { 1 } else { -1 })
-                {
-                    st.config.set("hw_camera", self.highway.camera as f64);
-                }
-                let cam = highway::CAMERAS[self.highway.camera];
-                let msg = match self.highway.moves(&self.chart) {
-                    Some(moves) => format!("Camera: {cam} ({moves} moves in this part)"),
-                    None => format!("Camera: {cam}"),
-                };
-                self.say(msg, "");
-            }
-            "hw_invert" => {
-                self.highway.invert = !self.highway.invert;
-                st.config.set("hw_invert", self.highway.invert);
-                self.say(
-                    if self.highway.invert {
-                        "Strings inverted: low E at the bottom"
-                    } else {
-                        "Low E on top"
-                    },
-                    "I",
-                );
-            }
             a if a.starts_with("tuner_face:") => {
                 let f = tuner_face::Face::parse(&a["tuner_face:".len()..]);
                 self.tuner_face = f;
                 st.config.set("tuner_face", f.key());
                 self.say(format!("Tuner: {}", f.label()), "");
-            }
-            "hw_backdrop" => {
-                let b = self.highway.cycle_backdrop();
-                st.config.set("hw_backdrop", b.key());
-                self.say(format!("Background: {} ({})", b.label(), b.about()), "D");
             }
             "size_pop" => self.size_pop = !self.size_pop,
             "tab_full" => {
@@ -2447,14 +2299,7 @@ impl PlayerView {
                 st.config.set("tab_full", self.tab_full);
                 self.tab.jump = true;
                 if self.tab_full {
-                    self.say(
-                        if self.hw_on {
-                            "Full screen"
-                        } else {
-                            "Full-screen tab"
-                        },
-                        "F",
-                    );
+                    self.say("Full-screen tab", "F");
                 }
             }
             "tab_score" => self.set_tab_score(st, self.tab_score.next()),
@@ -2657,16 +2502,6 @@ impl PlayerView {
                     ),
                     "",
                 );
-            }
-            HW_LYRICS => {
-                self.hw_lyrics = !self.hw_lyrics;
-                st.config.set(HW_LYRICS, self.hw_lyrics);
-                let state = match (self.lyrics.is_empty(), self.hw_lyrics) {
-                    (true, _) => "this song has no lyrics",
-                    (false, true) => "on",
-                    (false, false) => "off",
-                };
-                self.say(format!("Lyrics over the highway: {state}"), "Shift Y");
             }
             "ear" => {
                 self.set_ear(!self.ear);
@@ -3023,12 +2858,9 @@ impl PlayerView {
             Key::Escape if self.tab_full => "tab_full",
             Key::Escape | Key::Backspace => "library",
             Key::F if !ctrl => "tab_full",
-            Key::V if !ctrl => "view",
-            Key::I if !ctrl && self.hw_on => "hw_invert",
-            Key::D if !ctrl && self.hw_on => "hw_backdrop",
             Key::C if shift && !ctrl => "countdown",
             Key::C if !ctrl => "tab_compact",
-            Key::S if !ctrl && !self.hw_on => "tab_score",
+            Key::S if !ctrl => "tab_score",
             Key::K if !ctrl => "chord_numerals",
             Key::Space => "play",
             Key::Minus => "rewind",
@@ -3044,7 +2876,6 @@ impl PlayerView {
             Key::L => "loop_section",
             Key::Z if !ctrl => "dd_bar",
             Key::A => "part",
-            Key::Y if shift && !ctrl => HW_LYRICS,
             Key::Y => "lyrics",
             Key::H => "ear",
             Key::E if !ctrl => "review",
@@ -3832,13 +3663,6 @@ impl PlayerView {
         // 13h-13l, 18, 19, 70-72 showed the review, P37.4)
         self.review = None;
         self.continuous = false;
-        // (and the tab, not the highway an earlier shot switched to: 70_board_tile came out on the highway)
-        self.hw_on = false;
-        self.highway.invert = false;
-        // (P54.29: a background, look or stage data staged for one shot stayed for every highway shot after it)
-        self.highway.backdrop = highway::Backdrop::parse(&st.config.str("hw_backdrop", "live"));
-        self.highway.tune = highway::Tune::from(&st.config);
-        self.highway.stage = highway::StageOpts::from(&st.config);
         self.nbn = false;
         self.waiting = None;
         self.set_ear(false);
@@ -3877,13 +3701,10 @@ impl PlayerView {
         self.summary_dismissed = false;
         // (each shot's dock comes in as it'll stand, not easing from the last shot's)
         self.dock_tab.hide();
-        self.dock_hw.hide();
         if std::mem::take(&mut self.dock_shot) {
             // (the dock's shots fold panels: the next shot finds them open again)
-            for page in [dock::Page::Tab, dock::Page::Highway] {
-                for id in ["score", "shapes", teacher::DOCK_ID] {
-                    dock::set_open(&mut st.config, page, id, true);
-                }
+            for id in ["score", "shapes", teacher::DOCK_ID] {
+                dock::set_open(&mut st.config, dock::Page::Tab, id, true);
             }
         }
         self.shot_streak = std::env::var("QUICKRS_SHOT_STREAK")
@@ -3922,14 +3743,6 @@ impl PlayerView {
         self.tab.sel = None;
         self.tab.follow = true;
         self.tab.jump = true;
-        // the highway's note size as configured (a shot below may change it), and the chart as loaded unless the shot
-        // gives the notes ahead techniques (13m: bends, slides, mutes, harmonics, tremolo, slap / pop, taps)
-        self.highway.size = highway::size_from(&st.config);
-        let techs = match page {
-            Some(Page::PlayerAt(w)) => w.strip_prefix("hwtech_"),
-            _ => None,
-        };
-        self.shot_techs(techs, at - self.offset);
         // the song
         self.transport.hold(None);
         self.seek(0.0); // a fresh run
@@ -4065,11 +3878,6 @@ impl PlayerView {
                     self.tab_full = true;
                     self.tab.jump = true;
                 }
-                "shapes_panel_hw" => {
-                    self.shapes.stage(false);
-                    self.hw_on = true;
-                    self.tab_full = true;
-                }
                 "zoomed_out" => self.tab.zoom = 0.5,
                 "tab_full" => {
                     self.tab_full = true;
@@ -4082,18 +3890,6 @@ impl PlayerView {
                 "tab_size_pop" => {
                     self.tab.jump = true;
                     self.size_pop = true;
-                }
-                "highway_size_pop" => {
-                    self.hw_on = true;
-                    self.size_pop = true;
-                }
-                "highway" | "highway_invert" => {
-                    self.hw_on = true;
-                    self.highway.invert = what == "highway_invert";
-                }
-                "highway_full" => {
-                    self.hw_on = true;
-                    self.tab_full = true;
                 }
                 "tab_both" => self.tab_score = tab::Score::Both,
                 "tab_staff" => self.tab_score = tab::Score::Staff,
@@ -4128,22 +3924,6 @@ impl PlayerView {
                         self.tab.nudge = Some(-qrs_ui::units::pixels(110.0 * k));
                     }
                 }
-                "dock_hw" | "dock_hw_folded" => {
-                    self.shapes.stage(false);
-                    self.hw_on = true;
-                    self.tab_full = true;
-                    self.size_pop = false;
-                    self.dock_shot = true;
-                    let open = what == "dock_hw";
-                    for id in ["score", "shapes", teacher::DOCK_ID] {
-                        dock::set_open(
-                            &mut st.config,
-                            dock::Page::Highway,
-                            id,
-                            open || id == teacher::DOCK_ID,
-                        );
-                    }
-                }
                 "tab_full_score" | "tab_full_folded" => {
                     self.tab_full = true;
                     self.tab.jump = true;
@@ -4160,56 +3940,7 @@ impl PlayerView {
                     let open = what == "tab_full_teacher";
                     dock::set_open(&mut st.config, dock::Page::Tab, teacher::DOCK_ID, open);
                 }
-                "hw_full_teacher" | "hw_full_teacher_folded" => {
-                    self.shapes.stage(false);
-                    self.hw_on = true;
-                    self.tab_full = true;
-                    self.size_pop = false;
-                    self.dock_shot = true;
-                    let open = what == "hw_full_teacher";
-                    dock::set_open(&mut st.config, dock::Page::Highway, teacher::DOCK_ID, open);
-                }
-                "hw_lyrics" | "hw_lyrics_full" => {
-                    self.hw_on = true;
-                    self.hw_lyrics = true;
-                    self.size_pop = false;
-                    self.tab_full = what == "hw_lyrics_full";
-                }
-                w if w.starts_with("hwlook_") => {
-                    self.hw_on = true;
-                    let k = &w["hwlook_".len()..];
-                    self.highway.tune = highway::Tune::of(if k == "soft" { [2, 1, 0] } else { [0, 3, 2] });
-                }
                 // P54.29: each background, the light one in the full screen, and RS's stage data one by one and all
-                w if w.starts_with("hwbg_") => {
-                    self.hw_on = true;
-                    self.size_pop = false;
-                    let k = w["hwbg_".len()..].trim_end_matches("_full");
-                    self.highway.backdrop = highway::Backdrop::parse(k);
-                    self.tab_full = w.ends_with("_full");
-                }
-                w if w.starts_with("hwstage_") => {
-                    self.hw_on = true;
-                    self.size_pop = false;
-                    let k = &w["hwstage_".len()..];
-                    let (k, light) = match k.strip_suffix("_light") {
-                        Some(k) => (k, true),
-                        None => (k, false),
-                    };
-                    if light {
-                        self.highway.backdrop = highway::Backdrop::Light;
-                    }
-                    let mut o = highway::StageOpts::default();
-                    match k {
-                        "lights" => o.lights = true,
-                        "crowd" => o.crowd = true,
-                        "tones" => o.tones = true,
-                        "sections" => o.sections = true,
-                        "beats" => o.beats = true,
-                        _ => o = highway::StageOpts::all(),
-                    }
-                    self.highway.stage = o;
-                }
                 w if w.starts_with("tuner_face_") => {
                     self.tuner_face = tuner_face::Face::parse(&w["tuner_face_".len()..]);
                 }
@@ -4223,19 +3954,6 @@ impl PlayerView {
                     self.tuner_custom = Some(t);
                 }
                 // the note size (D143): further, and two steps closer
-                w if w.starts_with("highway_size") => {
-                    self.hw_on = true;
-                    let pct: f64 = w["highway_size".len()..].parse().unwrap_or(100.0);
-                    let off = |i: usize| (highway::SIZES[i] as f64 * 100.0 - pct).abs();
-                    self.highway.size = (0..highway::SIZES.len())
-                        .min_by(|&a, &b| off(a).total_cmp(&off(b)))
-                        .unwrap_or(highway::SIZE_DEFAULT);
-                }
-                w if w.starts_with("hwtech_") => self.hw_on = true,
-                "highway_streak" => {
-                    self.hw_on = true;
-                    self.shot_streak = Some(60);
-                }
                 "tab_compact" => {
                     self.tab.compact = true;
                     self.tab.jump = true;
@@ -4278,16 +3996,10 @@ impl PlayerView {
                 "chips_none" => {}
                 // the row's three keys on (P54.26): note by note (not waiting yet), recording, a review waiting;
                 // and note by note's and rec's keys under the pointer (off)
-                "keys_on" | "highway_keys_on" => {
-                    // (over the highway, P54.34: playing, rec lit and recording, no note by note; paused or waiting,
-                    // the highway's marks card touches the lyric band at 980 x 574, and note by note's shape tile has
-                    // two touching × there: neither is this row's)
-                    self.hw_on = what == "highway_keys_on";
+                "keys_on" => {
                     self.size_pop = false;
-                    if !self.hw_on {
-                        self.transport.pause();
-                        self.nbn = true;
-                    }
+                    self.transport.pause();
+                    self.nbn = true;
                     let dir = st.config.recordings_dir(&st.data.root);
                     st.rec.stage(&dir, "recording", &self.entry.display_title());
                 }
@@ -4400,29 +4112,6 @@ impl PlayerView {
             Some(Page::Settings(_)) => self.transport.pause(), // opening the settings pauses, as in the Python app
             _ => {}
         }
-    }
-
-    #[cfg(feature = "shots")]
-    /// Screenshot mode: the notes from just before `t` (chart seconds) to the highway's far end given one family of
-    /// techniques, so a shot shows how the highway draws them ("bends", "slides", "mutes", "harmonics", "tremolo",
-    /// "slap", "taps"); None puts the part back as loaded. The notes keep their times, strings and frets.
-    fn shot_techs(&mut self, kind: Option<&str>, t: f64) {
-        if kind.is_none() && self.shot_arr.is_none() {
-            return;
-        }
-        let base = self.shot_arr.take().unwrap_or_else(|| self.chart.arr.clone());
-        let mut arr = base.clone();
-        if let Some(kind) = kind {
-            techify(&mut arr, kind, t - 0.4, t + 3.2);
-            self.shot_arr = Some(base);
-        }
-        self.chart = Chart::new(arr, self.transport.duration(), &self.nota);
-        if self.song_key.is_some() {
-            self.chart.key = self.song_key;
-        }
-        self.revealed = vec![false; self.chart.glyphs.len()];
-        self.scorer = self.new_scorer();
-        self.relink_glyphs();
     }
 
     #[cfg(feature = "shots")]
@@ -4617,14 +4306,7 @@ impl PlayerView {
         let draw_now = self.draw_now();
         let (main, aside) = Self::layout(area);
         let foot = px(footer_keys::FOOT_H);
-        let well = if self.tab_full && self.hw_on {
-            // the highway's full screen: the whole window, edge to edge (P47.1, owner: the margin and the tab's
-            // scrollbar groove left it off-centre, with a strip on the right)
-            Rect::from_min_size(
-                ipos(area.min.x, area.min.y),
-                vec2(snap(area.width()), snap(area.height())),
-            )
-        } else if self.tab_full {
+        let well = if self.tab_full {
             // the full-screen tab: the whole window but a margin and the scrollbar's groove
             let pad = px(18.0);
             Rect::from_min_size(
@@ -4647,8 +4329,7 @@ impl PlayerView {
         };
         // the tab's toolbar floats on the tab's top right as the highway's does (P54.37, D547, revising D135's row of
         // its own): following, the page keeps the cursor's row under it (`TabView::follow_lead`)
-        let plate = (!self.hw_on).then(|| Self::tab_plate(&ctx, well).0);
-        self.tab.plate = plate;
+        self.tab.plate = Some(Self::tab_plate(&ctx, well).0);
         // (the full-screen tab is all tab, its panels float over it in the dock: P54.33, D515)
         let groove = Rect::from_min_size(
             ipos(well.max.x + px(14.0), well.min.y),
@@ -4688,58 +4369,7 @@ impl PlayerView {
             levels: &levels,
         };
         self.size_key = Rect::NOTHING; // (the toolbar drawn below sets it)
-        let tab_acts = if self.hw_on {
-            self.highway.full = self.tab_full;
-            self.highway.numerals = numerals;
-            self.highway.hud = self.streak_hud(&ctx);
-            self.highway.pop_open = self.size_pop;
-            self.highway.lyrics_key = (!self.lyrics.is_empty()).then_some(self.hw_lyrics);
-            let out = self.highway.ui(ui, &self.chart, &self.states, draw_now, well);
-            self.size_key = self.highway.size_key;
-            self.acts.extend(out.acts.into_iter().map(String::from));
-            if out.tip.is_some() {
-                self.tip = out.tip;
-            }
-            // the full screen's dock along the top, beside the toolbar's row (P54.33): placed first, so the lyric
-            // band keeps left of it
-            let sky = self.highway.sky;
-            let dock_on = self.tab_full && !self.overlay_up();
-            let panels = if dock_on {
-                self.prepare_dock(st);
-                self.dock_panels(dock::Page::Highway)
-            } else {
-                Vec::new()
-            };
-            if dock_on {
-                self.place_hw_dock(&ctx, st, well, &panels);
-            } else {
-                self.dock_hw.hide();
-            }
-            // the lyric band over the stage, under the toolbar and above the highway's far end (P54.21, D356)
-            // (paused, the marks card sits at the top left: the lyric band keeps right of it)
-            // (not while note by note waits for a note: you're playing then, and the card stayed over the lyrics;
-            // 0.6.0's Linux QA)
-            let marks_up = !self.transport.playing()
-                && self.countdown_until.is_none()
-                && self.waiting.is_none()
-                && !self.overlay_up();
-            let marks_r = if marks_up {
-                self.hw_marks_layout(&ctx, well).map(|(r, _)| r)
-            } else {
-                None
-            };
-            self.draw_hw_lyrics(ui, well, sky, draw_now, marks_r);
-            if marks_up {
-                self.draw_hw_marks(ui, well);
-            }
-            if dock_on {
-                self.paint_dock(ui, st, dock::Page::Highway, &panels);
-            } else if !self.tab_full {
-                // rounded like the tab's well (P47.2, owner: "a weird rectangle on the screen")
-                highway::round_corners(ui.painter(), well, px(24.0));
-            }
-            Vec::new()
-        } else {
+        let tab_acts = {
             let acts = self.tab.ui(ui, &tctx, well, groove);
             if self.tab.tip.is_some() {
                 self.tip = self.tab.tip.clone(); // (a technique mark under the pointer, P54.9)
@@ -4761,13 +4391,11 @@ impl PlayerView {
             self.tab_act(a);
         }
         self.draw_take_overlay(ui); // (a take's "your tab")
-        if plate.is_some() {
-            self.draw_tab_tools(ui, well); // (the highway has its own keys: back to the tab, invert, full screen)
-            if !self.tab_dock_panels.is_empty() {
-                // the full-screen tab's dock, over the tab (placed after it, D681)
-                let panels = std::mem::take(&mut self.tab_dock_panels);
-                self.paint_dock(ui, st, dock::Page::Tab, &panels);
-            }
+        self.draw_tab_tools(ui, well);
+        if !self.tab_dock_panels.is_empty() {
+            // the full-screen tab's dock, over the tab (placed after it, D681)
+            let panels = std::mem::take(&mut self.tab_dock_panels);
+            self.paint_dock(ui, st, dock::Page::Tab, &panels);
         }
         if !self.tab_full {
             self.draw_footer(
@@ -5968,73 +5596,13 @@ impl PlayerView {
         strip
     }
 
-    /// The view switch's width: the first key of the tab's and the highway's floating toolbars.
-    pub(super) fn rs_highway_w(ctx: &egui::Context) -> f32 {
-        let st = Style::new(13.0, 800, Color32::WHITE);
-        let (a, b) = (text::width(ctx, "Tab", st), text::width(ctx, "Highway", st));
-        snap(px(4.0) + (px(14.0) + a + px(14.0)) + (px(10.0) + px(15.0) + px(6.0) + b + px(12.0)) + px(4.0))
-    }
-
-    /// The view switch (the RS Highway key, owner request 2026-10-29; a quiet two-way switch since P54.13, D422: the
-    /// green / orange pill was the loudest thing on the player for a view switch, and its label didn't say which view
-    /// was on): "Tab | Highway" in a sunken well, the view showing on a raised pad in accent ink. A click (or V)
-    /// swaps them.
-    pub(super) fn draw_rs_highway(p: &egui::Painter, r: Rect, on: bool, hot: bool) {
-        let th = t();
-        let ctx = p.ctx();
-        let (h, cy) = (r.height(), r.center().y);
-        paint::inset(p, r, Some(h / 2.0), 2.0, Fill::Base);
-        let st = |w: u16, c: Color32| Style::new(13.0, w, c);
-        let a = text::width(ctx, "Tab", st(800, th.text));
-        let tab_w = snap(px(14.0) + a + px(14.0));
-        let inner = r.shrink(px(3.0));
-        let tab_r = Rect::from_min_size(inner.min, vec2(tab_w, inner.height()));
-        let hw_r = Rect::from_min_max(pos2(tab_r.max.x, inner.min.y), inner.max);
-        let pad_r = if on { hw_r } else { tab_r };
-        paint::raised(p, pad_r, Some(pad_r.height() / 2.0), 2.0, Fill::Base, 0.0);
-        let ink = |chosen: bool| {
-            if chosen {
-                th.accent_ink
-            } else if hot {
-                th.text
-            } else {
-                th.text_3
-            }
-        };
-        text::draw(
-            p,
-            "Tab",
-            tab_r.center(),
-            Align2::CENTER_CENTER,
-            st(if on { 600 } else { 800 }, ink(!on)),
-            None,
-        );
-        let hc = ink(on);
-        icons::icon(
-            p,
-            Icon::Highway,
-            pos2(hw_r.min.x + px(10.0) + px(7.5), cy),
-            14.0,
-            hc,
-        );
-        text::draw(
-            p,
-            "Highway",
-            pos2(hw_r.min.x + px(10.0) + px(15.0) + px(6.0), cy),
-            Align2::LEFT_CENTER,
-            st(if on { 800 } else { 600 }, hc),
-            None,
-        );
-    }
-
     /// The tab's toolbar's plate (P54.37, D547): at the well's top right, placed as the highway's (`highway::tools`).
     /// Its rect and the size key's label (None in a narrow well: its icon and chevron alone) and width.
     pub(super) fn tab_plate(ctx: &egui::Context, well: Rect) -> (Rect, Option<&'static str>, f32) {
         let (key, gap, pad) = (px(26.0), px(6.0), px(5.0));
-        let rs_w = Self::rs_highway_w(ctx);
         let width_with = |label: Option<&str>| {
             let kw = sizepop::key_w(ctx, label);
-            (snap(2.0 * pad + rs_w + gap + kw + gap + key), kw)
+            (snap(2.0 * pad + kw + gap + key), kw)
         };
         let (label, (w, kw)) = [Some(sizepop::TAB_KEY), None]
             .into_iter()
@@ -6055,7 +5623,6 @@ impl PlayerView {
     fn draw_tab_tools(&mut self, ui: &mut Ui, well: Rect) {
         let ctx = ui.ctx().clone();
         let (key, gap, pad) = (px(26.0), px(6.0), px(5.0));
-        let rs_w = Self::rs_highway_w(&ctx);
         let (plate, label, kw) = Self::tab_plate(&ctx, well);
         self.tools_rect = plate;
         let over = ctx
@@ -6082,20 +5649,6 @@ impl PlayerView {
         let cy = mid_y(plate);
         let mut tip: Option<(&str, &str, Rect)> = None;
         let mut x = plate.min.x + pad;
-        // the RS Highway key first
-        {
-            let r = Rect::from_min_size(ipos(x, cy - snap(key / 2.0)), vec2(rs_w, key));
-            let resp = interact(&tu, r, ("tab-tool", "rs-highway"), Sense::click());
-            Self::draw_rs_highway(&p, r, false, resp.hovered());
-            if resp.hovered() {
-                ctx.set_cursor_icon(CursorIcon::PointingHand);
-                tip = Some(("Tab or the RS-style highway", "V", r));
-            }
-            if resp.clicked() {
-                self.acts.push("view".into());
-            }
-            x = r.max.x + gap;
-        }
         // the size key: its card holds the zoom, the bars' width and the strings' spacing
         {
             let r = Rect::from_min_size(ipos(x, cy - snap(key / 2.0)), vec2(kw, key));
@@ -7831,79 +7384,6 @@ pub(crate) fn draw_tip(p: &Painter, label: &str, key: &str, pos: Pos2, anchor: A
             11.0,
             CapOn::Material,
         );
-    }
-}
-
-#[cfg(feature = "shots")]
-/// Give the single notes in [t0, t1) one family of techniques, in turn (screenshot staging, `shot_techs`): bends of a
-/// half, whole and step and a half; slides up and down and an unpitched one; palm and fret-hand mutes; natural and
-/// pinch harmonics; tremolo and vibrato; slap and pop; tap, hammer-on and pull-off. Sustains (bends, slides,
-/// tremolo, vibrato) run to just before the string's next note, at most 0.7 s.
-fn techify(arr: &mut Arrangement, kind: &str, t0: f64, t1: f64) {
-    let n = arr.notes.len();
-    let idx: Vec<usize> = (0..n)
-        .filter(|&i| arr.notes[i].time >= t0 && arr.notes[i].time < t1)
-        .collect();
-    for (k, &i) in idx.iter().enumerate() {
-        let next = arr.notes[i + 1..]
-            .iter()
-            .find(|m| m.string == arr.notes[i].string)
-            .map_or(f64::INFINITY, |m| m.time);
-        let room = (next - arr.notes[i].time - 0.08).clamp(0.0, 0.7);
-        let nt = &mut arr.notes[i];
-        let fret = nt.fret;
-        let mut sus = false;
-        match kind {
-            "bends" => {
-                nt.techniques.insert(Techs::BEND);
-                nt.bend = [1.0, 2.0, 3.0][k % 3];
-                nt.fret = fret.max(3);
-                sus = true;
-            }
-            "slides" => {
-                if k % 3 == 2 {
-                    nt.techniques.insert(Techs::UNPITCHED_SLIDE);
-                    nt.slide_unpitch_to = (fret - 3).max(1);
-                } else {
-                    nt.techniques.insert(Techs::SLIDE);
-                    nt.slide_to = if k % 3 == 0 { fret + 2 } else { (fret - 2).max(1) };
-                }
-                nt.fret = fret.max(1);
-                sus = true;
-            }
-            "mutes" => nt.techniques.insert(if k % 2 == 0 {
-                Techs::PALM_MUTE
-            } else {
-                Techs::FRET_HAND_MUTE
-            }),
-            "harmonics" => {
-                if k % 2 == 0 {
-                    nt.techniques.insert(Techs::HARMONIC);
-                    nt.fret = [12, 7, 5][(k / 2) % 3];
-                } else {
-                    nt.techniques.insert(Techs::PINCH_HARMONIC);
-                }
-            }
-            "tremolo" => {
-                nt.techniques.insert(if k % 2 == 0 {
-                    Techs::TREMOLO
-                } else {
-                    Techs::VIBRATO
-                });
-                sus = true;
-            }
-            "slap" => nt
-                .techniques
-                .insert(if k % 2 == 0 { Techs::SLAP } else { Techs::POP }),
-            "taps" => nt
-                .techniques
-                .insert([Techs::TAP, Techs::HAMMER_ON, Techs::PULL_OFF][k % 3]),
-            _ => {}
-        }
-        if sus && room > 0.15 {
-            nt.sustain = nt.sustain.max(room);
-            nt.techniques.insert(Techs::SUSTAIN);
-        }
     }
 }
 

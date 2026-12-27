@@ -11,10 +11,8 @@ use qrs_audio::tone::ToneParams;
 use qrs_library::Config;
 use serde_json::{Value, json};
 
-use crate::player::highway_size::size_from;
 use crate::player::tiles::TILES;
 use crate::player::tuner_face::Face;
-use crate::player::{Backdrop, LOOK_STEPS, NoteColours, gem_from};
 use crate::update;
 
 /// The config.json keys a page owns (what its reset removes).
@@ -34,21 +32,6 @@ pub fn keys(page: &str) -> &'static [&'static str] {
             "tiles",
             "lyrics_next",
             "tuner_face",
-            // the highway's background, note size, note colours and box size (P53.5: the confirm said "the highway")
-            "hw_backdrop",
-            "hw_size",
-            "hw_colours",
-            "hw_gem",
-            // the highway's looks (P54.21)
-            "hw_notes",
-            "hw_shade",
-            "hw_glow",
-            // RS's stage data on the highway (P54.29; `highway::STAGE_KEYS`)
-            "hw_rs_lights",
-            "hw_rs_crowd",
-            "hw_rs_tones",
-            "hw_rs_sections",
-            "hw_rs_beats",
         ],
         // (the note widget's place and size are kept: they're where you put it, not settings)
         "widget" => &[
@@ -172,7 +155,6 @@ fn default_of(key: &str) -> Option<Value> {
         "monitor_mic" | "string_colors" | "note_widget_more" | "note_widget" | "note_widget_lock" => {
             json!(false)
         }
-        "hw_rs_lights" | "hw_rs_crowd" | "hw_rs_tones" | "hw_rs_sections" | "hw_rs_beats" => json!(false),
         "note_widget_heat" => json!(crate::notewidget::HEAT_DEFAULT),
         "input_offset" | "av_offset" | "display_offset" => json!(0.0),
         "nam_input_dbu" => json!(qrs_audio::board::nam::INPUT_DBU),
@@ -210,27 +192,8 @@ pub fn is_default(key: &str, v: &Value) -> bool {
             saved.iter().map(|s| s.0).eq(first) && saved.iter().all(|(_, on)| *on)
         }
         "tone_custom" => ToneParams::from_json(v) == ToneParams::default(),
-        // (the choices as the highway and the tuner read them: an unknown word is their default too)
-        "hw_backdrop" => Backdrop::parse(v.as_str().unwrap_or("")) == Backdrop::default(),
-        "hw_colours" => NoteColours::parse(v.as_str().unwrap_or("")) == NoteColours::default(),
+        // (the choices as the tuner reads them: an unknown word is their default too)
         "tuner_face" => Face::parse(v.as_str().unwrap_or("")) == Face::default(),
-        "hw_notes" | "hw_shade" | "hw_glow" => LOOK_STEPS
-            .iter()
-            .find(|l| l.key == key)
-            .is_some_and(|l| l.parse(v.as_str().unwrap_or("")) == l.default),
-        // (a percentage, number or text: the step it picks against the step nothing picks)
-        "hw_size" | "hw_gem" => {
-            let step = |c: &Config| {
-                if key == "hw_size" {
-                    size_from(c)
-                } else {
-                    gem_from(c)
-                }
-            };
-            let mut c = Config::default();
-            c.set(key, v.clone());
-            step(&c) == step(&Config::default())
-        }
         _ => match (default_of(key), v.as_f64()) {
             (Some(d), Some(x)) if d.is_number() => (d.as_f64().unwrap_or(0.0) - x).abs() < 1e-6,
             (Some(d), _) => d == *v,
@@ -359,56 +322,15 @@ mod tests {
         c.set("tiles", json!([["board", true]]));
         c.set("notation", json!({"show": true}));
         assert!(!differs(&c, "display"));
-        for (k, v) in [
-            ("hw_backdrop", json!("live")),
-            ("hw_colours", json!("vivid")),
-            ("tuner_face", json!(Face::default().key())),
-            ("hw_size", json!(100.0)),
-            ("hw_size", json!("100%")),
-            ("hw_gem", json!("110")),
-            ("hw_gem", json!(110)),
-            ("hw_notes", json!("standard")),
-            ("hw_shade", json!("standard")),
-            ("hw_glow", json!("full")),
-            ("hw_glow", json!("nonsense")),
-            ("hw_rs_crowd", json!(false)),
-            ("hw_rs_lights", json!(false)),
-        ] {
+        for (k, v) in [("tuner_face", json!(Face::default().key()))] {
             c.set(k, v.clone());
             assert!(!differs(&c, "display"), "{k} {v}");
         }
-        for (k, v, back) in [
-            ("hw_backdrop", json!("plain"), json!("live")),
-            ("hw_colours", json!("tube"), json!("vivid")),
-            ("tuner_face", json!("needle"), json!(Face::default().key())),
-            ("hw_size", json!(150), json!(100)),
-            ("hw_gem", json!("120"), json!(110)),
-            ("hw_notes", json!("soft"), json!("standard")),
-            ("hw_shade", json!("darker"), json!("standard")),
-            ("hw_glow", json!("off"), json!("full")),
-            // (P54.29: the light highway, the outer shades, RS's stage data)
-            ("hw_backdrop", json!("light"), json!("live")),
-            ("hw_backdrop", json!("fire"), json!("live")),
-            ("hw_shade", json!("lightest"), json!("standard")),
-            ("hw_shade", json!("darkest"), json!("standard")),
-            ("hw_rs_crowd", json!(true), json!(false)),
-            ("hw_rs_beats", json!(true), json!(false)),
-        ] {
+        for (k, v, back) in [("tuner_face", json!("needle"), json!(Face::default().key()))] {
             c.set(k, v.clone());
             assert!(differs(&c, "display"), "{k} {v}");
             c.set(k, back);
         }
-        // every switch of RS's stage data is Display's to reset, and off unset (P54.29)
-        for (k, _, _) in crate::player::STAGE_KEYS {
-            assert!(keys("display").contains(&k), "{k}");
-            assert_eq!(default_of(k), Some(json!(false)), "{k}");
-            c.set(k, json!(true));
-        }
-        reset(&mut c, "display");
-        assert!(crate::player::STAGE_KEYS.iter().all(|k| c.get(k.0).is_none()));
-        c.set("hw_size", json!(150));
-        reset(&mut c, "display");
-        assert!(c.get("hw_size").is_none() && !differs(&c, "display"));
         // Display's reset covers the widget card, Tone's the amp captures' level (P54.5)
         c.set("note_widget_heat", json!(true));
         assert!(differs(&c, "display") && differs(&c, "widget"));

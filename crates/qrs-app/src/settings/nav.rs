@@ -10,7 +10,7 @@ pub const PAGES: [(&str, &str, &str); 6] = [
     ("sound", "Sound", "instrument, devices, levels"),
     ("timing", "Timing", "sync, TURBO low latency"),
     ("tone", "Tone", "what you hear"),
-    ("display", "Display", "look, highway, widget"),
+    ("display", "Display", "look, widget"),
     ("library", "Library", "folders, keys, recordings"),
     ("about", "About", "updates, bugs, setup"),
 ];

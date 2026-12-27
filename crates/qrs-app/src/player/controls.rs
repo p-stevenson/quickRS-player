@@ -1361,43 +1361,6 @@ impl PlayerView {
             yy + pdf_h <= r.max.y - px(PAD) + 0.5,
             "the card holds the export row"
         );
-        // ON THE HIGHWAY
-        let y = r.max.y + px(GAP);
-        let h = px(PAD) * 2.0 + px(26.0) + 2.0 * row_h + px(18.0);
-        let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
-        card(&p, r);
-        let mut yy = self.card_top(&p, "ON THE HIGHWAY", lx, rx, y + px(PAD), "", &[]);
-        // RS's karaoke line over the stage (P54.21, D357; Shift Y, the highway's Lyrics key; resting without lyrics)
-        let has = !self.lyrics.is_empty();
-        self.switch_row(
-            ui,
-            Rect::from_min_max(pos2(lx, yy), pos2(rx, yy + row_h)),
-            "Lyrics over the highway",
-            "Shift Y",
-            if has { "" } else { "this song has no lyrics" },
-            self.hw_lyrics,
-            super::HW_LYRICS,
-            has,
-        );
-        yy += row_h;
-        let inv = self.highway.invert;
-        self.switch_row(
-            ui,
-            Rect::from_min_max(pos2(lx, yy), pos2(rx, yy + row_h)),
-            "Low E at the bottom",
-            "I",
-            "",
-            inv,
-            "hw_invert",
-            true,
-        );
-        note(
-            &p,
-            "Note speed and camera: the highway's toolbar",
-            pos2(lx, yy + row_h + px(9.0)),
-            Align2::LEFT_CENTER,
-            Some(rx - lx),
-        );
         r.max.y
     }
 }

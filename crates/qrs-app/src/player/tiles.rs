@@ -265,18 +265,13 @@ fn collapsed_in(cfg: &Config, key: &str) -> bool {
 /// config.json: false once the Lyrics tile has been folded or opened by hand (P54.37, D551).
 pub const LYRICS_TILE_AUTO: &str = "lyrics_tile_auto";
 
-/// The Lyrics tile starts folded while the lyrics show with the notes (P54.37, D551: the tab's lyric line, or the
-/// highway's band in the highway): the words are there already, and the song card took the column's room. A
+/// The Lyrics tile starts folded while the lyrics show with the notes (P54.37, D551: the tab's lyric line): the words are there already, and the song card took the column's room. A
 /// default only: folding or opening it by hand (its key, its strip, Y) is remembered from then on.
 fn lyrics_auto_folded(cfg: &Config) -> bool {
     if !cfg.bool(LYRICS_TILE_AUTO, true) {
         return false;
     }
-    if cfg.bool("view_highway", false) {
-        cfg.bool(super::HW_LYRICS, true)
-    } else {
-        cfg.bool(super::TAB_LYRICS, true)
-    }
+    cfg.bool(super::TAB_LYRICS, true)
 }
 
 pub fn set_tile_collapsed(st: &mut AppState, key: &str, on: bool) {
@@ -2131,83 +2126,6 @@ impl PlayerView {
         }
     }
 
-    /// The highway's lyric band (P54.21, D356, owner request): RS's karaoke line over the stage at the top of the
-    /// highway, in the full screen too. The line being sung (sung syllables lit, the one being sung in the accent, two
-    /// rows at most) and the next line under it, smaller and dim, on a floating plate centred under the toolbar. It
-    /// keeps above the highway's far end (`sky`) and, in the full screen, left of the score, so it never covers a
-    /// lane, the hit line or the score. Nothing with the band off (`hw_lyrics`), in a song without lyrics, in an
-    /// instrumental gap or where there's no room for one row.
-    pub(super) fn draw_hw_lyrics(&mut self, ui: &Ui, well: Rect, sky: f32, now: f64, avoid: Option<Rect>) {
-        if !self.hw_lyrics || self.lyrics.is_empty() {
-            return;
-        }
-        let sung = lyrics::sung_at(&self.lyrics, &self.lyric_starts, now);
-        let Some(m) = sung.main.map(|i| &self.lyrics[i]) else {
-            return;
-        };
-        let ctx = ui.ctx().clone();
-        let th = t();
-        let p = ui.painter().with_clip_rect(well);
-        let r = keep_right_of(
-            hw_lyric_room(well, sky, self.dock(super::dock::Page::Highway).rects()),
-            avoid,
-        );
-        let (pad_x, pad_y) = (px(18.0), px(7.0));
-        let avail_w = r.width().min(px(760.0)) - 2.0 * pad_x;
-        let (size, line_h) = if well.height() >= px(480.0) {
-            (22.0, px(30.0))
-        } else {
-            (18.0, px(25.0))
-        };
-        let (n_size, n_h) = (15.0, px(22.0));
-        let room = r.height() - 2.0 * pad_y;
-        if avail_w < px(160.0) || room < line_h {
-            return;
-        }
-        let max_rows = if room >= 2.0 * line_h + n_h { 2 } else { 1 };
-        let rows = karaoke_rows(&ctx, m, size, avail_w, max_rows, now);
-        let used = rows.len() as f32 * line_h;
-        let next = sung
-            .line
-            .and(sung.next)
-            .map(|n| self.lyrics[n].text().trim().to_string())
-            .filter(|n| !n.is_empty() && room >= used + n_h);
-        let n_st = Style::new(n_size, 600, th.caption);
-        let w = next.as_ref().map_or(karaoke_width(&rows), |n| {
-            karaoke_width(&rows).max(text::width(&ctx, n, n_st).ceil().min(avail_w))
-        });
-        let h = used + if next.is_some() { n_h } else { 0.0 } + 2.0 * pad_y;
-        let cx = snap_px(r.center().x);
-        let plate = Rect::from_min_size(
-            pos2(snap_px(cx - w / 2.0 - pad_x), r.min.y),
-            vec2(snap_px(w + 2.0 * pad_x), snap_px(h)),
-        );
-        paint::floating(&p, plate, Some(12.0));
-        let top = plate.min.y + pad_y + half(line_h - px(size + 4.0));
-        paint_karaoke(
-            &p,
-            m,
-            &rows,
-            sung.line.is_some(),
-            (cx, top),
-            (size, line_h),
-            now,
-            avail_w,
-        );
-        if let Some(n) = next {
-            txt(
-                &p,
-                &n,
-                pos2(cx, plate.min.y + pad_y + used + px(2.0)),
-                n_size,
-                th.caption,
-                600,
-                Align2::CENTER_TOP,
-                Some(avail_w),
-            );
-        }
-    }
-
     /// The folded score's few words (P54.21, the dock's pill since P54.33): "12,345 · 87%", "no input" or "–".
     pub(super) fn score_summary(&self) -> String {
         let c = self.scorer.counts();
@@ -2678,15 +2596,6 @@ fn karaoke_rows(
         .collect()
 }
 
-/// The widest of `rows` (pixels).
-fn karaoke_width(rows: &[Vec<(usize, f64)>]) -> f32 {
-    pixels(
-        rows.iter()
-            .map(|r| r.iter().map(|p| p.1).sum::<f64>())
-            .fold(0.0, f64::max) as f32,
-    )
-}
-
 /// Paints `rows` of a lyric line, each centred on `cx`, the first's top at `top`, `line_h` apart: syllables sung
 /// lit, the one being sung in the accent, those to come dim (`sung` false, the line after a gap: all dim).
 #[allow(clippy::too_many_arguments)]
@@ -2731,38 +2640,6 @@ fn paint_karaoke(
     }
 }
 
-/// Where the highway's lyric band may go (P54.21, D356): under the toolbar (12 + 36 + 10 from the well's top), above
-/// the highway's far end (`sky`, 10 clear of it), 16 in from the well's sides and, in the full screen, left of the
-/// dock's cards along the top (`dock`, P54.33).
-pub(super) fn hw_lyric_room(well: Rect, sky: f32, dock: impl Iterator<Item = Rect>) -> Rect {
-    let top = well.min.y + px(12.0 + 36.0 + 10.0);
-    let right = dock
-        .filter(|r| r.min.y < sky)
-        .map(|r| r.min.x - px(16.0))
-        .fold(well.max.x - px(16.0), f32::min);
-    Rect::from_min_max(
-        pos2(well.min.x + px(16.0), top),
-        pos2(right.max(well.min.x + px(16.0)), (sky - px(10.0)).max(top)),
-    )
-}
-
-/// The lyric band's room with a card at its left (the highway's marks card, paused) kept out: it starts right of
-/// the card where they share rows (0.6.0 QA: the card covered the start of the line).
-pub(super) fn keep_right_of(room: Rect, card: Option<Rect>) -> Rect {
-    match card {
-        Some(c) if c.min.y < room.max.y && c.max.y > room.min.y => {
-            let left = (c.max.x + px(16.0)).min(room.max.x);
-            Rect::from_min_max(pos2(left.max(room.min.x), room.min.y), room.max)
-        }
-        _ => room,
-    }
-}
-
-/// A length or position (points) on a whole pixel.
-fn snap_px(v: f32) -> f32 {
-    pixels(to_px(v).round() as f32)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2772,26 +2649,6 @@ mod tests {
         c.set("tiles", tiles);
         c.set("tiles_collapsed", collapsed);
         c
-    }
-
-    #[test]
-    fn the_lyric_band_keeps_right_of_the_marks_card() {
-        let well = Rect::from_min_size(pos2(0.0, 0.0), vec2(1100.0, 750.0));
-        let room = hw_lyric_room(well, 400.0, std::iter::empty());
-        // the paused highway's marks card: top left, down past the band's top
-        let card = Rect::from_min_size(pos2(16.0, 16.0), vec2(360.0, 160.0));
-        let r = keep_right_of(room, Some(card));
-        assert!(r.min.x >= card.max.x + 16.0, "starts right of the card: {r:?}");
-        assert_eq!((r.max.x, r.min.y, r.max.y), (room.max.x, room.min.y, room.max.y));
-        assert!(!r.intersects(card));
-        // no card, or one that ends above the band: the band keeps its room
-        assert_eq!(keep_right_of(room, None), room);
-        let high = Rect::from_min_size(pos2(16.0, 0.0), vec2(360.0, room.min.y - 1.0));
-        assert_eq!(keep_right_of(room, Some(high)), room);
-        // a card as wide as the well leaves an empty room (the band then stays hidden), never an inverted one
-        let wide = Rect::from_min_size(pos2(0.0, 16.0), vec2(1100.0, 160.0));
-        let r = keep_right_of(room, Some(wide));
-        assert!(r.width() >= 0.0 && r.width() < 1.0);
     }
 
     #[test]

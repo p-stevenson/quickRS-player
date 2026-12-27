@@ -49,14 +49,12 @@ pub struct Panel {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Tab,
-    Highway,
 }
 
 impl Page {
     fn prefix(self) -> &'static str {
         match self {
             Page::Tab => "tab",
-            Page::Highway => "hw",
         }
     }
 }
@@ -66,10 +64,10 @@ pub fn open_key(page: Page, id: &str) -> String {
     format!("{}_full_{id}", page.prefix())
 }
 
-/// Open by default on the highway; on the tab, pills until opened (D562, kept by D683: pills are what floats over the
+/// Pills until opened (D562, kept by D683: pills are what floats over the
 /// lower rows least).
 pub fn is_open(cfg: &Config, page: Page, id: &str) -> bool {
-    cfg.bool(&open_key(page, id), page == Page::Highway)
+    cfg.bool(&open_key(page, id), false)
 }
 
 pub fn set_open(cfg: &mut Config, page: Page, id: &str, open: bool) {
@@ -511,7 +509,6 @@ impl PlayerView {
         let lerp = |a: f32, b: f32, k: f32| a + (b - a) * k;
         let plate_a = dock.vis * lerp(FADED, lerp(rest, 1.0, solid), shown);
         let ink_a = dock.vis * lerp(FADED, lerp(REST_INK, 1.0, solid), shown);
-        self.hw_score_rect = Rect::NOTHING;
         let drawn: Vec<Rect> = dock.rects().collect();
         for ((p, &(id, _, open)), r) in panels.iter().zip(&dock.cards.clone()).zip(drawn) {
             // the card takes the pointer, so a click on it doesn't reach the page under it (not when faded: D684)
@@ -539,9 +536,6 @@ impl PlayerView {
                 match dock.heights.iter_mut().find(|e| e.0 == id) {
                     Some(e) => e.1 = h,
                     None => dock.heights.push((id, h)),
-                }
-                if id == "score" {
-                    self.hw_score_rect = Rect::from_min_size(inner.min, vec2(inner.width(), h));
                 }
                 if !live || !mouse.is_some_and(|m| r.contains(m)) {
                     continue;
@@ -658,37 +652,16 @@ impl PlayerView {
         self.place_dock(ctx, st, Page::Tab, &spots, &avoid, panels, Flow::Row);
     }
 
-    /// The RS Highway full screen's dock (P54.33, D517): along the top under the toolbar, the score at the right where
-    /// P47.1 put it and the others to its left, then under it; clear of the highway's lanes (`Highway::lanes`), else
-    /// faded until the pointer comes over. The lyric band then takes what's left of the top (`hw_lyric_room`).
-    pub(super) fn place_hw_dock(&mut self, ctx: &egui::Context, st: &AppState, well: Rect, panels: &[Panel]) {
-        let screen = Rect::from_min_max(
-            pos2(well.min.x + px(16.0), well.min.y + px(12.0 + 36.0 + 10.0)),
-            pos2(well.max.x - px(16.0), well.max.y - px(16.0)),
-        );
-        let lanes = self.highway.lanes.clone();
-        self.place_dock(
-            ctx,
-            st,
-            Page::Highway,
-            &[(screen, &[Corner::TopRight])],
-            &lanes,
-            panels,
-            Flow::Row,
-        );
-    }
-
     fn dock_mut(&mut self, page: Page) -> &mut Dock {
         match page {
             Page::Tab => &mut self.dock_tab,
-            Page::Highway => &mut self.dock_hw,
         }
     }
 
+    #[cfg(test)]
     pub(super) fn dock(&self, page: Page) -> &Dock {
         match page {
             Page::Tab => &self.dock_tab,
-            Page::Highway => &self.dock_hw,
         }
     }
 
@@ -878,11 +851,7 @@ mod tests {
         let mut c = Config::default();
         // P54.21's and P47.1's keys are the score's
         assert_eq!(open_key(Page::Tab, "score"), "tab_full_score");
-        assert_eq!(open_key(Page::Highway, "score"), "hw_full_score");
-        assert!(
-            !is_open(&c, Page::Tab, "score") && is_open(&c, Page::Highway, "score"),
-            "a pill on the tab, open on the highway by default (D562)"
-        );
+        assert!(!is_open(&c, Page::Tab, "score"), "a pill by default (D562)");
         c.set("tab_full_score", true);
         assert!(
             is_open(&c, Page::Tab, "score"),
@@ -893,8 +862,7 @@ mod tests {
             !is_open(&c, Page::Tab, "score"),
             "an old config's folded score stays folded"
         );
-        assert!(is_open(&c, Page::Highway, "score"), "the pages are apart");
-        set_open(&mut c, Page::Highway, "shapes", false);
+        set_open(&mut c, Page::Tab, "shapes", false);
         // through config.json on disk
         let dir = std::env::temp_dir().join(format!("qrs-dock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -902,7 +870,6 @@ mod tests {
         c.save().unwrap();
         let back = Config::load(&c.path);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(!is_open(&back, Page::Highway, "shapes"));
         assert!(!is_open(&back, Page::Tab, "shapes"));
         assert!(!is_open(&back, Page::Tab, "score"));
     }

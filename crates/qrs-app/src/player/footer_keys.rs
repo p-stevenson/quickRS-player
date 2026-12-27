@@ -1229,47 +1229,45 @@ mod tests {
     /// keys' light bled into the tab's last line): what's drawn sits a few points under the well, a halo's bright
     /// part (its spread) stays out of it, and the band the row paints in starts under it.
     #[test]
-    fn the_row_and_its_light_never_reach_the_tab_or_the_highway() {
+    fn the_row_and_its_light_never_reach_the_tab() {
         let lens = LENS_D + 2.0 * LENS_RIM;
-        for highway in [false, true] {
-            for w in [980.0f32, 1180.0, 1366.0, 1440.0, 1600.0, 1920.0, 2560.0] {
-                for h in [574.0f32, 680.0, 768.0, 900.0, 1080.0, 1440.0] {
-                    for recording in [false, true] {
-                        let (hits, _, well, foot) = lamps_row_at(w, h, recording);
-                        let y = foot.center().y - 12.0;
-                        let clip = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
-                        let band = row_band(well, foot, clip);
+        for w in [980.0f32, 1180.0, 1366.0, 1440.0, 1600.0, 1920.0, 2560.0] {
+            for h in [574.0f32, 680.0, 768.0, 900.0, 1080.0, 1440.0] {
+                for recording in [false, true] {
+                    let (hits, _, well, foot) = lamps_row_at(w, h, recording);
+                    let y = foot.center().y - 12.0;
+                    let clip = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
+                    let band = row_band(well, foot, clip);
+                    assert!(
+                        band.min.y > well.max.y && !band.intersects(well),
+                        "{w}x{h}: {band:?}"
+                    );
+                    // the hit rects stay in the band, and the cradle's top
+                    for r in &hits {
+                        assert!(band.contains_rect(*r), "{w}x{h}: {r:?} {band:?}");
+                    }
+                    let n = hits.len();
+                    for (k, r) in hits.iter().enumerate() {
+                        // what each item draws and its halo: chips, the three lenses, then the badge
+                        let (tall, halo) = if recording && k == n - 1 {
+                            // (the badge: its lamp's halo round the 12 pt lamp)
+                            (crate::recording::BADGE_H, 0.0)
+                        } else if k + 3 >= n - usize::from(recording) {
+                            (lens, LENS_HALO_ON.max(LENS_HALO))
+                        } else {
+                            (CHIP_H, CHIP_HALO)
+                        };
+                        let drawn = Rect::from_center_size(pos2(r.center().x, y), vec2(r.width(), tall));
                         assert!(
-                            band.min.y > well.max.y && !band.intersects(well),
-                            "{w}x{h}: {band:?}"
+                            drawn.min.y >= well.max.y + 3.0,
+                            "{w}x{h}: item {k} {drawn:?} within 3 of the well {well:?}"
                         );
-                        // the hit rects stay in the band, and the cradle's top
-                        for r in &hits {
-                            assert!(band.contains_rect(*r), "{w}x{h} {highway}: {r:?} {band:?}");
-                        }
-                        let n = hits.len();
-                        for (k, r) in hits.iter().enumerate() {
-                            // what each item draws and its halo: chips, the three lenses, then the badge
-                            let (tall, halo) = if recording && k == n - 1 {
-                                // (the badge: its lamp's halo round the 12 pt lamp)
-                                (crate::recording::BADGE_H, 0.0)
-                            } else if k + 3 >= n - usize::from(recording) {
-                                (lens, LENS_HALO_ON.max(LENS_HALO))
-                            } else {
-                                (CHIP_H, CHIP_HALO)
-                            };
-                            let drawn = Rect::from_center_size(pos2(r.center().x, y), vec2(r.width(), tall));
-                            assert!(
-                                drawn.min.y >= well.max.y + 3.0,
-                                "{w}x{h} {highway}: item {k} {drawn:?} within 3 of the well {well:?}"
-                            );
-                            assert!(!drawn.expand(halo).intersects(well), "{w}x{h}: item {k}'s light");
-                        }
-                        if recording {
-                            let lamp = Rect::from_center_size(pos2(0.0, y), vec2(12.0, 12.0));
-                            let lamp_light = lamp.expand(crate::recording::LAMP_HALO);
-                            assert!(lamp_light.min.y >= well.max.y, "{w}x{h}: the badge's lamp");
-                        }
+                        assert!(!drawn.expand(halo).intersects(well), "{w}x{h}: item {k}'s light");
+                    }
+                    if recording {
+                        let lamp = Rect::from_center_size(pos2(0.0, y), vec2(12.0, 12.0));
+                        let lamp_light = lamp.expand(crate::recording::LAMP_HALO);
+                        assert!(lamp_light.min.y >= well.max.y, "{w}x{h}: the badge's lamp");
                     }
                 }
             }

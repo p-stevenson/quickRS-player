@@ -17,7 +17,6 @@ use qrs_ui::widgets::{self, Segmented, interact};
 
 use super::{SettingsView, TileDrag, centre_x, centre_y, line_h, snap};
 use crate::player::tiles::{self, TILES};
-use crate::player::{Backdrop, GEM_SIZES, HW_SHADE, LOOK_STEPS, NoteColours, STAGE_KEYS, gem_from};
 use crate::state::AppState;
 
 const THEMES: [(&str, &str); 3] = [
@@ -206,148 +205,7 @@ impl SettingsView {
             Style::new(12.0, 500, th.caption),
             Some(wd),
         );
-        // the highway: its background (P30.10; also D; P54.29: every stage picture and Light, as previews), its looks
-        // (P54.21) and RS's stage data (P54.29). Its note size has one home, the Highway key's card in a song (P54.13,
-        // D441); a line here says so
         let x2 = body.min.x + colw + gap + pad;
-        let look_row = px(40.0);
-        let cur_bg = Backdrop::parse(&st.config.str("hw_backdrop", "live"));
-        let n_bg = Backdrop::ALL.len();
-        let tgap = px(8.0);
-        let cols_fit = (((wd + tgap) / (px(72.0) + tgap)).floor() as usize).clamp(3, n_bg);
-        let bg_rows = n_bg.div_ceil(cols_fit);
-        let bg_cols = n_bg.div_ceil(bg_rows);
-        let tile_w = snap((wd - (bg_cols - 1) as f32 * tgap) / bg_cols as f32);
-        let img_h = snap(tile_w * 0.5625);
-        let lab_h = line_h(&ctx, 12.0) + px(6.0);
-        let grid_h = bg_rows as f32 * (img_h + lab_h) + (bg_rows - 1) as f32 * tgap;
-        // (the shade's five steps take the row's right side when they fit, else a line of their own)
-        let name_w = text::width(&ctx, HW_SHADE.name, Style::new(13.0, 600, th.text_2));
-        let shade_w = wd - name_w - px(18.0);
-        let shade_need: f32 = widgets::segment_widths(&ctx, HW_SHADE.labels, 12.0, 4.0)
-            .iter()
-            .sum::<f32>()
-            + 2.0 * px(4.0)
-            + 4.0 * px(4.0);
-        let shade_two = shade_need > shade_w;
-        let file_open = self.folds.is_open("hwfile");
-        let file_h = px(widgets::FOLD_ROW_H)
-            + if file_open {
-                px(8.0) + STAGE_KEYS.len() as f32 * (Self::h_switch("sm", true) + px(4.0))
-            } else {
-                0.0
-            };
-        let card_h = Rect::from_min_size(
-            pos2(body.min.x + colw + gap, body.min.y),
-            vec2(
-                colw,
-                2.0 * pad
-                    + 2.0 * hh
-                    + grid_h
-                    + px(18.0)
-                    + px(36.0)
-                    + LOOK_STEPS.len() as f32 * look_row
-                    + if shade_two { look_row - px(6.0) } else { 0.0 }
-                    + px(4.0)
-                    + file_h
-                    - px(4.0),
-            ),
-        );
-        paint::card(&p, card_h, 24.0, false);
-        let y2 = self.heading(&p, "HIGHWAY BACKGROUND", x2, card_h.min.y + pad, None, "", "D");
-        self.backdrop_grid(ui, x2, y2, (tile_w, img_h, lab_h, tgap), bg_cols, cur_bg);
-        let grid_end = y2 + grid_h;
-        text::draw(
-            &p,
-            "Note size: a song's Highway key (the sliders), where you see it.",
-            pos2(x2, grid_end + px(14.0)),
-            Align2::LEFT_TOP,
-            Style::new(12.0, 500, th.caption),
-            Some(wd),
-        );
-        // the highway's looks (P54.21, D353): notes and strings, the background's shade, glow; the middle as it was
-        let mut y2 = self.heading(
-            &p,
-            "HIGHWAY LOOK",
-            x2,
-            grid_end + px(18.0) + px(36.0),
-            Some(x2 + wd),
-            "on top of the note colours",
-            "",
-        );
-        for l in LOOK_STEPS {
-            let cy = y2 + look_row / 2.0 - px(4.0);
-            text::draw(
-                &p,
-                l.name,
-                pos2(x2, cy),
-                Align2::LEFT_CENTER,
-                Style::new(13.0, 600, th.text_2),
-                None,
-            );
-            let five = l.words.len() > 3;
-            let sel = l.from(&st.config);
-            let base = Segmented {
-                size: 12.0,
-                r: 13.0,
-                inner_r: 10.0,
-                pad: 4.0,
-                ..Segmented::new(l.labels, Some(sel))
-            };
-            let (rect, so) = if !five {
-                let cw = (wd * 0.62).min(px(300.0));
-                (
-                    Rect::from_min_size(pos2(x2 + wd - cw, cy - px(15.0)), vec2(cw, px(30.0))),
-                    base,
-                )
-            } else if !shade_two {
-                (
-                    Rect::from_min_size(pos2(x2 + wd - shade_w, cy - px(15.0)), vec2(shade_w, px(30.0))),
-                    widgets::fit_segmented(&ctx, shade_w, base, None),
-                )
-            } else {
-                y2 += look_row - px(6.0);
-                let cy = y2 + look_row / 2.0 - px(4.0);
-                (
-                    Rect::from_min_size(pos2(x2, cy - px(15.0)), vec2(wd, px(30.0))),
-                    widgets::fit_segmented(&ctx, wd, base, None),
-                )
-            };
-            let (_, clicked) = widgets::segmented(ui, rect, ("set-hwlook", l.key), &so);
-            if let Some(i) = clicked.filter(|&i| i != sel) {
-                self.acts.push(format!("set:{}:{}", l.key, l.words[i]));
-            }
-            y2 += look_row;
-        }
-        // RS's stage data (P54.29, D484): a fold of switches, all off until turned on
-        let (h, open) = self.fold(
-            ui,
-            x2 - px(10.0),
-            y2 + px(4.0),
-            wd + px(20.0),
-            "hwfile",
-            "From the song's file",
-            "RS's light show, crowd, tone changes, sections, beats",
-        );
-        let mut y3 = y2 + px(4.0) + h;
-        if open {
-            y3 += px(8.0);
-            for (key, name, hint) in STAGE_KEYS {
-                y3 += self.switch_row(
-                    ui,
-                    x2 + px(12.0),
-                    y3,
-                    wd - px(12.0),
-                    name,
-                    hint,
-                    st.config.bool(key, false),
-                    &format!("toggle:{key}:off"),
-                    "sm",
-                    "",
-                    600,
-                ) + px(4.0);
-            }
-        }
         // the song screen: the tiles in their order (drag a row by its grip to move the tile); each tile folds on
         // its own header (D91), so no switches here
         let order = tiles::tile_order(st);
@@ -355,7 +213,7 @@ impl SettingsView {
         let n = order.len() as f32;
         let list_h = 2.0 * px(6.0) + n * row_h + (n - 1.0) * rgap;
         let card2 = Rect::from_min_size(
-            pos2(body.min.x + colw + gap, card_h.max.y + gap),
+            pos2(body.min.x + colw + gap, body.min.y),
             vec2(colw, 2.0 * pad + hh + list_h),
         );
         paint::card(&p, card2, 24.0, false);
@@ -405,66 +263,6 @@ impl SettingsView {
         self.draw_more_looks(ui, st, body, y)
     }
 
-    /// The backgrounds as previews (P54.29, D481): a tile each (its picture with a sketch of the strings, its name
-    /// under it), `cols` to a row; the chosen one ringed in the accent. A click sets it.
-    fn backdrop_grid(
-        &mut self,
-        ui: &Ui,
-        x: f32,
-        y: f32,
-        (tile_w, img_h, lab_h, tgap): (f32, f32, f32, f32),
-        cols: usize,
-        cur: Backdrop,
-    ) {
-        let th = t();
-        let p = ui.painter().clone();
-        for (i, b) in Backdrop::ALL.into_iter().enumerate() {
-            let (cx, cy) = (i % cols, i / cols);
-            let tile = Rect::from_min_size(
-                pos2(
-                    x + cx as f32 * (tile_w + tgap),
-                    y + cy as f32 * (img_h + lab_h + tgap),
-                ),
-                vec2(tile_w, img_h + lab_h),
-            );
-            let img = Rect::from_min_size(tile.min, vec2(tile_w, img_h));
-            let resp = interact(ui, tile, ("set-hwbg", b.key()), Sense::click());
-            crate::player::preview(&p, img, b);
-            let on = b == cur;
-            let (w, col) = if on {
-                (px(2.5), th.accent)
-            } else if resp.hovered() {
-                (px(1.5), th.text_2)
-            } else {
-                (px(1.0), th.line)
-            };
-            p.rect_stroke(
-                img.expand(if on { px(1.5) } else { 0.0 }),
-                px(6.0),
-                egui::Stroke::new(w, col),
-                egui::StrokeKind::Outside,
-            );
-            text::draw(
-                &p,
-                b.label(),
-                pos2(centre_x(img), img.max.y + px(4.0)),
-                Align2::CENTER_TOP,
-                Style::new(
-                    12.0,
-                    if on { 700 } else { 500 },
-                    if on { th.text } else { th.caption },
-                ),
-                Some(tile_w),
-            );
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-            }
-            if resp.clicked() && !on {
-                self.acts.push(format!("set:hw_backdrop:{}", b.key()));
-            }
-        }
-    }
-
     /// "More looks", folded (P54.5; D83 wanted one look): the knobs' style, the highway's note colours and box size,
     /// the lyrics' next line. Returns where the page ends.
     fn draw_more_looks(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect, y: f32) -> f32 {
@@ -479,7 +277,7 @@ impl SettingsView {
             body.width(),
             "morelooks",
             "More looks",
-            "the knobs' style  \u{b7}  the highway's note colours and box size  \u{b7}  the lyrics' next line",
+            "the knobs' style  \u{b7}  the lyrics' next line",
         );
         let mut y = y + h;
         if !open {
@@ -488,29 +286,15 @@ impl SettingsView {
         let x = body.min.x + px(42.0);
         let wd = (body.width() - px(42.0)).min(px(640.0));
         let knobs_now = knobs::style().key();
-        let colours: Vec<String> = NoteColours::ALL.iter().map(|c| c.label().to_string()).collect();
-        let gems: Vec<String> = GEM_SIZES.iter().map(|g| format!("{:.0}%", g * 100.0)).collect();
         let knob_labels: Vec<String> = KNOB_STYLES.iter().map(|k| k.1.to_string()).collect();
-        let rows: [(&str, &Vec<String>, usize, &str); 3] = [
-            (
-                "Knobs",
-                &knob_labels,
-                KNOB_STYLES.iter().position(|k| k.0 == knobs_now).unwrap_or(0),
-                "set-knobs",
-            ),
-            (
-                "Highway note colours",
-                &colours,
-                {
-                    let cur = NoteColours::parse(&st.config.str("hw_colours", "vivid"));
-                    NoteColours::ALL.iter().position(|&c| c == cur).unwrap_or(0)
-                },
-                "set-hwcolours",
-            ),
-            ("Highway note boxes", &gems, gem_from(&st.config), "set-hwgem"),
-        ];
+        let rows: [(&str, &Vec<String>, usize, &str); 1] = [(
+            "Knobs",
+            &knob_labels,
+            KNOB_STYLES.iter().position(|k| k.0 == knobs_now).unwrap_or(0),
+            "set-knobs",
+        )];
         y += px(14.0);
-        for (k, (label, opts, sel, id)) in rows.into_iter().enumerate() {
+        for (label, opts, sel, id) in rows {
             text::draw(
                 &p,
                 label,
@@ -524,11 +308,7 @@ impl SettingsView {
             let opts: Vec<&str> = opts.iter().map(String::as_str).collect();
             let (_, clicked) = widgets::segmented(ui, seg, id, &seg_opts(&opts, sel));
             if let Some(i) = clicked {
-                self.acts.push(match k {
-                    0 => format!("knobs:{}", KNOB_STYLES[i].0),
-                    1 => format!("set:hw_colours:{}", NoteColours::ALL[i].key()),
-                    _ => format!("set:hw_gem:{:.0}", GEM_SIZES[i] * 100.0),
-                });
+                self.acts.push(format!("knobs:{}", KNOB_STYLES[i].0));
             }
             y = seg.max.y + px(16.0);
         }

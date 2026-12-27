@@ -973,46 +973,6 @@ fn the_tab_toolbar_floats_at_the_top_of_the_tab() {
     }
 }
 
-/// P47.1 (owner): the RS Highway's full screen is the whole window, edge to edge (the tab's keeps its margin and the
-/// scrollbar's groove); the score tile floats at its top right, and folds to a strip (config `hw_full_score`).
-#[test]
-fn the_highway_full_screen_is_edge_to_edge_with_the_score() {
-    let mut h = H::new();
-    qrs_ui::text::install(&h.st.ctx);
-    h.settle();
-    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
-    let frame = |h: &mut H| {
-        let ctx = h.st.ctx.clone();
-        for k in 0..2 {
-            let input = egui::RawInput {
-                screen_rect: Some(area),
-                time: Some(k as f64 * 0.05),
-                ..Default::default()
-            };
-            let mut out = ctx.run_ui(input, |ui| h.p.ui(ui, &mut h.st, area));
-            out.textures_delta.clear();
-        }
-    };
-    h.p.tab_full = true;
-    h.p.hw_on = true;
-    frame(&mut h);
-    assert_eq!(h.p.well, area, "the highway fills the window");
-    let tile = h.p.hw_score_rect;
-    assert!(tile.width() > 200.0 && tile.height() > 60.0, "{tile:?}");
-    assert!(
-        area.max.x - tile.max.x < 40.0 && tile.min.y - area.min.y < 80.0,
-        "top right, under the toolbar: {tile:?}"
-    );
-    h.st.config.set("hw_full_score", false);
-    frame(&mut h);
-    assert_eq!(h.p.hw_score_rect, egui::Rect::NOTHING, "folded to its strip");
-    // the tab's full screen keeps its margin and the scrollbar's groove, and has no score tile
-    h.st.config.set("hw_full_score", true);
-    h.p.hw_on = false;
-    frame(&mut h);
-    assert!(h.p.well.min.x > area.min.x && h.p.well.max.x < area.max.x - 20.0);
-}
-
 /// P54.33 (owner: "full screen means the ENTIRE screen is the tab"): the full-screen tab is as wide as the window
 /// allows (no score column, D355 undone), its score floats in the dock clear of the cursor's row, and folds to a pill
 /// (config `tab_full_score`, as P54.21 kept it).
@@ -1036,7 +996,6 @@ fn the_full_screen_tab_is_all_tab_with_the_score_floating() {
             }
         };
         h.p.tab_full = true;
-        h.p.hw_on = false;
         h.st.config.set("tab_full_score", true);
         frame(&mut h);
         // the margin (18) each side and the scrollbar's groove (24): nothing else
@@ -1094,7 +1053,6 @@ fn the_tab_dock_floats_clear_of_the_rows_being_read() {
     qrs_ui::text::install(&h.st.ctx);
     h.settle();
     h.p.tab_full = true;
-    h.p.hw_on = false;
     let ids = ["score", "shapes", super::teacher::DOCK_ID];
     let (mut moved, mut faded, mut forced) = (0, 0, 0);
     for open in [true, false] {
@@ -1685,52 +1643,6 @@ fn the_teacher_tile_and_its_full_screen_panel() {
         "folded to its pill: {pill:?}"
     );
     assert_eq!(h.p.well, wide, "the tab is as wide with the panel folded as open");
-    // the full-screen highway: its own switch (open there), in the dock along the top with the score
-    h.p.hw_on = true;
-    frame(&mut h);
-    let (panel, open) =
-        h.p.dock(Page::Highway)
-            .card(DOCK_ID)
-            .expect("in the highway's dock");
-    let (score, _) = h.p.dock(Page::Highway).card("score").unwrap();
-    assert!(
-        open && panel.width() > 200.0,
-        "open on the highway (its own switch): {panel:?}"
-    );
-    assert!(!panel.intersects(score), "{panel:?} over {score:?}");
-    // at the app's own layout for a 16:9 window (1458 x 820 units) the cards sit above the highway's far end, so the
-    // dock isn't faded: all three open, and the Teacher alone beside the others' pills, where it's over the far end
-    // itself (D475: the panel's body is short enough for that)
-    let wide_area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1458.0, 820.0));
-    for others in [true, false] {
-        for id in ["score", "shapes"] {
-            dock::set_open(&mut h.st.config, Page::Highway, id, others);
-        }
-        let ctx = h.st.ctx.clone();
-        for k in 0..4 {
-            let input = egui::RawInput {
-                screen_rect: Some(wide_area),
-                time: Some(1.0 + k as f64 * 0.05),
-                ..Default::default()
-            };
-            let mut out = ctx.run_ui(input, |ui| h.p.ui(ui, &mut h.st, wide_area));
-            out.textures_delta.clear();
-        }
-        assert!(!h.p.highway.lanes.is_empty());
-        for (id, card, open) in &h.p.dock(Page::Highway).cards {
-            assert_eq!(*open, others || *id == DOCK_ID, "{id}");
-            for lane in &h.p.highway.lanes {
-                assert!(
-                    !card.expand(dock::GAP).intersects(*lane),
-                    "{id} {card:?} on the highway's lanes {lane:?} (the others open: {others})"
-                );
-            }
-        }
-    }
-    frame(&mut h);
-    dock::set_open(&mut h.st.config, Page::Highway, DOCK_ID, false);
-    frame(&mut h);
-    assert!(!h.p.dock(Page::Highway).card(DOCK_ID).unwrap().1);
     assert!(
         !dock::is_open(&h.st.config, Page::Tab, DOCK_ID),
         "the tab's stays folded"
@@ -1787,63 +1699,58 @@ fn layout_a_regions_never_overlap_and_the_tab_is_taller() {
     let mut h = H::new();
     qrs_ui::text::install(&h.st.ctx);
     h.settle();
-    for hw in [false, true] {
-        h.p.hw_on = hw;
-        for (w, ht) in LAYOUT_A_SIZES {
-            draw_at(&mut h, w, ht, 3);
-            let (well, card, panel, tools) = (h.p.well, h.p.card_rect, h.p.panel_rect, h.p.tools_rect);
-            let tag = format!("{w}x{ht} highway {hw}");
-            assert!(card.height() > 100.0, "{tag}: the song card {card:?}");
+    for (w, ht) in LAYOUT_A_SIZES {
+        draw_at(&mut h, w, ht, 3);
+        let (well, card, panel, tools) = (h.p.well, h.p.card_rect, h.p.panel_rect, h.p.tools_rect);
+        let tag = format!("{w}x{ht}");
+        assert!(card.height() > 100.0, "{tag}: the song card {card:?}");
+        assert!(
+            card.max.y < panel.min.y,
+            "{tag}: the card {card:?} over the tiles {panel:?}"
+        );
+        assert!(
+            well.max.x < card.min.x && !well.intersects(panel),
+            "{tag}: the well {well:?} by the column"
+        );
+        // the well from the top margin; the footer 12 under it (P54.37) and 76 tall to the bottom margin
+        assert!((well.min.y - 28.0).abs() <= 1.0, "{tag}: {well:?}");
+        let foot_top = ht - 20.0 - 76.0;
+        assert!(
+            (foot_top - well.max.y - 12.0).abs() <= 1.5,
+            "{tag}: the gap under the well {well:?}"
+        );
+        if (w, ht) == (1458.0, 820.0) {
             assert!(
-                card.max.y < panel.min.y,
-                "{tag}: the card {card:?} over the tiles {panel:?}"
+                well.height() >= 522.0 + 140.0,
+                "{tag}: the tab {:.0} pt tall",
+                well.height()
             );
-            assert!(
-                well.max.x < card.min.x && !well.intersects(panel),
-                "{tag}: the well {well:?} by the column"
-            );
-            // the well from the top margin; the footer 12 under it (P54.37) and 76 tall to the bottom margin
-            assert!((well.min.y - 28.0).abs() <= 1.0, "{tag}: {well:?}");
-            let foot_top = ht - 20.0 - 76.0;
-            assert!(
-                (foot_top - well.max.y - 12.0).abs() <= 1.5,
-                "{tag}: the gap under the well {well:?}"
-            );
-            if (w, ht) == (1458.0, 820.0) {
-                assert!(
-                    well.height() >= 522.0 + 140.0,
-                    "{tag}: the tab {:.0} pt tall",
-                    well.height()
-                );
-            }
-            // the keys' row: in the footer, under the well, its items apart
-            let keys = h.p.keys_row.clone();
-            assert_eq!(keys.len(), 3, "{tag}: note by note, rec, review");
-            for k in &keys {
-                assert!(k.min.y > well.max.y + 8.0 && k.max.y < ht - 20.0, "{tag}: {k:?}");
-                assert!(k.min.x >= well.min.x && k.max.x <= well.max.x, "{tag}: {k:?}");
-            }
-            for p in keys.windows(2) {
-                assert!(p[0].max.x < p[1].min.x, "{tag}: {:?} {:?}", p[0], p[1]);
-            }
-            // between the label line's words, clear of the section / bar and the time
-            let (l, r) = h.p.label_line;
-            assert!(
-                keys[0].min.x >= l + 8.0 && keys.last().unwrap().max.x <= r - 8.0,
-                "{tag}: {keys:?} between {l} and {r}"
-            );
-            if !hw {
-                // the tab's plate at the well's top right, inside it
-                assert!(
-                    well.contains_rect(tools),
-                    "{tag}: the plate {tools:?} in {well:?}"
-                );
-                assert!(
-                    well.max.x - tools.max.x < 20.0 && tools.min.y - well.min.y < 16.0,
-                    "{tag}: {tools:?}"
-                );
-            }
         }
+        // the keys' row: in the footer, under the well, its items apart
+        let keys = h.p.keys_row.clone();
+        assert_eq!(keys.len(), 3, "{tag}: note by note, rec, review");
+        for k in &keys {
+            assert!(k.min.y > well.max.y + 8.0 && k.max.y < ht - 20.0, "{tag}: {k:?}");
+            assert!(k.min.x >= well.min.x && k.max.x <= well.max.x, "{tag}: {k:?}");
+        }
+        for p in keys.windows(2) {
+            assert!(p[0].max.x < p[1].min.x, "{tag}: {:?} {:?}", p[0], p[1]);
+        }
+        // between the label line's words, clear of the section / bar and the time
+        let (l, r) = h.p.label_line;
+        assert!(
+            keys[0].min.x >= l + 8.0 && keys.last().unwrap().max.x <= r - 8.0,
+            "{tag}: {keys:?} between {l} and {r}"
+        );
+        // the tab's plate at the well's top right, inside it
+        assert!(
+            well.contains_rect(tools),
+            "{tag}: the plate {tools:?} in {well:?}"
+        );
+        assert!(
+            well.max.x - tools.max.x < 20.0 && tools.min.y - well.min.y < 16.0,
+            "{tag}: {tools:?}"
+        );
     }
 }
 
@@ -1971,12 +1878,7 @@ fn every_moved_control_still_sends_its_act() {
     let back = h.p.back_rect;
     assert!(h.p.card_rect.contains_rect(back), "back in the song card");
     assert!(click(&mut h, back.center()).contains(&"library".to_string()));
-    let tools = h.p.tools_rect;
-    // the plate: the view switch at its left, full screen at its right
-    let acts = click(&mut h, egui::pos2(tools.min.x + 20.0, tools.center().y));
-    assert!(acts.contains(&"view".to_string()), "{acts:?}");
-    h.p.hw_on = false;
-    draw_at(&mut h, w, ht, 2);
+    // the plate: the size key, full screen at its right
     let size_key = h.p.size_key.center();
     let acts = click(&mut h, size_key);
     assert!(acts.contains(&"size_pop".to_string()), "{acts:?}");

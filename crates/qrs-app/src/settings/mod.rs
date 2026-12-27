@@ -215,7 +215,7 @@ pub fn page_intro(section: &str) -> (&'static str, &'static str) {
         ),
         "display" => (
             "Display",
-            "How quickRS looks: the theme, text size, the highway and the widget.",
+            "How quickRS looks: the theme, text size and the widget.",
         ),
         "about" => (
             "About",
@@ -389,13 +389,6 @@ impl SettingsView {
             self.section = "display";
             self.folds.open("morelooks");
             self.scroll = 4000.0;
-            return;
-        }
-        if section == "display_hw" {
-            // (the screenshots: Display's highway card with From the song's file open, P54.29)
-            self.section = "display";
-            self.folds.open("hwfile");
-            self.scroll = 0.0;
             return;
         }
         if section == "about_end" {
@@ -826,8 +819,7 @@ impl SettingsView {
             ),
             "display" => (
                 format!("Reset {name} to defaults?"),
-                "String colours, notation, the tiles and their order, the highway (background, note size, colours, \
-                 box size), the knobs, the lyrics' next line, the note tile and the tuner's face, and the quickRS \
+                "String colours, notation, the tiles and their order, the knobs, the lyrics' next line, the note tile and the tuner's face, and the quickRS \
                  Widget (on, the scale box, the drawer and its strips). Kept: the theme, and where the widget sits.",
             ),
             "widget" => (

@@ -6,7 +6,6 @@ pub mod detect;
 pub mod dyndiff;
 pub mod ear;
 pub mod hold;
-pub mod hwcamera;
 pub mod instrument;
 pub mod keyguess;
 pub mod onsets;

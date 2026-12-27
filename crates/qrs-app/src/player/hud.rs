@@ -240,7 +240,6 @@ pub(super) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("A / Shift A", "Next, previous part"),
             ("1–6", "A part"),
-            ("V", "Tab or highway"),
             ("S", "Written as: tab, both, notation"),
             ("F", "Full-screen tab"),
             ("N", "Rhythm notation"),
@@ -277,10 +276,7 @@ pub(super) const MORE: &[(&str, &str)] = &[
     ("Shift R", "Stop and save the recording"),
     ("C", "Compact rows"),
     ("K", "Chord names: charted or in key"),
-    ("I", "Highway: low E at the bottom"),
-    ("D", "Highway background: the next one"),
     ("Y", "Lyrics tile: fold or open"),
-    ("Shift Y", "Lyrics over the highway"),
     ("Alt ← →", "Bar width"),
     ("Alt ↑ ↓", "String spacing"),
     ("Alt 0", "Tab shape back to normal"),

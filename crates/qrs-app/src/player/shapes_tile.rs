@@ -63,7 +63,8 @@ pub fn migrate_panel_key(cfg: &mut qrs_library::Config) -> bool {
         return false;
     };
     let open = !old.as_bool().unwrap_or(false);
-    for page in [super::dock::Page::Tab, super::dock::Page::Highway] {
+    {
+        let page = super::dock::Page::Tab;
         if cfg.get(&super::dock::open_key(page, KEY)).is_none() {
             super::dock::set_open(cfg, page, KEY, open);
         }
@@ -884,19 +885,16 @@ mod tests {
         use super::super::dock::{Page, is_open};
         let mut c = qrs_library::Config::default();
         assert!(!migrate_panel_key(&mut c), "nothing to carry over");
-        assert!(
-            !is_open(&c, Page::Tab, KEY) && is_open(&c, Page::Highway, KEY),
-            "open by default on the highway, a pill on the tab (D562)"
-        );
+        assert!(!is_open(&c, Page::Tab, KEY), "a pill by default (D562)");
         c.set(OLD_PANEL_FOLDED, true);
         assert!(migrate_panel_key(&mut c));
         assert!(c.get(OLD_PANEL_FOLDED).is_none(), "the old key is removed");
-        assert!(!is_open(&c, Page::Tab, KEY) && !is_open(&c, Page::Highway, KEY));
+        assert!(!is_open(&c, Page::Tab, KEY));
         // a page's own key wins over the old one
         c.set(OLD_PANEL_FOLDED, true);
-        c.set("hw_full_shapes", true);
+        c.set("tab_full_shapes", true);
         assert!(migrate_panel_key(&mut c));
-        assert!(is_open(&c, Page::Highway, KEY));
+        assert!(is_open(&c, Page::Tab, KEY));
         c.set(OLD_PANEL_FOLDED, false);
         c.remove("tab_full_shapes");
         migrate_panel_key(&mut c);
