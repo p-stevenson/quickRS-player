@@ -5,7 +5,7 @@
 //!     Sound     the guided setup's status, [the instrument on this input], the guitar input and the output (the
 //!               chosen device, Change… for the list), the channel with a meter each, a line on hearing yourself
 //!               (the song's Controls hold it), the input level (Check level, what kind of input it is); folds:
-//!               trim by hand, the RS2014 setup, all devices
+//!               trim by hand, all devices
 //!     Timing    [Calibrate timing…], Reduce delay (low-latency output, the buffer, the latency chip); folds:
 //!               fine-tune by hand (the delay `input_offset`, the screen), chart sync (`av_offset`)
 //!     Display   theme, string colours, notation's fine-tuning, the tiles'

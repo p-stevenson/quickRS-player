@@ -276,7 +276,7 @@ fn looks_like_rs_dlc(d: &Path) -> bool {
 static FOUND_RS_DLC: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// An RS install found outside Steam's folders (its dlc folder beside the file the keys came from, P54.13): from now
-/// on it counts as RS's everywhere, Settings › Library's switch and the RS2014 setup as well as the first-time setup
+/// on it counts as RS's everywhere, Settings › Library's switch as well as the first-time setup
 /// that found it (0.6.0 QA, D699: the setup said "Found RS" while Settings said it wasn't found).
 pub fn note_rs_dlc(dlc: &Path) {
     let mut found = FOUND_RS_DLC.lock().unwrap_or_else(|e| e.into_inner());
