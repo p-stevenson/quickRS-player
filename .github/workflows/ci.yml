@@ -1,5 +1,5 @@
-# Pull-request checks (P54.11, D332): runs in the PUBLIC repo (arpan2711/quickRS-player), where export-public.sh
-# puts the source. Every pull request is formatted, linted and tested on Windows, as the release is built.
+# Pull-request checks: runs in this fork (p-stevenson/quickRS-player). Every pull request, and every push to main,
+# is checked for formatting, linted, built and tested on Windows.
 # Safe for pull requests from forks: `pull_request` (not `pull_request_target`), a read-only token, no secrets, no
 # write step; every action pinned to a commit SHA (the tag it was in the comment; bump on purpose, as release-mac.yml).
 # ASIO is on in the Windows build: bindgen needs libclang (the runner's LLVM) and asio-sys downloads the ASIO SDK
@@ -23,8 +23,8 @@ concurrency:
 
 jobs:
   windows:
-    # the private repo has this file too: Actions minutes are only spent in the public one
-    if: github.repository == 'arpan2711/quickRS-player'
+    # only this repo: a fork of it doesn't run the checks unless it changes this line
+    if: github.repository == 'p-stevenson/quickRS-player'
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
