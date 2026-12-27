@@ -406,8 +406,6 @@ impl Chart {
         let ctimes = chords.iter().map(|c| c.time).collect();
         let beats = arr.beats.clone();
         let btimes: Vec<f64> = beats.iter().map(|b| b.time).collect();
-        // the delays' Sync plays at the song's tempo (P37.2)
-        qrs_audio::board::set_tempo(qrs_audio::board::tempo_of_beats(&btimes));
         let mut sections = arr.sections.clone();
         sections.sort_by(|a, b| a.start.total_cmp(&b.start));
         let length = arr
@@ -1686,7 +1684,7 @@ impl PlayerView {
                     Err(_) => tm,
                 },
             );
-        let tone = qrs_audio::synth::synth_tone(&e.tone(), self.chart.arr.is_bass);
+        let tone = qrs_audio::synth::synth_tone();
         self.synth.start(
             notes,
             opens,

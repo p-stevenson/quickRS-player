@@ -7,15 +7,16 @@
 //! scored live: the input's pluck detector (rt/onset.rs) finds the strums in 128-sample blocks and the Scorer
 //! (detect.rs) is updated every 10 ms with only the audio recorded so far, as the app does. Positives should be
 //! hits, negatives (a wrong shape, a single wrong note, a muted strum, the previous chord left ringing) misses.
-//! Optionally through a pedalboard preset (an amp modeller's send) and on a real chart's chords (`--song`).
+//! Some cases also go through the synth's overdriven tones (an amp modeller's send), and `--song` adds a real chart's
+//! chords.
 //! Nothing is written: the audio is made on the fly.
 
 use std::path::PathBuf;
 
 use qrs_analysis::detect::{self, Judgement, Live, Pluck, SampleSource, Scorer};
-use qrs_audio::board;
 use qrs_audio::rt::onset::OnsetDetector;
 use qrs_audio::synth::{Rng, midi_hz, string_tone};
+use qrs_audio::tone::{Preset, ToneChain};
 use qrs_formats::model::{Arrangement, Beat, Chord, Note, Techs};
 
 #[derive(clap::Args)]
@@ -309,7 +310,7 @@ struct Case {
     positive: bool,
     items: Vec<Item>,
     let_ring: bool,
-    board: Option<&'static str>,
+    tone: Option<Preset>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -396,7 +397,7 @@ fn positive_cases(r: &mut Rand, n: usize, sets: &Sets) -> Vec<Case> {
         positive: true,
         items,
         let_ring: false,
-        board: None,
+        tone: None,
     };
     // full strums of changing chords, down and up
     for (label, set) in [
@@ -510,7 +511,7 @@ fn negative_cases(r: &mut Rand, n: usize, sets: &Sets) -> Vec<Case> {
         positive: false,
         items,
         let_ring,
-        board: None,
+        tone: None,
     };
     let in_reach = |s: &Shape| {
         s.iter()
@@ -966,13 +967,8 @@ fn run_case(case: &Case, verbose: bool, wav: Option<&std::path::Path>, oracle: b
     let len = case.items.last().map(|i| i.t + 1.5).unwrap_or(2.0);
     let mut r = Rand(Rng::new(case.name.len() as u64 * 7919 + 11));
     let mut x = render(&strums, len, &mut r, case.let_ring);
-    if let Some(name) = case.board {
-        let b = board::presets()
-            .into_iter()
-            .find(|(n, _)| *n == name)
-            .map(|(_, b)| b)
-            .expect("preset");
-        x = board::render(&b, RATE, &x);
+    if let Some(tone) = case.tone {
+        ToneChain::new(RATE, tone.params()).process(&mut x);
     }
     if let Some(dir) = wav {
         let name: String = case
@@ -1077,7 +1073,7 @@ fn song_cases(arr: &Arrangement, r: &mut Rand, limit: usize) -> Vec<Case> {
             positive: true,
             items,
             let_ring: false,
-            board: None,
+            tone: None,
         });
     }
     cases
@@ -1120,7 +1116,7 @@ pub fn run_bench(song: Option<Arrangement>, args: &Args) -> anyhow::Result<()> {
     }
     let neg = negative_cases(&mut r, args.n, &sets);
     let mut distorted = Vec::new();
-    for preset in ["Crunch", "Metal"] {
+    for preset in [Preset::Crunch, Preset::Lead] {
         for c in cases.iter().chain(&neg) {
             if matches!(
                 c.name.as_str(),
@@ -1133,7 +1129,7 @@ pub fn run_bench(song: Option<Arrangement>, args: &Args) -> anyhow::Result<()> {
                     | "a single wrong note"
             ) {
                 distorted.push(Case {
-                    name: format!("{} [{preset}]", c.name),
+                    name: format!("{} [{}]", c.name, preset.label()),
                     positive: c.positive,
                     items: c
                         .items
@@ -1147,7 +1143,7 @@ pub fn run_bench(song: Option<Arrangement>, args: &Args) -> anyhow::Result<()> {
                         })
                         .collect(),
                     let_ring: c.let_ring,
-                    board: Some(preset),
+                    tone: Some(preset),
                 });
             }
         }

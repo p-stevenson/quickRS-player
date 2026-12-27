@@ -52,7 +52,7 @@ impl Hear {
     fn start(engine: Arc<Engine>) -> Hear {
         let ready = Arc::new(Mutex::new(None));
         let rate = engine.rate();
-        let tone = qrs_audio::synth::synth_tone(&engine.tone(), false);
+        let tone = qrs_audio::synth::synth_tone();
         let slot = ready.clone();
         let _ = std::thread::Builder::new()
             .name("qrs-tune".into())

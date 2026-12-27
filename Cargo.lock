@@ -2493,15 +2493,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nam-rs"
-version = "0.4.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3370,7 +3361,6 @@ dependencies = [
  "crossbeam-channel",
  "lewton",
  "log",
- "nam-rs",
  "parking_lot",
  "qrs-analysis",
  "qrs-formats",

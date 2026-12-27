@@ -75,35 +75,6 @@ impl DrumStyle {
         DrumStyle::Metal,
     ];
 
-    pub fn name(self) -> &'static str {
-        match self {
-            DrumStyle::Rock => "Rock",
-            DrumStyle::Indie => "Indie",
-            DrumStyle::Funk => "Funk",
-            DrumStyle::Shuffle => "Shuffle",
-            DrumStyle::HalfTime => "Half-time",
-            DrumStyle::Ballad => "Ballad",
-            DrumStyle::Metal => "Metal",
-        }
-    }
-
-    /// A stable id for settings files.
-    pub fn id(self) -> &'static str {
-        match self {
-            DrumStyle::Rock => "rock",
-            DrumStyle::Indie => "indie",
-            DrumStyle::Funk => "funk",
-            DrumStyle::Shuffle => "shuffle",
-            DrumStyle::HalfTime => "halftime",
-            DrumStyle::Ballad => "ballad",
-            DrumStyle::Metal => "metal",
-        }
-    }
-
-    pub fn from_id(id: &str) -> Option<DrumStyle> {
-        DrumStyle::ALL.into_iter().find(|s| s.id() == id)
-    }
-
     pub fn index(self) -> usize {
         DrumStyle::ALL.iter().position(|&s| s == self).unwrap_or(0)
     }
@@ -267,8 +238,6 @@ pub struct Hit {
     pub tick: u32,
     pub inst: Inst,
     pub vel: f32,
-    /// A ghost note: left out when the band plays softly (following the guitar).
-    pub ghost: bool,
 }
 
 /// A groove ready for the audio thread: hits sorted by tick.
@@ -283,18 +252,17 @@ impl Pattern {
         let mut hits = Vec::new();
         for &(inst, row) in g.rows {
             for (i, c) in row.chars().enumerate() {
-                let (vel, ghost) = match c {
-                    'X' => (1.0, false),
-                    'x' => (0.8, false),
-                    'o' => (0.5, false),
-                    'g' => (0.28, true),
+                let vel = match c {
+                    'X' => 1.0,
+                    'x' => 0.8,
+                    'o' => 0.5,
+                    'g' => 0.28,
                     _ => continue,
                 };
                 hits.push(Hit {
                     tick: i as u32 * per_step,
                     inst,
                     vel,
-                    ghost,
                 });
             }
         }
@@ -556,12 +524,10 @@ mod tests {
         for (s, (groove, fill)) in DrumStyle::ALL.iter().zip(&kit.patterns) {
             assert!(
                 groove.at(0).iter().any(|h| h.inst == Inst::Kick),
-                "{}: kick on one",
-                s.name()
+                "{s:?}: kick on one"
             );
             assert!(groove.hits.iter().all(|h| h.tick < 48));
             assert!(!fill.hits.is_empty());
-            assert_eq!(DrumStyle::from_id(s.id()), Some(*s));
         }
         // the shuffle's hats are on the triplet grid: beat, then the third triplet (tick 8)
         let shuffle = &kit.patterns[DrumStyle::Shuffle.index()].0;
@@ -573,7 +539,7 @@ mod tests {
                 .0
                 .hits
                 .iter()
-                .any(|h| h.ghost)
+                .any(|h| h.vel == 0.28)
         );
         // the half-time backbeat is on three
         let ht = &kit.patterns[DrumStyle::HalfTime.index()].0;

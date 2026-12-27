@@ -596,27 +596,6 @@ fn the_report_as_text_json_and_tabs() {
 }
 
 #[test]
-fn the_background_job_reports_progress_and_a_result() {
-    let notes = lick();
-    let a = chart(&notes, 6.0);
-    let mut job = TakeJob::start(TakeInput {
-        arr: a,
-        from: 0.0,
-        to: 5.0,
-        samples: render(&notes, 0.0, 5.0, 1.0, 0.0),
-        timing: TakeTiming::linear(RATE, 0.0, 1.0),
-    });
-    let t = Instant::now();
-    while !job.finished() && t.elapsed().as_secs() < 30 {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!((job.progress() - 1.0).abs() < 1e-6);
-    let r = job.take().unwrap();
-    assert_eq!(r.count(Status::Hit), 16);
-    assert!(job.take().is_none(), "taken once");
-}
-
-#[test]
 fn multi_pitch_finds_a_chords_notes() {
     let mut x = vec![0.0f32; RATE as usize];
     let notes = strum(0.0, &[(0, 3), (1, 5), (2, 5)]); // G2 D3 G3
@@ -633,87 +612,6 @@ fn multi_pitch_finds_a_chords_notes() {
     let w = &x2[(0.02 * RATE as f64) as usize..(0.12 * RATE as f64) as usize];
     let found: Vec<i32> = pitches(&mut sp, w, RATE, 28, 90, 2).iter().map(|p| p.0).collect();
     assert_eq!(found[0], 60, "{found:?}");
-}
-
-#[test]
-fn takes_are_saved_with_their_timing_and_only_the_last_ten_kept() {
-    // (in a takes folder of your choosing, P23.9: listed and pruned there)
-    let root = std::env::temp_dir().join(format!("qrs-take-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let notes = lick();
-    let a = chart(&notes, 6.0);
-    let input = TakeInput {
-        arr: a,
-        from: 0.0,
-        to: 5.0,
-        samples: render(&notes, 0.0, 5.0, 1.0, 0.0),
-        timing: TakeTiming::linear(RATE, 0.0, 1.0),
-    };
-    let r = analyse(&input, &|_| {}, &AtomicBool::new(false)).unwrap();
-    let takes = root.join("my takes");
-    let mut last = None;
-    for k in 0..12 {
-        last = Some(save_take(&takes, &input, Some(&r), &format!("20261015-1200{k:02}")).unwrap());
-    }
-    let path = last.unwrap();
-    assert!(
-        path.ends_with("my takes/Synth - Test/Lead-0.0-5.0-20261015-120011.json"),
-        "{path:?}"
-    );
-    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(v["summary"]["hit"], 16);
-    assert_eq!(TakeTiming::from_json(&v["timing"]).unwrap(), input.timing);
-    let saved = saved_takes(&takes, "Synth", "Test");
-    assert_eq!(saved.len(), KEEP_PER_STRETCH);
-    assert_eq!(saved[0], path);
-    let wav = path.with_extension("wav");
-    assert_eq!(
-        std::fs::metadata(&wav).unwrap().len(),
-        44 + 2 * input.samples.len() as u64
-    );
-    let _ = std::fs::remove_dir_all(&root);
-    assert_eq!(stamp_now().len(), 15);
-}
-
-#[test]
-fn takes_over_the_overall_cap_go_oldest_first() {
-    let root = std::env::temp_dir().join(format!("qrs-take-cap-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let take = |song: &str, stem: &str| {
-        let dir = root.join(song);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(format!("{stem}.json")), [b'{'; 100]).unwrap();
-        std::fs::write(dir.join(format!("{stem}.wav")), [0u8; 900]).unwrap();
-        dir.join(format!("{stem}.json"))
-    };
-    // five takes of 1,000 bytes each over two songs, stamps out of folder order
-    let a1 = take("A - One", "Lead-0.0-5.0-20261001-100000");
-    let b1 = take("B - Two", "Rhythm-1.0-9.0-20261002-100000");
-    let a2 = take("A - One", "Lead-0.0-5.0-20261003-100000");
-    let b2 = take("B - Two", "Rhythm-1.0-9.0-20261004-100000");
-    let a3 = take("A - One", "Lead-0.0-5.0-20261005-100000");
-    // not takes: left alone and not counted
-    std::fs::write(root.join("A - One/notes.json"), [b'x'; 5000]).unwrap();
-    std::fs::write(root.join("A - One/other.wav"), [0u8; 5000]).unwrap();
-    std::fs::write(root.join("loose-20260101-000000.json"), b"{}").unwrap();
-    assert_eq!(prune_takes(&root, 5000, &a3), 0, "under the cap: nothing goes");
-    // a cap of 2,500 bytes keeps the newest two; the oldest is the one just saved, so it stays and the next go
-    assert_eq!(prune_takes(&root, 2500, &a1), 3);
-    for (p, there) in [(&a1, true), (&b1, false), (&a2, false), (&b2, false), (&a3, true)] {
-        assert_eq!(p.is_file(), there, "{p:?}");
-        assert_eq!(p.with_extension("wav").is_file(), there, "{p:?}");
-    }
-    assert!(root.join("A - One/notes.json").is_file() && root.join("A - One/other.wav").is_file());
-    assert!(root.join("loose-20260101-000000.json").is_file());
-    // the second song's folder, emptied, is gone
-    assert!(!root.join("B - Two").exists());
-    assert_eq!(
-        take_stamp("Lead-0.0-5.0-20261005-100000"),
-        Some("20261005-100000")
-    );
-    assert_eq!(take_stamp("20261005-100000"), None);
-    assert_eq!(take_stamp("Lead-2026100x-100000"), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -757,21 +655,6 @@ fn nothing_checkable_is_not_zero_percent() {
     );
     assert_eq!(r.checked(), 16);
     assert_eq!(r.accuracy_checked(), Some(1.0));
-}
-
-#[test]
-fn a_job_whose_thread_died_is_finished_without_a_report() {
-    let (tx, rx) = std::sync::mpsc::channel::<Option<TakeReport>>();
-    drop(tx);
-    let mut job = TakeJob {
-        progress: Arc::new(AtomicU32::new(0)),
-        cancel: Arc::new(AtomicBool::new(false)),
-        rx,
-        result: None,
-    };
-    assert!(job.finished());
-    assert!(job.failed());
-    assert!(job.take().is_none());
 }
 
 #[test]

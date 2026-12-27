@@ -2,7 +2,7 @@
 
   python badlib.py OUT [--synth DIR] [--huge]
 
-OUT gets: zero-byte and garbage psarc / feedpak / xml / wav / ogg / nam / json files; a psarc header with nothing
+OUT gets: zero-byte and garbage psarc / feedpak / xml / wav / ogg / json files; a psarc header with nothing
 after it; zipped feedpaks made from the repo's MIT fixtures (whole, cut short, a garbage manifest, a zip bomb-ish
 manifest of 50 MB of spaces); the fixtures under a non-ASCII folder and at the bottom of a 300+ character deep folder
 tree; a feedpak folder with no manifest; with --synth, the synthetic psarcs from `stress_files write_synthetic_songs`
@@ -51,7 +51,7 @@ def main():
     os.makedirs(out)
     r = random.Random(41)
     garbage = lambda n: bytes(r.getrandbits(8) for _ in range(n))
-    for ext in ["psarc", "feedpak", "xml", "wav", "ogg", "nam", "json", "sloppak"]:
+    for ext in ["psarc", "feedpak", "xml", "wav", "ogg", "json", "sloppak"]:
         open(os.path.join(out, f"zero.{ext}"), "wb").close()
         open(os.path.join(out, f"garbage_1k.{ext}"), "wb").write(garbage(1024))
     open(os.path.join(out, "garbage_1m_p.psarc"), "wb").write(os.urandom(1 << 20))

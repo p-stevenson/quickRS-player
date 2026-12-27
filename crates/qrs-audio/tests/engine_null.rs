@@ -424,240 +424,24 @@ fn the_metronome_runs_and_the_beat_light_follows() {
 }
 
 #[test]
-fn drums_and_a_chord_loop_play_together() {
-    use qrs_audio::jam::theory::{Scale, parse_progression};
-    use qrs_audio::jam::{BackingKind, BackingSpec, ClickParams, DrumParams, DrumStyle};
+fn the_drums_play_and_follow_a_tempo_change() {
+    use qrs_audio::jam::{ClickParams, DrumParams, DrumStyle};
     let e = Engine::new();
     assert!(e.settle(SETTLE));
     e.set_click(ClickParams {
         on: false,
         ..Default::default()
     });
-    e.set_backing(Some(BackingSpec {
-        kind: BackingKind::Chords,
-        key: 0,
-        scale: Scale::Major,
-        // short (two chords of two beats): renders are slow in a debug build and the null devices need the CPU
-        chords: parse_progression("I-V", 0, Scale::Major).unwrap(),
-        beats_per_chord: 2,
-        bass: true,
-    }));
-    let wait_ready = |e: &Engine| {
-        let start = std::time::Instant::now();
-        while !e.backing_ready() && start.elapsed() < SETTLE {
-            sleep(20);
-        }
-        assert!(e.backing_ready());
-    };
-    wait_ready(&e);
-    e.jam_play(0);
-    sleep(300);
-    assert!(max_output_peak(&e, 600) > 0.1, "the backing is heard");
     e.set_drums(DrumParams {
         on: true,
-        style: DrumStyle::Funk,
+        style: DrumStyle::Rock,
         ..Default::default()
     });
-    // a tempo change renders the backing again
+    e.jam_play(0);
+    sleep(300);
+    assert!(max_output_peak(&e, 600) > 0.1, "the drums are heard");
     e.set_jam_tempo(96.0);
-    wait_ready(&e);
     sleep(300);
     assert_eq!(e.jam().bpm, 96.0);
     assert!(max_output_peak(&e, 600) > 0.1);
-    e.set_backing(None);
-    assert!(e.backing_ready());
-}
-
-/// Two devices (the guitar through the cushion): a loop recorded, overdubbed and undone, playing on with
-/// monitoring off; Rewind holding the same guitar, a stretch of it saved.
-#[test]
-fn the_looper_and_rewind_on_the_guitar() {
-    use qrs_audio::jam::{LoopAction, LoopState, LooperSettings, RewindKeep, RewindSettings, RewindSource};
-    let e = Engine::new();
-    e.open(Route {
-        input: Some(InputRoute {
-            device: null("null:sine"),
-            channel: 0,
-        }),
-        output: Some(null("null")),
-        exclusive: false,
-        buffer: BufferSize::Frames(128),
-        base_channel: 0,
-    });
-    assert!(e.settle(SETTLE));
-    assert_eq!(e.jam().looper, LoopState::Off);
-    e.set_looper(Some(LooperSettings {
-        max_seconds: 8.0,
-        max_layers: 4,
-    }));
-    e.set_rewind(Some(RewindSettings {
-        minutes: 0.5,
-        keep: RewindKeep::Both,
-    }));
-    assert!(wait_until(|| e.jam().looper == LoopState::Empty), "{:?}", e.jam());
-    e.looper(LoopAction::Press);
-    assert!(
-        wait_until(|| e.jam().looper == LoopState::Recording),
-        "{:?}",
-        e.jam()
-    );
-    let t = std::time::Instant::now();
-    sleep(1200);
-    e.looper(LoopAction::Press);
-    assert!(
-        wait_until(|| e.jam().looper == LoopState::Playing),
-        "{:?}",
-        e.jam()
-    );
-    let j = e.jam();
-    let held = t.elapsed().as_secs_f64();
-    // (as long as it was held, give or take the null clock's ticks; a starved device thread records less)
-    let lo = if strict() { 1.0 } else { 0.3 };
-    assert!(
-        j.loop_len > lo && j.loop_len < held + 0.3,
-        "loop of {} s held {held:.2} s",
-        j.loop_len
-    );
-    assert!(
-        j.loop_latency > 0.0 && j.loop_latency < 0.2,
-        "round trip {}",
-        j.loop_latency
-    );
-    e.looper(LoopAction::Overdub);
-    assert!(
-        wait_until(|| e.jam().looper == LoopState::Overdubbing),
-        "{:?}",
-        e.jam()
-    );
-    sleep(400);
-    e.looper(LoopAction::Play);
-    assert!(wait_until(|| e.jam().layers == 2), "{:?}", e.jam());
-    e.looper(LoopAction::Undo);
-    assert!(
-        wait_until(|| (e.jam().layers, e.jam().redo) == (1, 1)),
-        "{:?}",
-        e.jam()
-    );
-    // the guitar silenced: the loop still plays (the test signal plucks once a second, so it isn't empty)
-    e.set_monitor(false);
-    sleep(100);
-    assert!(
-        max_output_peak(&e, 2500) > 0.05,
-        "the loop plays: {:?}",
-        e.meters()
-    );
-    e.looper(LoopAction::Clear);
-    assert!(wait_until(|| e.jam().looper == LoopState::Empty), "{:?}", e.jam());
-    // Rewind has the last few seconds of the guitar, dry and through the rig
-    let j = e.jam();
-    assert!(
-        j.rewind_seconds > 3.0 && (j.rewind_capacity - 30.0).abs() < 0.1,
-        "{j:?}"
-    );
-    let wave = e.rewind_waveform(3.0, 30, RewindSource::Dry);
-    assert!(wave.iter().any(|&p| p > 0.05), "{wave:?}");
-    let dir = std::env::temp_dir().join(format!("qrs-jam-e2e-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("rewind.wav");
-    e.save_rewind(&path, 2.5, 0.5, RewindSource::Wet).unwrap();
-    let (rate, ch, s) = qrs_audio::decode::read_wav_i16(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!((rate, ch), (48000, 1));
-    assert!((s.len() as i64 - 96000).abs() < 10, "{} samples", s.len());
-    assert!(s.iter().any(|v| v.unsigned_abs() > 1000), "the guitar is in it");
-    let _ = std::fs::remove_dir_all(&dir);
-    check_gaps(e.stats().monitor_gaps, &e.stats());
-}
-
-/// Recording what's heard (P23.9): the song through the null output, streamed to a WAV as long as the wall clock
-/// ran (a pause left out), the song's own samples in it.
-#[test]
-fn a_recording_is_as_long_as_it_ran() {
-    use qrs_audio::recorder::Recorder;
-    let e = Arc::new(Engine::new());
-    e.open(Route {
-        input: None,
-        output: Some(null("null")),
-        exclusive: false,
-        buffer: BufferSize::Frames(256),
-        base_channel: 0,
-    });
-    assert!(e.settle(SETTLE));
-    e.load_song(song(10.0));
-    e.play(None);
-    let dir = std::env::temp_dir().join(format!("qrs-rec-e2e-{}", std::process::id()));
-    let path = dir.join("take.wav");
-    let t0 = std::time::Instant::now();
-    let rec = Recorder::start(e.clone(), path.clone()).unwrap();
-    sleep(1500);
-    rec.set_paused(true);
-    let paused_at = t0.elapsed().as_secs_f64();
-    sleep(600);
-    let p0 = std::time::Instant::now();
-    rec.set_paused(false);
-    sleep(700);
-    assert!(!rec.paused());
-    let saved = rec.stop().unwrap();
-    let ran = paused_at + p0.elapsed().as_secs_f64();
-    assert!(e.record_tap().is_none(), "the tap is off after stop");
-    let (rate, ch, s) = qrs_audio::decode::read_wav_i16(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!((rate, ch), (48000, 2));
-    let secs = s.len() as f64 / 2.0 / rate as f64;
-    assert!((secs - saved.seconds).abs() < 1e-6, "{secs} vs {saved:?}");
-    // the null clock runs on a sleeping thread and the pause lands on a 100 ms tick: within a few tenths
-    // (a starved device thread records less than ran, never more)
-    let short = if strict() { 0.4 } else { ran - 0.5 };
-    assert!(
-        secs < ran + 0.4 && secs > ran - short,
-        "{secs} s recorded over {ran} s"
-    );
-    assert!(secs < 2.2 + 0.4, "the pause left out: {secs}");
-    assert_eq!(saved.lost_seconds, 0.0);
-    let peak = s.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
-    assert!(peak > 4000, "the song is in it: peak {peak}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A tone of NAM captures (P33): the guitar path's plucks are found as with any tone (the scorer hears the dry input,
-/// before the tone), at their song times, and the captures' sound is monitored.
-#[test]
-fn a_nam_board_leaves_the_plucks_alone() {
-    use qrs_audio::board::{Block, Board, nam};
-    use qrs_audio::tone::ToneSpec;
-    let tiny = r#"{"version": "0.5.4", "architecture": "WaveNet", "sample_rate": 48000,
-        "config": {"layers": [{"input_size": 1, "condition_size": 1, "channels": 1, "head_size": 1,
-            "kernel_size": 1, "dilations": [1], "activation": "Tanh", "gated": false, "head_bias": false}],
-            "head": null, "head_scale": 1.0},
-        "weights": [1.0, 2.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0]}"#;
-    nam::register_nam(7701, tiny).unwrap();
-    nam::register_nam(7702, tiny).unwrap();
-    let mut pedal = Block::of("pedal_nam").unwrap();
-    pedal.asset = 7701;
-    let mut amp = Block::of("amp_nam").unwrap();
-    amp.asset = 7702;
-    let e = Engine::new();
-    e.open(Route {
-        input: Some(InputRoute {
-            device: null("null:sine"),
-            channel: 0,
-        }),
-        output: Some(null("null")),
-        exclusive: false,
-        buffer: BufferSize::Frames(128),
-        base_channel: 0,
-    });
-    assert!(e.settle(SETTLE));
-    e.set_tone(ToneSpec::Board {
-        board: Board::new(vec![pedal, amp]),
-    });
-    e.load_song(song(5.0));
-    sleep(20);
-    e.take_onsets();
-    e.play(Some(0.0));
-    let onsets = wait_onsets(&e, 2300);
-    assert!((2..=3).contains(&onsets.len()), "{} onsets", onsets.len());
-    for o in &onsets {
-        assert!(o.song_time.expect("song time while playing") < 3.0);
-    }
-    assert!(max_output_peak(&e, 1100) > 0.05, "the captures are heard");
-    check_gaps(e.stats().monitor_gaps, &e.stats());
 }

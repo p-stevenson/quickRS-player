@@ -1,6 +1,6 @@
 [package]
 name = "qrs-audio"
-description = "quickRS audio engine: devices, real-time graph, tones, decoding, stretching, synth"
+description = "quickRS audio engine: devices, real-time graph, decoding, stretching, synth"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,8 +13,6 @@ workspace = true
 default = []
 # ASIO through cpal (needs LIBCLANG_PATH; the ASIO SDK is downloaded by the build)
 asio = ["cpal/asio", "dep:asio-sys"]
-# the real units' names in brackets beside the soundalike models (the owner's build only, D42, D58)
-brands = []
 
 [dependencies]
 cpal.workspace = true
@@ -31,7 +29,6 @@ signalsmith-stretch.workspace = true
 crossbeam-channel.workspace = true
 realfft.workspace = true
 parking_lot.workspace = true
-nam-rs = "0.4.0"
 
 [target.'cfg(windows)'.dependencies]
 windows-core.workspace = true

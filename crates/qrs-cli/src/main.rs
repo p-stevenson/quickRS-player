@@ -10,8 +10,6 @@
 //!   quickrs-cli take take.wav song --arr lead --from A --to B [--speed S] [--offset-ms N] [--json out.json]
 //!   quickrs-cli take-check song --arr lead --from A --to B [--tone dry|clean|...] [--out-dir D]
 //!   quickrs-cli transcribe recording.wav [--from s] [--to s]
-//!   quickrs-cli jam render [-o DIR] [--key A --scale natural-minor --chords "i VI III VII" --bpm N] / jam scale
-//!   quickrs-cli nam info|bench|render capture.nam [--ir cab.wav] / nam standard test.nam
 //!   quickrs-cli sums quickRS-0.2.0-windows-x64.zip [more.zip ...] [-o SHA256SUMS.txt]
 //!   quickrs-cli release-key new release-key.p8   (once: the key that signs releases; prints its public half)
 //!   quickrs-cli keys [--find [FILE ...]] [--save] [--check]
@@ -27,22 +25,12 @@ use qrs_formats::{Keys, Package, ascii_tab, load_keys, package::Format, psarc::P
 
 mod audio_cmds;
 #[cfg(feature = "dev")]
-mod board_cmd;
-#[cfg(feature = "dev")]
-mod board_rigs;
-#[cfg(feature = "dev")]
 mod chordname_cmd;
 #[cfg(feature = "dev")]
 mod chords_cmd;
 #[cfg(feature = "dev")]
 mod corpus_cmd;
-#[cfg(feature = "dev")]
-mod idle_cmd;
-mod jam_cmd;
 mod library_cmd;
-#[cfg(feature = "dev")]
-mod listen_cmd;
-mod nam_cmd;
 mod sections_cmd;
 mod take_cmd;
 mod verify;
@@ -142,16 +130,6 @@ enum Cmd {
     Play(audio_cmds::PlayArgs),
     /// Hear a passage of a part on the synth guitar (or write it as a WAV)
     Synth(audio_cmds::SynthArgs),
-    /// The pedalboard: list its models, or render a listening set (riffs through every model and starting
-    /// board, or a song's part through its own tones) as WAVs
-    #[cfg(feature = "dev")]
-    Board(board_cmd::Args),
-    /// NAM captures and IR cabs: a capture's details, its CPU cost, a riff through it
-    #[command(subcommand)]
-    Nam(nam_cmd::Args),
-    /// The amp room's jam engine offline: render drum styles, the click, a drone, a chord loop and a looper demo as
-    /// WAVs, or print a scale's fretboard map
-    Jam(jam_cmd::Args),
     /// Which bars and sections of a part repeat: bar patterns, a similarity matrix, the bars that differ
     Sections(sections_cmd::Args),
     /// Analyse a take (a recording of the guitar over a stretch) against the chart: right, wrong (and what was
@@ -681,10 +659,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Devices(args) => audio_cmds::devices(args),
         Cmd::Play(args) => audio_cmds::play(&keys, args),
         Cmd::Library(args) => library_cmd::run(&keys, args),
-        #[cfg(feature = "dev")]
-        Cmd::Board(args) => board_cmd::run(&keys, args),
-        Cmd::Nam(args) => nam_cmd::run(args),
-        Cmd::Jam(args) => jam_cmd::run(args),
         Cmd::Synth(args) => {
             let arr = load(&keys, &args.file, args.arr.as_deref(), args.mastery)?;
             audio_cmds::synth(&arr, args)

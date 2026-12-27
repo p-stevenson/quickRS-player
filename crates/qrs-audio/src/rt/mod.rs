@@ -1,7 +1,7 @@
 //! The real-time core: what runs inside the audio callbacks, independent of any device API.
 //!
-//! - `InputSide` (input callback): channel pick, meters, the capture ring, onset detection, the tone, and the
-//!   guitar handed to the output for monitoring.
+//! - `InputSide` (input callback): channel pick, meters, the capture ring, onset detection, and the guitar
+//!   handed to the output for monitoring.
 //! - `OutputSide` (output callback): the song transport (normal or slowed-down buffer), preview clips, the guitar
 //!   monitor (same callback in duplex mode, or through a drift-corrected cushion from another device), a soft
 //!   limiter, and the song clock.
@@ -15,8 +15,6 @@ pub mod input;
 pub mod jam;
 pub mod onset;
 pub mod output;
-pub mod record;
-pub mod rewind;
 pub mod ring;
 
 use std::sync::Arc;
@@ -51,28 +49,23 @@ impl Duplex {
         let frames = (inp.len() / in_ch).min(out.len() / out_ch);
         let max = self.input.max_block().min(self.output.max_block());
         let rate = self.output.rate as f64;
-        // the guitar's round trip: played (captured, less the input's latency) to heard (played, plus the output's)
-        let trip = (play_ns as f64 + self.output.extra_latency * 1e9)
-            - (capture_ns as f64 - self.input.extra_latency * 1e9);
-        self.output.guitar_delay = (trip.max(0.0) * 1e-9 * rate).round() as u64;
         let mut f = 0;
         while f < frames {
             let n = (frames - f).min(max);
             let dt = (f as f64 / rate * 1e9) as u64;
-            let (wet, dry) =
-                self.input
-                    .process_block(&inp[f * in_ch..(f + n) * in_ch], in_ch, capture_ns + dt);
+            let guitar = self
+                .input
+                .process_block(&inp[f * in_ch..(f + n) * in_ch], in_ch, capture_ns + dt);
             self.output.process_block(
                 &mut out[f * out_ch..(f + n) * out_ch],
                 out_ch,
                 play_ns + dt,
-                Some((wet, dry)),
+                Some(guitar),
             );
             f += n;
         }
         out[frames * out_ch..].fill(0.0);
-        // (the whole callback, the board included: duplex never went through `OutputSide::process`, so its late
-        // callbacks weren't counted, P54.41, D651)
+        // (the whole callback: duplex never goes through `OutputSide::process`, P54.41, D651)
         self.output.note_if_late(t0, frames);
     }
 }
@@ -92,8 +85,6 @@ pub struct Shared {
     pub ch_peaks: [AtomicF32; MAX_IN_CHANNELS],
     pub in_channels: AtomicU32,
     pub out_peak: AtomicF32,
-    /// The guitar's peak after the tone (the pedalboard's output meter).
-    pub tone_peak: AtomicF32,
     /// Input callbacks whose guitar channel reached full scale (the interface clipping), counted up.
     pub in_clips: AtomicU32,
     /// Frames into the playing buffer.
@@ -126,9 +117,7 @@ pub struct Shared {
     pub max_work_ns: AtomicU64,
     /// The newest `OutCmd::Mark` the output has applied, stored after the clock that shows it (Release).
     pub seek_mark: AtomicU64,
-    /// When the newest guitar sample the input handed on was played (ns; the looper's round trip from it).
-    pub in_newest_ns: AtomicU64,
-    /// The jam: its beat clock and the looper's state.
+    /// The jam: its beat clock.
     pub jam: jam::JamShared,
 }
 
@@ -142,7 +131,6 @@ impl Shared {
             ch_peaks: Default::default(),
             in_channels: AtomicU32::new(0),
             out_peak: AtomicF32::default(),
-            tone_peak: AtomicF32::default(),
             in_clips: AtomicU32::new(0),
             frame: AtomicU64::new(0),
             playing: AtomicBool::new(false),
@@ -162,7 +150,6 @@ impl Shared {
             max_work_ns: AtomicU64::new(0),
             late: AtomicU32::new(0),
             seek_mark: AtomicU64::new(0),
-            in_newest_ns: AtomicU64::new(0),
             jam: jam::JamShared::default(),
         }
     }
@@ -258,24 +245,6 @@ impl StretchBuffer {
     }
 }
 
-/// Something that shapes the guitar sound (the amp sim). `None` is "as is".
-pub trait ToneProcessor: Send {
-    /// Process mono samples in place.
-    fn process(&mut self, x: &mut [f32]);
-    fn reset(&mut self);
-    /// New knob values on the running processor (no allocation).
-    fn set_params(&mut self, _p: &crate::tone::ToneParams) {}
-    /// A change to a running pedalboard (no allocation). Returns a pedal it no longer needs, for the trash (a tone
-    /// that isn't a board hands back the pedal the command carried).
-    fn board(&mut self, cmd: crate::board::BoardCmd) -> Option<Box<dyn crate::board::Pedal>> {
-        cmd.into_pedal()
-    }
-    /// A pedal the board let go of while processing (a removed block whose tail has died), for the trash.
-    fn trash(&mut self) -> Option<Box<dyn crate::board::Pedal>> {
-        None
-    }
-}
-
 /// Commands for the output side.
 pub enum OutCmd {
     /// Load (Some) or unload (None) the song; resets the transport to the start, paused.
@@ -304,10 +273,8 @@ pub enum OutCmd {
     },
     /// The guitar from another device (two-device mode): its cushion, or None when that input went away.
     Cushion(Option<Box<output::Cushion>>),
-    /// The metronome, drums, backing, looper and Rewind.
+    /// The metronome and drums.
     Jam(jam::JamCmd),
-    /// Copy what's played into this record tap (None: stop).
-    Record(Option<Arc<record::RecordTap>>),
     /// The click on the song's beats (None: off).
     SongClick(Option<Arc<click::SongClick>>),
 }
@@ -316,20 +283,13 @@ pub enum OutCmd {
 pub enum InCmd {
     /// Which input channel is the guitar (-1 = mix all; `NO_CHANNEL`, or one the input hasn't got = none).
     Channel(i32),
-    Tone(Option<Box<dyn ToneProcessor>>),
-    /// New knob values for the running tone.
-    ToneParams(crate::tone::ToneParams),
-    /// A change to the running pedalboard.
-    Board(crate::board::BoardCmd),
     Monitor(bool),
-    /// Gain (linear) on the monitored guitar before the tone.
+    /// Gain (linear) on the monitored guitar.
     InputGain(f32),
     /// Minimum onset energy (raised for microphones).
     OnsetFloor(f32),
     /// The input is a bass: its own pluck detector (D176).
     OnsetBass(bool),
-    /// Hand the guitar (dry and toned) to the output even with monitoring off (for the looper and Rewind).
-    Feed(bool),
 }
 
 /// Buffers on their way out of an audio thread, to be freed by the control thread.
@@ -337,14 +297,8 @@ pub enum Trash {
     Song(Arc<SongBuffer>),
     Stretch(Arc<StretchBuffer>),
     Clip(Arc<Clip>),
-    Tone(Box<dyn ToneProcessor>),
-    Pedal(Box<dyn crate::board::Pedal>),
     Cushion(Box<output::Cushion>),
     Kit(Arc<crate::jam::DrumKit>),
-    Backing(Arc<crate::jam::BackingClip>),
-    LoopStore(Box<jam::LoopStore>),
-    Rewind(Arc<rewind::RewindRing>),
-    Record(Arc<record::RecordTap>),
     SongClick(Arc<click::SongClick>),
 }
 
@@ -457,26 +411,14 @@ mod tests {
         assert!((total as i64 - 48000).abs() <= 2, "{total}");
     }
 
-    /// A tone that takes `ms` per block (a board heavier than the machine: a dozen NAM captures).
-    struct Slow(u64);
-
-    impl ToneProcessor for Slow {
-        fn process(&mut self, _x: &mut [f32]) {
-            std::thread::sleep(std::time::Duration::from_millis(self.0));
-        }
-        fn reset(&mut self) {}
-    }
-
-    fn sides(shared: &Arc<Shared>, ms: u64) -> (input::InputSide, output::OutputSide) {
+    fn sides(shared: &Arc<Shared>) -> (input::InputSide, output::OutputSide) {
         let (_ctx, crx) = rtrb::RingBuffer::new(16);
-        let (ttx, _trx) = rtrb::RingBuffer::new(16);
         let (otx, _orx) = rtrb::RingBuffer::new(64);
         let inp = input::InputSide::new(
             input::InputConfig {
                 rate: 48000,
                 channel: 0,
                 monitor: true,
-                feed: false,
                 input_gain: 1.0,
                 onset_floor: 0.0,
                 onset_bass: false,
@@ -484,10 +426,8 @@ mod tests {
             },
             shared.clone(),
             crx,
-            ttx,
             otx,
             input::MonitorSink::Duplex,
-            Some(Box::new(Slow(ms))),
         );
         let (_otx, orx) = rtrb::RingBuffer::<OutCmd>::new(16);
         let (trash, _t) = rtrb::RingBuffer::<Trash>::new(16);
@@ -507,7 +447,7 @@ mod tests {
     /// A quiet pluck on channel 1, then nothing. How loud the output is `secs` later.
     fn loopback(channel: i32, gain_db: f32, secs: f32) -> f32 {
         let shared = Arc::new(Shared::new(16));
-        let (mut inp, out) = sides(&shared, 0);
+        let (mut inp, out) = sides(&shared);
         inp.set_for_test(channel, 10f32.powf(gain_db / 20.0));
         let mut d = Duplex {
             input: inp,
@@ -541,28 +481,16 @@ mod tests {
         assert_eq!(loopback(7, 24.0, 2.0), 0.0);
     }
 
-    /// P54.41 (D651): a board too heavy for its callback is a glitch whichever side it runs on: in a duplex
-    /// callback (ASIO) and on its own input device; it wasn't counted on either (only the output's own callbacks were).
+    /// P54.41 (D651): a callback that took longer than the audio it made is a glitch; a quick one isn't.
     #[test]
-    fn a_board_too_slow_for_its_callback_counts_as_late() {
+    fn a_callback_slower_than_its_audio_counts_as_late() {
         let shared = Arc::new(Shared::new(12));
-        // 128 frames at 48 kHz last 2.7 ms: a 6 ms board is late, a no-time one isn't
-        let (inp, out) = sides(&shared, 6);
-        let mut d = Duplex {
-            input: inp,
-            output: out,
-        };
-        let (i, mut o) = (vec![0.1f32; 256], vec![0.0f32; 256]);
-        d.process(&i, 2, &mut o, 2, 0, 0);
-        assert_eq!(shared.late.load(Ordering::Relaxed), 1, "duplex");
-        let (mut inp, _) = sides(&shared, 6);
-        inp.process(&i, 2, 0);
-        assert_eq!(
-            shared.late.load(Ordering::Relaxed),
-            2,
-            "an input device of its own"
-        );
-        let (inp, out) = sides(&shared, 0);
+        let (inp, out) = sides(&shared);
+        // 128 frames at 48 kHz last 2.7 ms
+        let t0 = crate::clock::now_ns();
+        std::thread::sleep(std::time::Duration::from_millis(6));
+        out.note_if_late(t0, 128);
+        assert_eq!(shared.late.load(Ordering::Relaxed), 1, "6 ms");
         let mut d = Duplex {
             input: inp,
             output: out,
@@ -570,7 +498,7 @@ mod tests {
         let big = vec![0.1f32; 2 * 4096];
         let mut ob = vec![0.0f32; 2 * 4096];
         d.process(&big, 2, &mut ob, 2, 0, 0); // 85 ms of audio: done in far less
-        assert_eq!(shared.late.load(Ordering::Relaxed), 2, "a quick board isn't late");
+        assert_eq!(shared.late.load(Ordering::Relaxed), 1, "a quick one isn't late");
     }
 
     #[test]

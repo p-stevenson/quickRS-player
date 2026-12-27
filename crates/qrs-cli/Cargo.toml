@@ -11,12 +11,10 @@ workspace = true
 
 [features]
 default = ["dev"]
-# the developer commands (board, chords, chordname, corpus: research benches and listening sets), on for every local
+# the developer commands (chords, chordname, corpus: research benches and listening sets), on for every local
 # build and `cargo run`; the release zips build without it (tools/package.ps1, ../quickRS-public/package.ps1, the Mac
 # and Linux bundles: --no-default-features), D202
 dev = []
-# the pedalboard's real brand names (off in the shared build, D58)
-brands = ["qrs-audio/brands"]
 
 [dependencies]
 qrs-formats.workspace = true
