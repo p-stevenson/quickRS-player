@@ -1,6 +1,7 @@
 //! One row per song when the same song is in the library twice (a psarc and its converted feedpak, PLAN.md
 //! section 5): a feedpak whose provenance names a psarc joins that psarc; others join a song with the same
-//! normalized artist and title whose length is within 2 seconds. The preferred source plays (psarc when there are
+//! normalized artist and title whose length is within 2 seconds, and so does a psarc that can't play (the Mac
+//! edition's copy without its key) with the psarc that can. The preferred source plays (psarc when there are
 //! keys, else the feedpak, or what Settings > Library says).
 
 use std::collections::HashMap;
@@ -104,7 +105,9 @@ pub fn group(songs: &[SongEntry], prefer: Prefer) -> Vec<Group> {
             target = by_name.get(&canon).and_then(|gs| {
                 gs.iter().copied().find(|&g| {
                     let m = &songs[groups[g].members[0]];
-                    (m.length - e.length).abs() <= SAME_LENGTH && m.is_feedpak() != e.is_feedpak()
+                    // (two psarcs that both play are two rows; one that can't play isn't a row beside one that can)
+                    let spare = !e.playable() || groups[g].members.iter().all(|&i| !songs[i].playable());
+                    (m.length - e.length).abs() <= SAME_LENGTH && (m.is_feedpak() != e.is_feedpak() || spare)
                 })
             });
         }
@@ -200,6 +203,29 @@ mod tests {
         songs[0].needs_keys = true;
         let g = group(&songs, Prefer::Psarc);
         assert_eq!(g[0].preferred, 1);
+    }
+
+    /// The Mac edition's copy of a song next to the PC one ("song_m.psarc", "song_p.psarc"): without the Mac key it
+    /// doesn't play, and it was a row of its own, first in the list, that Home's Play then opened.
+    #[test]
+    fn a_copy_that_cannot_play_joins_the_one_that_can() {
+        let mut songs = vec![
+            song("d/grace_m.psarc", "psarc", "Band", "Grace", 200.0),
+            song("d/grace_p.psarc", "psarc", "Band", "Grace", 200.0),
+            song("d/grace_v2_p.psarc", "psarc", "Band", "Grace", 200.0),
+        ];
+        songs[0].needs_keys = true;
+        let g = group(&songs, Prefer::Psarc);
+        assert_eq!(g.len(), 2, "{g:?}");
+        assert_eq!((g[0].members.as_slice(), g[0].preferred), (&[0, 1][..], 1));
+        assert_eq!(g[1].members, vec![2]); // (two that play stay two rows)
+        // the other way round in the list
+        songs.swap(0, 1);
+        let g = group(&songs, Prefer::Psarc);
+        assert_eq!((g[0].members.as_slice(), g[0].preferred), (&[0, 1][..], 0));
+        // with the Mac key both play: rows of their own, as before
+        songs[1].needs_keys = false;
+        assert_eq!(group(&songs, Prefer::Psarc).len(), 3);
     }
 
     #[test]

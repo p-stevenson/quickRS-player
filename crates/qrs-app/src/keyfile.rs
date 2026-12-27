@@ -99,7 +99,7 @@ fn env_keys() -> Option<Keys> {
 /// After the keys changed from `old` to `new`: whether songs should be read again (new keys that read psarcs, and
 /// songs that couldn't be read without them).
 pub fn needs_reread(old: &Keys, new: &Keys, songs: &[SongEntry]) -> bool {
-    !old.same_keys(new) && new.can_read_psarc() && songs.iter().any(|s| s.needs_keys)
+    !old.same_keys(new) && songs.iter().any(|s| s.needs_keys && s.readable_with(new))
 }
 
 /// What's typed in one of Settings' key boxes: nothing, a key, or why it isn't one.
