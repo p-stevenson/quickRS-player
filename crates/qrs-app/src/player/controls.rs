@@ -2,16 +2,14 @@
 //! P35.1 (D90, the owner's layout A of the controls review): three tabs, Practise / Sound / View, as a segmented strip
 //! at the top, each fitting the panel at 1440 x 900 (it scrolls only in a smaller window).
 //! - Practise: speed (a stepper and presets 50 / 70 / 100), difficulty (a notched slider) with level-up, the
-//!   loop and Save as a lick, the practice modes (note by note, continuous, ear, count-in: its one home) with a line
-//!   each, the take, the review.
-//! - Sound: your guitar (hear it: its one home, the tone, recorded or synth guitar in the song), pitch, the stems one
+//!   loop and Save as a lick, the practice modes (note by note, ear, count-in: its one home) with a line each.
+//! - Sound: your guitar (hear it: its one home), pitch, the stems one
 //!   row each, and TIMING: the low-latency (FAST) switch (P54.20, D341: the same switch as the note widget's pill
 //!   and Settings › Timing's, through `fastout::apply`) and a link to Settings › Timing (the buffer, the sync).
-//! - View: what the tab shows (notation on or off: its one home), the highway's strings.
+//! - View: what the tab shows (notation on or off: its one home).
 //!
 //! P54.5 (D208) took out what had a home elsewhere: the Reduce delay card (Settings › Timing; D174 had put it
-//! first here), "Go to" (the transport), "Your sounds on the Rig" (Shift T, the Rig tile), Tab or highway (the
-//! toolbar's pill, V) and the two tile switches (each tile folds on its own header, Y for the lyrics).
+//! first here), "Go to" (the transport) and the two tile switches (each tile folds on its own header, Y for the lyrics).
 //!
 //! One on/off style throughout (`widgets::switch`), no knobs (the header's SPEED knob opens Practise). The panel
 //! remembers its tab (config `controls_tab`). Every control here is also a key; the keys are drawn beside them.
@@ -27,7 +25,7 @@ use qrs_ui::theme::{fmt_time, t};
 use qrs_ui::units::{px, snap};
 use qrs_ui::widgets::{self, ButtonStyle, Segmented, interact};
 
-use super::{PlayerView, SPEEDS, tone_label};
+use super::{PlayerView, SPEEDS};
 use crate::settings::fastout;
 use crate::state::{AppState, AudioMode};
 
@@ -761,12 +759,12 @@ impl PlayerView {
         r.max.y
     }
 
-    /// PRACTISE IT: note by note, continuous, ear mode, each with a line; a take and listening back; the review.
+    /// PRACTISE IT: note by note, ear mode, count-in, the click, each with a line.
     /// Returns its bottom.
     fn draw_modes_card(&mut self, ui: &Ui, x: f32, y: f32, w: f32) -> f32 {
         let p = ui.painter().clone();
         let row_h = px(39.0);
-        let h = px(PAD) * 2.0 + px(26.0) + 5.0 * row_h + px(8.0) + px(KEY_H) + px(10.0) + px(22.0);
+        let h = px(PAD) * 2.0 + px(26.0) + 4.0 * row_h;
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         card(&p, r);
         let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
@@ -780,13 +778,6 @@ impl PlayerView {
                 "nbn",
             ),
             (
-                "Continuous",
-                "O",
-                "loops without stopping, every pass scored",
-                self.continuous,
-                "continuous",
-            ),
-            (
                 "Ear mode",
                 "H",
                 "notes hidden until you play them",
@@ -796,7 +787,7 @@ impl PlayerView {
             (
                 "Count-in",
                 "Shift C",
-                "3, 2, 1 before playing: songs, loops, spots, takes",
+                "3, 2, 1 before playing: songs, loops",
                 self.countdown_on,
                 "countdown",
             ),
@@ -813,44 +804,6 @@ impl PlayerView {
             self.switch_row(ui, row, label, key, explain, on, action, true);
             yy += row_h;
         }
-        yy += px(8.0);
-        let gap = px(8.0);
-        let bw = ((rx - lx - gap) / 2.0).floor();
-        let recording = self.take.as_ref().is_some_and(|s| s.recording());
-        let can_listen = self.take.as_ref().is_some_and(|s| s.has_input());
-        let listening = self.take.as_ref().is_some_and(|s| s.listening());
-        self.key_btn(
-            ui,
-            Rect::from_min_size(pos2(lx, yy), vec2(bw, px(KEY_H))),
-            "Record a take",
-            "Ctrl R",
-            "take:record",
-            recording,
-            true,
-        );
-        self.key_btn(
-            ui,
-            Rect::from_min_size(pos2(lx + bw + gap, yy), vec2(rx - lx - bw - gap, px(KEY_H))),
-            if listening {
-                "Stop listening"
-            } else {
-                "Listen back"
-            },
-            "B",
-            "take:listen",
-            listening,
-            can_listen,
-        );
-        yy += px(KEY_H) + px(10.0);
-        self.link_row(
-            ui,
-            lx,
-            yy + px(11.0),
-            rx - lx,
-            "Review the run: spots to practise",
-            "E",
-            "review",
-        );
         r.max.y
     }
 
@@ -858,7 +811,7 @@ impl PlayerView {
 
     /// Your guitar, pitch, the stems, timing. Returns the page's bottom.
     fn draw_sound_page(&mut self, ui: &Ui, st: &mut AppState, x: f32, y: f32, w: f32) -> f32 {
-        let y = self.draw_guitar_card(ui, st, x, y, w) + px(GAP);
+        let y = self.draw_guitar_card(ui, x, y, w) + px(GAP);
         let y = self.draw_pitch_card(ui, x, y, w) + px(GAP);
         let y = if self.mixer.stems.is_some() {
             self.draw_stems_card(ui, x, y, w) + px(GAP)
@@ -868,8 +821,8 @@ impl PlayerView {
         self.draw_timing_card(ui, st, x, y, w)
     }
 
-    /// YOUR GUITAR: hear it, the tone, recorded or synth guitar in the song. Returns its bottom.
-    fn draw_guitar_card(&mut self, ui: &Ui, st: &AppState, x: f32, y: f32, w: f32) -> f32 {
+    /// YOUR GUITAR: hear it. Returns its bottom.
+    fn draw_guitar_card(&mut self, ui: &Ui, x: f32, y: f32, w: f32) -> f32 {
         let p = ui.painter().clone();
         let row_h = px(36.0);
         let Some(e) = self.engine().cloned() else {
@@ -877,11 +830,10 @@ impl PlayerView {
             let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
             card(&p, r);
             let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
-            let inst = st.instrument();
-            let yy = self.card_top(&p, &inst.say("YOUR GUITAR"), lx, rx, y + px(PAD), "", &[]);
+            let yy = self.card_top(&p, "YOUR GUITAR", lx, rx, y + px(PAD), "", &[]);
             note(
                 &p,
-                &inst.say("Hearing your guitar needs the audio engine"),
+                "Hearing your guitar needs the audio engine",
                 pos2(lx, yy + px(10.0)),
                 Align2::LEFT_CENTER,
                 Some(rx - lx),
@@ -897,68 +849,28 @@ impl PlayerView {
             );
             return r.max.y;
         };
-        let h = px(PAD) * 2.0 + px(26.0) + 3.0 * row_h;
+        let h = px(PAD) * 2.0 + px(26.0) + row_h;
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         card(&p, r);
         let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
-        let inst = st.instrument();
-        let mut yy = self.card_top(
+        let yy = self.card_top(
             &p,
-            &inst.say("YOUR GUITAR"),
+            "YOUR GUITAR",
             lx,
             rx,
             y + px(PAD),
-            &inst.say("its level: the GUITAR knob below"),
+            "its level: the GUITAR knob below",
             &[],
         );
         self.switch_row(
             ui,
             Rect::from_min_max(pos2(lx, yy), pos2(rx, yy + row_h)),
-            &inst.say("Hear my guitar"),
+            "Hear my guitar",
             "M",
             "",
             e.monitor(),
             "monitor",
             true,
-        );
-        yy += row_h;
-        let cy = yy + row_h / 2.0;
-        let nr = self.row_name(&p, "Tone", "T", lx, cy);
-        let tw_ = (rx - lx) * 0.6;
-        let tr = Rect::from_min_size(
-            pos2(rx - tw_.max(rx - nr.max.x - px(12.0)).min(tw_), cy - px(15.0)),
-            vec2(tw_.min(rx - nr.max.x - px(12.0)), px(30.0)),
-        );
-        let style = ButtonStyle {
-            size: 12.5,
-            r: Some(12.0),
-            ..Default::default()
-        };
-        let label = tone_label(&e.tone());
-        let resp = widgets::button(ui, tr, "ctrl-tone", &label, "", style);
-        if resp.hovered() {
-            self.tip = Some((
-                "The next tone".into(),
-                "T".into(),
-                pos2(tr.center().x, tr.min.y - px(6.0)),
-                Align2::CENTER_BOTTOM,
-            ));
-        }
-        if resp.clicked() {
-            self.acts.push("tone".into());
-        }
-        yy += row_h;
-        let cy = yy + row_h / 2.0;
-        let nr = self.row_name(&p, "In the song", "G", lx, cy);
-        let synth = self.song_synth.on;
-        let cw = (rx - nr.max.x - px(12.0)).min((rx - lx) * 0.6);
-        self.choice(
-            ui,
-            Rect::from_min_size(pos2(rx - cw, cy - px(15.0)), vec2(cw, px(30.0))),
-            "ctrl-synth",
-            &["Recorded", "Synth"],
-            usize::from(synth),
-            "song_synth",
         );
         r.max.y
     }
@@ -1142,9 +1054,9 @@ impl PlayerView {
 
     // -- View ----------------------------------------------------------------------------------------------------
 
-    /// The tab's options, the highway's. Returns the page's bottom.
+    /// The tab's options. Returns the page's bottom.
     /// CAPO (P54.14, D270), only for a capo song: play it without one, its open strings moved to the capo's fret on the
-    /// tab, the highway and in the scoring. Returns where the next card starts.
+    /// tab and in the scoring. Returns where the next card starts.
     fn draw_capo_card(&mut self, ui: &Ui, x: f32, y: f32, w: f32) -> f32 {
         let capo = self.song_capo();
         if capo == 0 {
@@ -1360,43 +1272,6 @@ impl PlayerView {
         debug_assert!(
             yy + pdf_h <= r.max.y - px(PAD) + 0.5,
             "the card holds the export row"
-        );
-        // ON THE HIGHWAY
-        let y = r.max.y + px(GAP);
-        let h = px(PAD) * 2.0 + px(26.0) + 2.0 * row_h + px(18.0);
-        let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
-        card(&p, r);
-        let mut yy = self.card_top(&p, "ON THE HIGHWAY", lx, rx, y + px(PAD), "", &[]);
-        // RS's karaoke line over the stage (P54.21, D357; Shift Y, the highway's Lyrics key; resting without lyrics)
-        let has = !self.lyrics.is_empty();
-        self.switch_row(
-            ui,
-            Rect::from_min_max(pos2(lx, yy), pos2(rx, yy + row_h)),
-            "Lyrics over the highway",
-            "Shift Y",
-            if has { "" } else { "this song has no lyrics" },
-            self.hw_lyrics,
-            super::HW_LYRICS,
-            has,
-        );
-        yy += row_h;
-        let inv = self.highway.invert;
-        self.switch_row(
-            ui,
-            Rect::from_min_max(pos2(lx, yy), pos2(rx, yy + row_h)),
-            "Low E at the bottom",
-            "I",
-            "",
-            inv,
-            "hw_invert",
-            true,
-        );
-        note(
-            &p,
-            "Note speed and camera: the highway's toolbar",
-            pos2(lx, yy + row_h + px(9.0)),
-            Align2::LEFT_CENTER,
-            Some(rx - lx),
         );
         r.max.y
     }

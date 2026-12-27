@@ -430,7 +430,7 @@ impl SettingsView {
             "open" => {
                 let from = st.convert.sources(&st.dirs, &st.songs);
                 if let Some(d) = st.convert.target(st.convert_saved_to(), &from) {
-                    crate::recording::open_dir(&d);
+                    crate::saved::open_dir(&d);
                 }
             }
             _ => {}

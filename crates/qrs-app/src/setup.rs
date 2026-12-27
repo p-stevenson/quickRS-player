@@ -3,7 +3,7 @@
 //! Its pages since P54.8 (D230): your songs (song folders and RS's keys), your guitar (the guided guitar setup of
 //! `settings/guide.rs`, run inside this flow; a Real Tone Cable skips its input, output and "what's plugged in"
 //! parts) and a summary. The rest are extras, never in the way: the look (the theme), low latency (Windows only:
-//! WASAPI exclusive), the note widget and Use NAM? (NAM builds only, P36.7), each opened from the summary's EXTRAS
+//! WASAPI exclusive), the note widget, each opened from the summary's EXTRAS
 //! card (or Settings) as a page of its own that returns to the summary. This module is what it decides: the pages
 //! and how Back / Next / Skip move through them, when it opens by itself, where its choices are saved, and its
 //! pictures; `settings/setup.rs` draws it.
@@ -34,19 +34,16 @@ pub enum Page {
     Look,
     Latency,
     Guitar,
-    /// Use NAM? (P36.7, D96): captures of real gear through your own TONE3000 account, or our models.
-    Nam,
     Widget,
     Folders,
     Done,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 6] = [
         Page::Look,
         Page::Latency,
         Page::Guitar,
-        Page::Nam,
         Page::Widget,
         Page::Folders,
         Page::Done,
@@ -57,7 +54,6 @@ impl Page {
             Page::Look => "look",
             Page::Guitar => "guitar",
             Page::Latency => "latency",
-            Page::Nam => "nam",
             Page::Widget => "widget",
             Page::Folders => "folders",
             Page::Done => "done",
@@ -68,13 +64,12 @@ impl Page {
         Page::ALL.into_iter().find(|p| p.key() == s)
     }
 
-    /// Its name in the step indicator and the extras card (NAM by its name and mark: D311, reversing D230's).
+    /// Its name in the step indicator and the extras card.
     pub fn short(self) -> &'static str {
         match self {
             Page::Look => "Look",
             Page::Guitar => "Your guitar",
             Page::Latency => "Low latency",
-            Page::Nam => "NAM captures",
             Page::Widget => "Note widget",
             Page::Folders => "Your songs",
             Page::Done => "Done",
@@ -87,32 +82,15 @@ impl Page {
             Page::Look => "Pick a look",
             Page::Guitar => "Your guitar",
             Page::Latency => "Low-latency output",
-            Page::Nam => "Play through real amps",
             Page::Widget => "The note widget",
             Page::Folders => "Your songs",
             Page::Done => "You're set",
         }
     }
 
-    /// Its name in the step indicator for what you play (P37.6a): "Your bass" once Bass is picked.
-    pub fn short_for(self, inst: qrs_analysis::instrument::Instrument) -> &'static str {
-        match self {
-            Page::Guitar if inst.is_bass() => "Your bass",
-            _ => self.short(),
-        }
-    }
-
     /// One of the extras (opened from the summary, not a step).
     pub fn is_extra(self) -> bool {
-        matches!(self, Page::Look | Page::Latency | Page::Nam | Page::Widget)
-    }
-
-    /// Its heading for what you play (as `short_for`).
-    pub fn title_for(self, inst: qrs_analysis::instrument::Instrument) -> &'static str {
-        match self {
-            Page::Guitar if inst.is_bass() => "Your bass",
-            _ => self.title(),
-        }
+        matches!(self, Page::Look | Page::Latency | Page::Widget)
     }
 
     /// Where Settings has it (the page's "change it later" line); None for the summary.
@@ -121,7 +99,6 @@ impl Page {
             Page::Look => Some("Display"),
             Page::Guitar => Some("Sound"),
             Page::Latency => Some("Timing"),
-            Page::Nam => Some("Tone › NAM captures"),
             Page::Widget => Some("Display › Note widget"),
             Page::Folders => Some("Library"),
             Page::Done => None,
@@ -145,24 +122,16 @@ pub fn pages() -> &'static [Page] {
 }
 
 /// The extras this computer offers on the summary: low latency is WASAPI exclusive mode, Windows only (a Mac's Core
-/// Audio is already direct, so there's nothing to choose there); amp captures only in a build with NAM.
+/// Audio is already direct, so there's nothing to choose there).
 pub fn extras() -> &'static [Page] {
-    extras_for(cfg!(windows), crate::captures::ON)
+    extras_for(cfg!(windows))
 }
 
-/// NAM first: the card's hero (P54.23, D370).
-pub fn extras_for(windows: bool, nam: bool) -> &'static [Page] {
+pub fn extras_for(windows: bool) -> &'static [Page] {
     use Page::*;
-    const ALL: [Page; 4] = [Nam, Look, Widget, Latency];
-    const NO_NAM: [Page; 3] = [Look, Widget, Latency];
-    const MAC: [Page; 3] = [Nam, Look, Widget];
-    const MAC_NO_NAM: [Page; 2] = [Look, Widget];
-    match (windows, nam) {
-        (true, true) => &ALL,
-        (true, false) => &NO_NAM,
-        (false, true) => &MAC,
-        (false, false) => &MAC_NO_NAM,
-    }
+    const ALL: [Page; 3] = [Look, Widget, Latency];
+    const MAC: [Page; 2] = [Look, Widget];
+    if windows { &ALL } else { &MAC }
 }
 
 /// Where the setup is, and how each page was left; `extra`: an extra opened over the summary (or on its own, from
@@ -349,63 +318,12 @@ pub fn note_widget(cfg: &Config) -> bool {
 
 pub use qrs_library::config::default_songs_dir;
 
-/// Use NAM? (P36.7): config.json `nam_setup` ("yes" / "no"), and `nam_songs` to match (songs open on captures, or
-/// on our models; D82's switch).
-pub fn set_nam(cfg: &mut Config, on: bool) {
-    cfg.set("nam_setup", if on { "yes" } else { "no" });
-    cfg.set("nam_songs", on);
-    crate::captures::set_songs_use_nam(on);
-}
-
-/// What NAM's hero on the EXTRAS card says you get (D370), and what it takes (P54.39d, D608): with quickRS's own
-/// TONE3000 key built in, only a sign-in when you pick; without one, an account and a key of your own first.
-pub fn nam_hero_words(built_in_key: bool) -> &'static str {
-    // (short, the cost first: the hero shows two lines, and at 1366x768 a longer line was cut before "account")
-    if built_in_key {
-        "Free captures of real amps and pedals: the closest quickRS gets to the real thing."
-    } else {
-        "Free captures of real amps and pedals; the first time needs a TONE3000 account and key."
-    }
-}
-
-/// The summary's NAM row (P54.39d, D609): "On" only once there's something to play through (a capture, or a
-/// TONE3000 key to pick them with); Yes answered with neither says it isn't set up yet.
-pub fn nam_state(choice: Option<bool>, captures: usize, key: bool) -> &'static str {
-    match choice {
-        Some(true) if captures > 0 => "On: songs play on your captures where you have them",
-        Some(true) if key => "On, no captures yet: Get captures picks some for your songs",
-        Some(true) => "Not set up yet: no captures and no TONE3000 key",
-        Some(false) => "Off: quickRS's own amps",
-        None => "Real amps and pedals, recorded",
-    }
-}
-
-/// Whether NAM's row counts as set up (its button says Change… then, else Have a look…).
-pub fn nam_set_up(choice: Option<bool>, captures: usize, key: bool) -> bool {
-    choice == Some(true) && (captures > 0 || key)
-}
-
-/// Whether the EXTRAS card shows NAM as its hero (D370): until it's answered either way, and not after Later
-/// (this visit only: Later records nothing, and nothing asks again).
-pub fn nam_hero(choice: Option<bool>, later: bool) -> bool {
-    choice.is_none() && !later
-}
-
 /// Low latency's state on the EXTRAS card, in plain words (D372).
 pub fn latency_state(on: bool) -> &'static str {
     if on {
         "On: quicker sound; other apps go quiet"
     } else {
         "Off: quicker when on, but other apps go quiet"
-    }
-}
-
-/// What was answered (None: not asked yet).
-pub fn nam_choice(cfg: &Config) -> Option<bool> {
-    match cfg.get("nam_setup").and_then(Value::as_str) {
-        Some("yes") => Some(true),
-        Some("no") => Some(false),
-        _ => None,
     }
 }
 
@@ -420,7 +338,6 @@ pub enum Pic {
     Latency,
     Widget,
     Folders,
-    Room,
 }
 
 impl Pic {
@@ -436,7 +353,6 @@ impl Pic {
             Pic::Latency if daylight => include_bytes!("../../../assets/setup/latency-daylight.webp"),
             Pic::Widget if daylight => include_bytes!("../../../assets/setup/widget-daylight.webp"),
             Pic::Folders if daylight => include_bytes!("../../../assets/setup/folders-daylight.webp"),
-            Pic::Room if daylight => include_bytes!("../../../assets/setup/room-daylight.webp"),
             Pic::Theme(ThemeName::Midnight) => include_bytes!("../../../assets/setup/theme-midnight.webp"),
             Pic::Theme(ThemeName::Graphite) => include_bytes!("../../../assets/setup/theme-graphite.webp"),
             Pic::Theme(ThemeName::Daylight) => include_bytes!("../../../assets/setup/theme-daylight.webp"),
@@ -444,7 +360,6 @@ impl Pic {
             Pic::Latency => include_bytes!("../../../assets/setup/latency.webp"),
             Pic::Widget => include_bytes!("../../../assets/setup/widget.webp"),
             Pic::Folders => include_bytes!("../../../assets/setup/folders.webp"),
-            Pic::Room => include_bytes!("../../../assets/setup/room.webp"),
         }
     }
 
@@ -454,10 +369,9 @@ impl Pic {
             Page::Look => None,
             Page::Guitar => Some(Pic::Guitar),
             Page::Latency => Some(Pic::Latency),
-            Page::Nam => None,
             Page::Widget => Some(Pic::Widget),
             Page::Folders => Some(Pic::Folders),
-            Page::Done => Some(Pic::Room),
+            Page::Done => None,
         }
     }
 }
@@ -495,17 +409,6 @@ pub fn picture(ctx: &egui::Context, pic: Pic) -> Option<(TextureId, [usize; 2])>
 
 #[cfg(test)]
 mod tests {
-    /// P37.6a: the step is "Your guitar" until Bass is picked, then "Your bass"; no acronyms in the steps (D230).
-    #[test]
-    fn the_instrument_page_is_named_for_what_you_play() {
-        use qrs_analysis::instrument::Instrument;
-        assert_eq!(super::Page::Guitar.short_for(Instrument::Guitar), "Your guitar");
-        assert_eq!(super::Page::Guitar.title_for(Instrument::Guitar), "Your guitar");
-        assert_eq!(super::Page::Nam.short(), "NAM captures");
-        assert_eq!(super::Page::Guitar.short_for(Instrument::Bass5), "Your bass");
-        assert_eq!(super::Page::Guitar.title_for(Instrument::Bass), "Your bass");
-        assert_eq!(super::Page::Look.short_for(Instrument::Bass), "Look");
-    }
 
     use super::*;
     use qrs_library::config::songs_in;
@@ -586,7 +489,7 @@ mod tests {
         assert_eq!((f.page, f.shown()), (Page::Done, Page::Look));
         f.next();
         assert_eq!(f.shown(), Page::Done);
-        f.open_extra(Page::Nam);
+        f.open_extra(Page::Look);
         assert!(f.back());
         assert_eq!(f.shown(), Page::Done);
         f.open_extra(Page::Widget);
@@ -594,61 +497,16 @@ mod tests {
         assert_eq!(f.shown(), Page::Done);
         f.open_extra(Page::Guitar); // (a step isn't an extra)
         assert_eq!(f.shown(), Page::Done);
-        // straight to an extra (Settings' "Suggested captures"): over the summary
+        // straight to an extra: over the summary
         let mut g = Flow::default();
-        assert!(g.go(Page::Nam));
-        assert_eq!((g.page, g.shown()), (Page::Done, Page::Nam));
+        assert!(g.go(Page::Widget));
+        assert_eq!((g.page, g.shown()), (Page::Done, Page::Widget));
         assert!(g.go(Page::Folders));
         assert_eq!(g.shown(), Page::Folders);
-        // what each computer offers: low latency only on Windows, amp captures only with NAM
-        assert_eq!(
-            extras_for(true, true),
-            [Page::Nam, Page::Look, Page::Widget, Page::Latency]
-        );
-        assert_eq!(extras_for(false, true)[0], Page::Nam); // (NAM first wherever it's offered: the hero)
-        assert!(!extras_for(false, true).contains(&Page::Latency));
-        assert!(!extras_for(true, false).contains(&Page::Nam));
-        assert!(extras_for(false, false).iter().all(|p| p.is_extra()));
-        let mut c = Config::default();
-        assert_eq!(nam_choice(&c), None);
-        set_nam(&mut c, false);
-        assert_eq!(nam_choice(&c), Some(false));
-        assert_eq!(c.get("nam_songs").and_then(Value::as_bool), Some(false));
-        set_nam(&mut c, true);
-        assert_eq!(nam_choice(&c), Some(true));
-    }
-
-    /// P54.23 (D370): NAM is the EXTRAS card's hero until it's answered; Later makes it a row for the visit.
-    #[test]
-    fn nam_is_the_hero_until_answered_or_put_off() {
-        assert!(nam_hero(None, false));
-        assert!(!nam_hero(None, true)); // Later
-        assert!(!nam_hero(Some(true), false));
-        assert!(!nam_hero(Some(false), false));
-        let mut c = Config::default();
-        assert!(nam_hero(nam_choice(&c), false));
-        set_nam(&mut c, false); // "Not now" on the intro
-        assert!(!nam_hero(nam_choice(&c), false));
-        for built_in in [false, true] {
-            let w = nam_hero_words(built_in);
-            assert!(w.contains("real amps"));
-            assert!(!w.to_lowercase().contains("rocksmith"));
-            // (P54.39d: not "it takes a minute" when an account and a key come first)
-            assert!(!w.contains("takes a minute"));
-        }
-        assert!(nam_hero_words(false).contains("account"));
-    }
-
-    /// P54.39d (D609): the summary says NAM is on only once there is a capture or a key to get some with.
-    #[test]
-    fn the_nam_row_says_on_only_with_something_to_play_through() {
-        assert!(nam_state(Some(true), 3, false).starts_with("On:"));
-        assert!(nam_state(Some(true), 0, true).starts_with("On, no captures yet"));
-        assert!(nam_state(Some(true), 0, false).starts_with("Not set up yet"));
-        assert!(nam_state(Some(false), 5, true).starts_with("Off"));
-        assert!(!nam_state(None, 0, false).starts_with("On"));
-        assert!(nam_set_up(Some(true), 1, false) && nam_set_up(Some(true), 0, true));
-        assert!(!nam_set_up(Some(true), 0, false) && !nam_set_up(Some(false), 4, true));
+        // what each computer offers: low latency only on Windows
+        assert_eq!(extras_for(true), [Page::Look, Page::Widget, Page::Latency]);
+        assert!(!extras_for(false).contains(&Page::Latency));
+        assert!(extras_for(false).iter().all(|p| p.is_extra()));
     }
 
     /// P54.23: a new user starts with low latency and the note widget off (P54.20 keeps these too).
@@ -722,7 +580,7 @@ mod tests {
         assert!(note_widget(&c));
         set_note_widget(&mut c, false);
         assert!(!c.bool("note_widget", true));
-        // folders: a songs folder added is in library_dirs (Settings > Library's list); recordings' folders
+        // folders: a songs folder added is in library_dirs (Settings > Library's list)
         let songs = songs_in(Some(Path::new("M:/Music")), Path::new("D:/data"));
         assert_eq!(songs, Path::new("M:/Music").join("quickRS Songs"));
         assert_eq!(
@@ -731,9 +589,6 @@ mod tests {
         );
         c.add_dir(&songs);
         assert!(c.added_dirs().iter().any(|d| d == &songs));
-        let rec = std::env::temp_dir().join("Rec"); // (absolute on every OS; "M:/Rec" isn't on a Mac)
-        c.set_folder(qrs_library::config::RECORDINGS_DIR, Some(&rec));
-        assert_eq!(c.recordings_dir(Path::new("D:/data")), rec);
         // and an upgrade now: no setup forced on the next start
         assert!(upgrader(&c, false));
     }
@@ -756,7 +611,7 @@ mod tests {
 
     #[test]
     fn every_picture_is_compiled_in_and_reads() {
-        let mut pics = vec![Pic::Guitar, Pic::Latency, Pic::Widget, Pic::Folders, Pic::Room];
+        let mut pics = vec![Pic::Guitar, Pic::Latency, Pic::Widget, Pic::Folders];
         pics.extend(ThemeName::ALL.map(Pic::Theme));
         let mut total = 0;
         for p in pics {
@@ -772,7 +627,7 @@ mod tests {
         }
         assert!(total < 600_000, "the pictures are {total} bytes");
         for p in Page::ALL {
-            assert_eq!(Pic::of(p).is_none(), matches!(p, Page::Look | Page::Nam));
+            assert_eq!(Pic::of(p).is_none(), matches!(p, Page::Look | Page::Done));
         }
     }
 }

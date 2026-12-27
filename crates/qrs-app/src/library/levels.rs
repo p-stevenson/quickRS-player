@@ -1,5 +1,5 @@
 //! A song's difficulty and parts in the library (P37.6b, D137): the level the index keeps for each part
-//! (`qrs_library::difficulty`), the song's level (its easiest main part, or its bass part on a bass), the parts it
+//! (`qrs_library::difficulty`), the song's level (its easiest main part), the parts it
 //! has as letters (L R C B), the difficulty bands the sidebar filters by and the pips the rows draw.
 
 use eframe::egui;
@@ -18,16 +18,10 @@ fn is_bass(a: &PartEntry) -> bool {
     a.name.to_lowercase().starts_with("bass")
 }
 
-/// The song's level: on a bass its bass part's, otherwise its easiest main guitar part's (bonus parts only when
+/// The song's level: its easiest main guitar part's (bonus parts only when
 /// there's nothing else). None while the library hasn't worked it out (or the charts couldn't be read).
-pub fn song_level(e: &SongEntry, bass: bool) -> Option<u8> {
+pub fn song_level(e: &SongEntry) -> Option<u8> {
     let lv = |a: &PartEntry| a.level.as_ref().map(|l| l.level);
-    if bass {
-        let b = super::bass_part(e).and_then(lv);
-        if b.is_some() {
-            return b;
-        }
-    }
     let main = e
         .arrangements
         .iter()
@@ -38,11 +32,11 @@ pub fn song_level(e: &SongEntry, bass: bool) -> Option<u8> {
 }
 
 /// The part whose level is the song's (for its tooltip's details).
-pub fn level_part(e: &SongEntry, bass: bool) -> Option<&PartEntry> {
-    let want = song_level(e, bass)?;
+pub fn level_part(e: &SongEntry) -> Option<&PartEntry> {
+    let want = song_level(e)?;
     let mut cands: Vec<&PartEntry> = e.arrangements.iter().collect();
-    // the same order song_level looks in: bass first on a bass, main parts before bonus ones
-    cands.sort_by_key(|a| (!(bass && is_bass(a)), is_bass(a) && !bass, a.bonus));
+    // the same order song_level looks in: main parts before bonus ones
+    cands.sort_by_key(|a| (is_bass(a), a.bonus));
     cands
         .into_iter()
         .find(|a| a.level.as_ref().is_some_and(|l| l.level == want))
@@ -80,8 +74,8 @@ pub fn parts_tip(e: &SongEntry) -> String {
 
 /// The difficulty's tooltip: "Easy (2/10), Rhythm: 1.4 notes a second, up to fret 5, ..." and whether the chart
 /// can be played easier.
-pub fn level_tip(e: &SongEntry, bass: bool) -> String {
-    let Some(a) = level_part(e, bass) else {
+pub fn level_tip(e: &SongEntry) -> String {
+    let Some(a) = level_part(e) else {
         return "Difficulty: worked out when the library reads the song".into();
     };
     let Some(l) = a.level.as_ref() else {
@@ -157,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn a_songs_level_is_its_easiest_main_part_or_its_bass_part_on_a_bass() {
+    fn a_songs_level_is_its_easiest_main_part() {
         let e = SongEntry {
             arrangements: vec![
                 part("Lead", false, Some(7)),
@@ -167,29 +161,28 @@ mod tests {
             ],
             ..Default::default()
         };
-        assert_eq!(song_level(&e, false), Some(4)); // (not the bonus part, not the bass)
-        assert_eq!(song_level(&e, true), Some(3));
-        assert_eq!(level_part(&e, false).unwrap().name, "Rhythm");
-        assert!(!level_part(&e, false).unwrap().bonus);
+        assert_eq!(song_level(&e), Some(4)); // (not the bonus part, not the bass)
+        assert_eq!(level_part(&e).unwrap().name, "Rhythm");
+        assert!(!level_part(&e).unwrap().bonus);
         assert_eq!(part_letters(&e), vec!['L', 'R', 'B']);
         assert_eq!(
             parts_tip(&e),
             "Lead: 7/10  ·  Rhythm: 4/10  ·  Rhythm (bonus): 2/10  ·  Bass: 3/10"
         );
-        assert!(level_tip(&e, false).starts_with("Medium (4/10), Rhythm: "));
+        assert!(level_tip(&e).starts_with("Medium (4/10), Rhythm: "));
         // only a bonus part: it counts
         let b = SongEntry {
             arrangements: vec![part("Lead", true, Some(5))],
             ..Default::default()
         };
-        assert_eq!(song_level(&b, false), Some(5));
+        assert_eq!(song_level(&b), Some(5));
         // not worked out yet
         let n = SongEntry {
             arrangements: vec![part("Lead", false, None)],
             ..Default::default()
         };
-        assert_eq!(song_level(&n, false), None);
-        assert!(level_tip(&n, false).starts_with("Difficulty: worked out"));
+        assert_eq!(song_level(&n), None);
+        assert!(level_tip(&n).starts_with("Difficulty: worked out"));
     }
 
     #[test]

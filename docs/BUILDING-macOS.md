@@ -47,7 +47,7 @@ It finds libclang by itself, builds both architectures, joins them with `lipo`, 
 | File | What it is |
 |---|---|
 | `quickRS.app` | the app (the converter is in it: Settings > Library); `quickrs-cli` is inside `Contents/MacOS` |
-| `quickRS-<ver>-macos-universal.zip` | the app zipped (the name the in-app updater looks for) |
+| `quickRS-<ver>-macos-universal.zip` | the app zipped |
 | `quickRS-<ver>-macos-universal.dmg` | the same app, to drag into Applications (`NO_DMG=1` skips it) |
 | `SHA256SUMS.txt` | checksums of the zip and the dmg |
 

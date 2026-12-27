@@ -6,8 +6,8 @@
 //! were (the song open, its part, the time in it, whether it was playing, the window) to `resume.json` in the cache,
 //! starts the new exe with `--after-update <pid> --resume <file>` and closes. The new one waits for this one to have
 //! gone (the sound devices free), opens in the same place, opens the song and seeks to where it was. A song playing
-//! or a recording running holds the swap until it stops (pause: Space), with a notice. The next start deletes the
-//! `.old` files (`update::cleanup`, from the list the script adds them to).
+//! holds the swap until it stops (pause: Space), with a notice. The next start deletes the
+//! `.old` files (`restart::cleanup`, from the list the script adds them to).
 //!
 //! On for an exe in a cargo `target` folder; `QUICKRS_DEV_SWAP=0` turns it off, `=1` on anywhere. Compiled only with
 //! the `shots` feature (dev builds, tools/dev-build.ps1): the shared builds have none of it, so a user's exe in a

@@ -2,11 +2,11 @@
 # this script). The source is the repo this script sits in (the public repo keeps it in share\), else the private
 # repo next to this folder (..\quickRS-rust: this folder is quickRS-public, the release kit kept outside it).
 # It differs from tools\package.ps1 (the owner's own zip) in these ways:
-#   - no default features: no Lessons, no brand names, and quickrs-cli without its developer commands (`dev`, D202);
+#   - no default features: no brand names, and quickrs-cli without its developer commands (`dev`, D202);
 #   - there are no keys, only keys.example.json;
 #   - (as the owner's zip) the psarc-to-feedpak converter is a page of quickrs.exe (quickRS-rust P54.31, D502): no
 #     Converter exe and no "Convert songs.bat" any more; `quickrs-cli convert-folder` is the console's way;
-#   - it writes dist\SHA256SUMS.txt beside the zip, which the in-app updater checks downloads against.
+#   - it writes dist\SHA256SUMS.txt beside the zip.
 # The zip's README.txt is written from README.template.txt with this version in it (never kept as a file here).
 # It builds with the `dist` profile (fat LTO, ../quickRS-rust D212) into target\share\dist, so the owner's own target\release build is left alone (and can stay running).
 # Run from anywhere: powershell -ExecutionPolicy Bypass -File package.ps1
@@ -21,7 +21,7 @@ if (-not (Test-Path (Join-Path $root 'Cargo.toml'))) {
 Push-Location $root
 try {
     # (no default features: no brand names, D58, and no screenshot / test harness, the `shots` feature, D445)
-    cargo build --profile dist --target-dir target\share -p qrs-app --no-default-features --features qrs-app/nam -p qrs-cli
+    cargo build --profile dist --target-dir target\share -p qrs-app --no-default-features -p qrs-cli
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     $bin = Join-Path $root 'target\share\dist'
     $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
@@ -45,7 +45,6 @@ try {
     Copy-Item LICENSE (Join-Path $out 'licences\quickRS.txt')
     Copy-Item assets\fonts\OFL.txt (Join-Path $out 'licences\Manrope-OFL.txt')
     Copy-Item assets\fonts\Bravura-OFL.txt (Join-Path $out 'licences\Bravura-OFL.txt')
-    Copy-Item assets\fonts\pedal-fonts-OFL.txt (Join-Path $out 'licences\pedal-fonts-OFL.txt')
     Copy-Item assets\wem\LICENSE-ww2ogg.txt (Join-Path $out 'licences\ww2ogg.txt')
     # nothing private: no keys, no songs
     foreach ($bad in 'keys.json', 'assets', 'config.json', 'userdata.json') {
@@ -58,11 +57,11 @@ try {
     $zip = Join-Path $dist "$name-windows-x64.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     # the files at the zip's top (quickRS-rust P54.39d, D613): Extract All makes one folder with quickrs.exe in it,
-    # not a folder in a folder; the in-app updater takes either shape (update.rs `staged_root`, since 0.2.0)
+    # not a folder in a folder
     Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip
     $mb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
     Write-Host "Made $zip ($mb MB)"
-    # SHA256SUMS.txt for the updater (D36 in ../quickRS-rust): this zip's line replaces its old one; lines for other
+    # SHA256SUMS.txt: this zip's line replaces its old one; lines for other
     # zips (the Mac one, added by the public repo's release-mac workflow) are kept.
     $sums = Join-Path $dist 'SHA256SUMS.txt'
     $out_sums = @(& (Join-Path $bin 'quickrs-cli.exe') sums $zip -o -)

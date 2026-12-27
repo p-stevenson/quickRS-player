@@ -137,8 +137,6 @@ pub enum Item {
     /// Practise it: looped from 70%, the ladder on (P54.13, the teacher's review: the menu is where students meet the
     /// practice tools).
     Practise,
-    /// Record a take of it: played once and checked note by note (Ctrl R).
-    Take,
     /// Loop the section the bar is in ("Loop the solo" / "Loop this riff" when RS's DNA says so, P54.13).
     LoopSection,
     /// The seek bar's menu away from a solo: loop the song's solo (the next one, else the last; P54.13, D444).
@@ -174,13 +172,7 @@ pub fn items(on_sel: bool, bar: bool, section: bool, has_loop: bool) -> Vec<Item
         if !on_sel {
             v.push(Item::LoopBar);
         }
-        v.extend([
-            Item::Hear,
-            Item::HearSlow,
-            Item::Practise,
-            Item::Take,
-            Item::SaveLick,
-        ]);
+        v.extend([Item::Hear, Item::HearSlow, Item::Practise, Item::SaveLick]);
     }
     if section {
         v.push(Item::LoopSection);
@@ -204,7 +196,6 @@ impl Menu {
             Item::HearSlow => format!("Hear {it} slowly (70%)"),
             Item::SaveLick => format!("Save {it} as a lick"),
             Item::Practise => "Practise it: from 70%, faster as it gets clean".into(),
-            Item::Take => "Play it once and get feedback".into(),
             Item::LoopSection => {
                 let what = match self.kind {
                     Some(Dna::Solo) => "Loop the solo",
@@ -258,7 +249,6 @@ pub fn key(item: Item) -> &'static str {
         Item::HearSlow => "S",
         Item::SaveLick => "Ctrl S",
         Item::Practise => "",
-        Item::Take => "Ctrl R",
         Item::LoopSection | Item::LoopSolo => "",
         Item::Clear => "Esc",
         Item::ClearLoop => "\\",
@@ -470,15 +460,15 @@ mod tests {
         use Item::*;
         assert_eq!(
             items(false, true, true, false),
-            vec![LoopBar, Hear, HearSlow, Practise, Take, SaveLick, LoopSection]
+            vec![LoopBar, Hear, HearSlow, Practise, SaveLick, LoopSection]
         );
         assert_eq!(
             items(false, true, false, true),
-            vec![LoopBar, Hear, HearSlow, Practise, Take, SaveLick, ClearLoop]
+            vec![LoopBar, Hear, HearSlow, Practise, SaveLick, ClearLoop]
         );
         assert_eq!(
             items(true, true, true, true),
-            vec![Hear, HearSlow, Practise, Take, SaveLick, LoopSection, Clear]
+            vec![Hear, HearSlow, Practise, SaveLick, LoopSection, Clear]
         );
         // the seek bar
         assert_eq!(items(false, false, true, true), vec![LoopSection, ClearLoop]);

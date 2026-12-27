@@ -9,7 +9,7 @@
 //! - The ladder (RS's Riff Repeater; P54.13, D423): `NEED` loop passes in a row at `CLEAN` or better step the speed
 //!   up by `STEP` below full speed, and at full speed raise the difficulty; two passes in a row under `ROUGH`, or
 //!   three under `SHAKY`, step the speed back down, never below where the ladder started. Each loop keeps its own
-//!   ladder while the song is open, in continuous mode too. One switch, "Step up after clean loops" (config
+//!   ladder while the song is open. One switch, "Step up after clean loops" (config
 //!   `auto_level`, with `speed_ladder` kept the same).
 //! - Writes go through one worker thread, in order (`record_later`, `store_levels_later`; round-3 E8, D619): a
 //!   progress.json locked by OneDrive or an antivirus is retried for about 1.5 s before it's given up on, and that

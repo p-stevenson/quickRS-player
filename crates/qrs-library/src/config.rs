@@ -150,45 +150,6 @@ impl Config {
         }
     }
 
-    /// A folder setting (config.json `recordings_dir`, `takes_dir`: a path, or missing/empty for the default),
-    /// made whole like the song folders. Any relative one (`recs`, not only `./recs`) is read from config.json's
-    /// folder: left relative it would follow the program's working folder (a shortcut's "Start in"), and files would
-    /// go somewhere other than where Open shows (P23.13).
-    pub fn folder(&self, key: &str) -> Option<PathBuf> {
-        let s = self.doc.get(key).and_then(Value::as_str)?.trim();
-        if s.is_empty() {
-            return None;
-        }
-        let d = Path::new(s);
-        Some(if d.is_relative() && !d.has_root() {
-            join_lexically(self.path.parent().unwrap_or(Path::new(".")), d)
-        } else {
-            self.resolve(d)
-        })
-    }
-
-    /// Set a folder setting, or (None) put it back to its default.
-    pub fn set_folder(&mut self, key: &str, dir: Option<&Path>) {
-        match dir {
-            Some(d) => self.set(key, d.to_string_lossy().into_owned()),
-            None => {
-                self.remove(key);
-            }
-        }
-    }
-
-    /// Where recordings of what you hear go (P23.9): `recordings_dir`, else `default_recordings_dir`.
-    pub fn recordings_dir(&self, data_root: &Path) -> PathBuf {
-        self.folder(RECORDINGS_DIR)
-            .unwrap_or_else(|| default_recordings_dir(data_root))
-    }
-
-    /// Where song takes go (D30): `takes_dir`, else `<data>/takes` (where they always were).
-    pub fn takes_dir(&self, data_root: &Path) -> PathBuf {
-        self.folder(TAKES_DIR)
-            .unwrap_or_else(|| default_takes_dir(data_root))
-    }
-
     pub fn set_library_dirs(&mut self, dirs: &[PathBuf]) {
         self.set_paths("library_dirs", dirs);
     }
@@ -344,28 +305,6 @@ pub fn rs_dlc_dirs() -> Vec<PathBuf> {
 /// config.json key: search the game's own dlc folders (the on-disk key keeps the full name, D149).
 pub const SEARCH_RS_DLC: &str = "search_rocksmith_dlc";
 
-/// config.json keys of the two recording folders (P23.9).
-pub const RECORDINGS_DIR: &str = "recordings_dir";
-pub const TAKES_DIR: &str = "takes_dir";
-
-/// The folder recordings go to unless you choose one: `quickRS Recordings` in your Music folder (Windows' Music,
-/// the Mac's ~/Music), else in Documents, else `<data>/recordings`.
-pub fn default_recordings_dir(data_root: &Path) -> PathBuf {
-    let user = directories::UserDirs::new();
-    let base = user
-        .as_ref()
-        .and_then(|u| u.audio_dir().or_else(|| u.document_dir()).map(Path::to_path_buf));
-    recordings_in(base.as_deref(), data_root)
-}
-
-/// `quickRS Recordings` in `base` (Music or Documents), or `<data>/recordings` when there's neither.
-pub fn recordings_in(base: Option<&Path>, data_root: &Path) -> PathBuf {
-    match base {
-        Some(b) => b.join("quickRS Recordings"),
-        None => data_root.join("recordings"),
-    }
-}
-
 /// The songs folder the first-time setup offers when none is found (P23.14): `quickRS Songs` in Music (the Mac's
 /// ~/Music), else in Documents, else `<data>/songs`.
 pub fn default_songs_dir(data_root: &Path) -> PathBuf {
@@ -382,11 +321,6 @@ pub fn songs_in(base: Option<&Path>, data_root: &Path) -> PathBuf {
         Some(b) => b.join("quickRS Songs"),
         None => data_root.join("songs"),
     }
-}
-
-/// Song takes' folder unless you choose one (where they've always been).
-pub fn default_takes_dir(data_root: &Path) -> PathBuf {
-    data_root.join("takes")
 }
 
 /// Where Steam keeps its own library on this OS: `C:\Program Files (x86)\Steam`; macOS
@@ -498,50 +432,6 @@ mod tests {
         assert!(!c.migrate(steps));
         assert_eq!(c.schema_version(), 9);
         assert_eq!(Config::default().get("python_key"), None);
-    }
-
-    #[test]
-    fn recording_folders_default_change_and_round_trip() {
-        let dir = std::env::temp_dir().join(format!("qrs-config-rec-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join("config.json");
-        std::fs::write(&path, r#"{"viz_style": "glow", "takes_dir": "  "}"#).unwrap();
-        let data = Path::new("/data/quickRS");
-        let mut c = Config::load(&path);
-        // the defaults: takes where they always were (a blank setting is the default), recordings in Music
-        assert_eq!(c.takes_dir(data), data.join("takes"));
-        assert_eq!(c.recordings_dir(data), default_recordings_dir(data));
-        assert!(
-            c.recordings_dir(data).ends_with("quickRS Recordings")
-                || c.recordings_dir(data) == data.join("recordings")
-        );
-        assert_eq!(recordings_in(None, data), data.join("recordings"));
-        assert_eq!(
-            recordings_in(Some(Path::new("/Users/me/Music")), data),
-            PathBuf::from("/Users/me/Music/quickRS Recordings")
-        );
-        // changed, saved and read back; unknown keys kept
-        let mine = PathBuf::from("/mnt/rec/amp");
-        c.set_folder(RECORDINGS_DIR, Some(&mine));
-        c.set_folder(TAKES_DIR, Some(Path::new("./takes here")));
-        c.save().unwrap();
-        let mut c = Config::load(&path);
-        assert_eq!(c.recordings_dir(data), mine);
-        assert_eq!(
-            c.takes_dir(data),
-            dir.join("takes here"),
-            "relative to config.json's folder"
-        );
-        assert_eq!(c.str("viz_style", ""), "glow");
-        // a bare relative folder is config.json's folder's too, not the working folder's (P23.13)
-        c.set(RECORDINGS_DIR, "my recs".to_string());
-        assert_eq!(c.recordings_dir(data), dir.join("my recs"));
-        c.set_folder(RECORDINGS_DIR, Some(&mine));
-        // reset to default: the key goes
-        c.set_folder(TAKES_DIR, None);
-        assert!(c.get(TAKES_DIR).is_none());
-        assert_eq!(c.takes_dir(data), data.join("takes"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

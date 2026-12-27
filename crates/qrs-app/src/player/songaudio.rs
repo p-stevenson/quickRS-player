@@ -294,11 +294,6 @@ impl PlayerView {
         }
     }
 
-    /// Mix the stems as the mixer has them now (the synth guitar going off).
-    pub(super) fn remix_now(&mut self) {
-        self.mixer.remix_at = Some(Instant::now() - std::time::Duration::from_secs(1));
-    }
-
     /// Every frame: a settled pitch change starts its version, a settled mixer change its mix; a finished mix goes
     /// in; a version that's ready takes over.
     pub(super) fn update_song_audio(&mut self) {
@@ -323,27 +318,22 @@ impl PlayerView {
                 .is_some_and(|t| t.elapsed().as_secs_f32() > REMIX_SETTLE)
         {
             self.mixer.remix_at = None;
-            // (with the synth guitar on, its version is mixed again instead: songsynth.rs)
-            if !self.song_synth_remix() {
-                let (tx, rx) = channel();
-                let mix = self.mixer.mix.clone();
-                let spawned = std::thread::Builder::new()
-                    .name("qrs-stem-mix".into())
-                    .spawn(move || {
-                        let _ = tx.send(set.mix(&mix));
-                    });
-                if spawned.is_ok() {
-                    self.mixer.remix_rx = Some(rx);
-                }
+            let (tx, rx) = channel();
+            let mix = self.mixer.mix.clone();
+            let spawned = std::thread::Builder::new()
+                .name("qrs-stem-mix".into())
+                .spawn(move || {
+                    let _ = tx.send(set.mix(&mix));
+                });
+            if spawned.is_ok() {
+                self.mixer.remix_rx = Some(rx);
             }
         }
         if let Some(rx) = &self.mixer.remix_rx {
             match rx.try_recv() {
                 Ok(buf) => {
                     self.mixer.remix_rx = None;
-                    if !self.song_synth_remix() {
-                        self.swap_song(buf);
-                    }
+                    self.swap_song(buf);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.mixer.remix_rx = None,
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}

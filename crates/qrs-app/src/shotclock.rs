@@ -1,6 +1,6 @@
 //! The clock of a screenshot sequence (QUICKRS_SHOT_SEQ="t0:t1:fps"): while one is being rendered, the song time of
 //! the frame being drawn, advanced exactly 1/fps per frame by `shots.rs` (never the wall clock). Anything animated
-//! by time (the highway's hit and miss effects) reads it so a sequence shows motion as it happens at speed.
+//! by time reads it so a sequence shows motion as it happens at speed.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -20,7 +20,7 @@ pub(crate) fn set(t: Option<f64>) {
 }
 
 /// QUICKRS_SHOT_SEQ parsed into the frames' song times: "t0:t1:fps" (t1 > t0, 1 <= fps <= 240) is t0, t0 + 1/fps, ...
-/// up to and including t1; "t1,t2,..." (rising, >= 0) is those times exactly (the highway compare harness's moments,
+/// up to and including t1; "t1,t2,..." (rising, >= 0) is those times exactly (a compare harness's moments,
 /// one run for all of them; an effect that starts between two listed times is dated at the later one).
 pub fn seq_env() -> Option<Vec<f64>> {
     parse(&std::env::var("QUICKRS_SHOT_SEQ").ok()?)

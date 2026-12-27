@@ -1,6 +1,6 @@
 //! The run in numbers for the results card and the score tile (new in quickRS, P37.6d after the RS veteran's
-//! review): best runs with repeats folded together, accuracy per section, the techniques that lost the most notes,
-//! and the change since the last run. Pure functions over the scorer's judgements and the chart.
+//! review): best runs with repeats folded together, accuracy per section, and the techniques that lost
+//! the most notes. Pure functions over the scorer's judgements and the chart.
 
 use eframe::egui;
 use egui::{Align2, Color32, Painter, Pos2, Rect, pos2, vec2};
@@ -209,13 +209,10 @@ pub fn tech_misses(notes: &[(usize, Techs, bool)], state: &[Option<Judgement>]) 
     out
 }
 
-/// The run by section and technique, and the run before it, for the results card.
+/// The run by section and technique, for the results card.
 pub struct RunStats {
-    pub acc: f64,
     pub sections: Vec<SectionAcc>,
     pub techs: Vec<TechMiss>,
-    /// The accuracy of the run saved before this one (reviews.json), if there's one.
-    pub last_acc: Option<f64>,
 }
 
 impl PlayerView {
@@ -240,19 +237,9 @@ impl PlayerView {
             .iter()
             .filter_map(|g| g.group.map(|k| (k, g.tech, g.in_chord)))
             .collect();
-        // the runs saved for this part, newest first: this one is the first when it was saved (20 notes or more)
-        let last_acc = (self.runs_for == self.history_key())
-            .then(|| {
-                let this_saved = self.runs.first().is_some_and(|r| r.notes.len() == judged.len());
-                self.runs.get(usize::from(this_saved)).map(|r| r.acc)
-            })
-            .flatten()
-            .filter(|_| !judged.is_empty());
         RunStats {
-            acc: self.scorer.accuracy(),
             sections: by_section(&secs, &judged),
             techs: tech_misses(&notes, &states),
-            last_acc,
         }
     }
 }

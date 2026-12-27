@@ -3,18 +3,16 @@
 //! note and measures how late your playing reaches it.
 //!
 //! The tune is the opening of Beethoven's "Ode to Joy" (public domain), simplified to four bars of quarter notes
-//! (the last a half note) at 76 bpm after a bar of click: on a guitar in G on the B and G strings (open strings and
-//! frets 1-3), on a bass in C on the D and G strings (and the A string's 3rd fret).
+//! (the last a half note) at 76 bpm after a bar of click: in G on the B and G strings (open strings and frets 1-3).
 //!
 //! What it measures is the timing tool's (D95, `timing_cal.rs`): each pluck read off the jam's clock, matched to the
 //! nearest note within min(250 ms, the gap to its neighbour / 2 - 50 ms), only the first pluck a note counts, the
 //! median and spread with outliers dropped; trusted with two thirds of the notes heard and the median's 95% interval
-//! within 10 ms. It sets the Guitar / Bass delay (`input_offset = -median`). Each note is judged by the scorer (the
+//! within 10 ms. It sets the Guitar delay (`input_offset = -median`). Each note is judged by the scorer (the
 //! songs' own: hit, early, late, or a pluck that wasn't the note) and the misses get the note check's diagnosis
 //! (P36.4: too soft, doubles, tuning).
 
 use qrs_analysis::Judgement;
-use qrs_analysis::instrument::Instrument;
 use qrs_formats::model::{Arrangement, Beat, Note};
 
 use crate::timing_cal as tc;
@@ -72,24 +70,17 @@ const MELODY: [(usize, f64); 15] = [
     (2, 2.0),
 ];
 
-/// Where each degree is played, (open string MIDI, fret): a guitar's G A B C D on the G and B strings, a bass's
-/// C D E F G on the A, D and G strings. First position, no stretch past the 3rd fret.
-fn degrees(inst: Instrument) -> [(i32, i32); 5] {
-    if inst.is_bass() {
-        [(33, 3), (38, 0), (38, 2), (38, 3), (43, 0)]
-    } else {
-        [(55, 0), (55, 2), (59, 0), (59, 1), (59, 3)]
-    }
-}
+/// Where each degree is played, (open string MIDI, fret): G A B C D on the G and B strings. First position, no
+/// stretch past the 3rd fret.
+const DEGREES: [(i32, i32); 5] = [(55, 0), (55, 2), (59, 0), (59, 1), (59, 3)];
 
-/// The tune for the instrument.
-pub fn tune(inst: Instrument) -> Vec<TuneNote> {
-    let deg = degrees(inst);
+/// The tune.
+pub fn tune() -> Vec<TuneNote> {
     let mut beat = 0.0;
     MELODY
         .iter()
         .map(|&(d, len)| {
-            let (open, fret) = deg[d - 1];
+            let (open, fret) = DEGREES[d - 1];
             let n = TuneNote {
                 beat,
                 beats: len,
@@ -117,15 +108,10 @@ pub fn string_of(opens: &[i32], open: i32) -> usize {
     opens.iter().rposition(|&o| o <= open).unwrap_or(0)
 }
 
-/// The tune as a chart for the scorer: E standard (a bass's four strings), notes at `TuneNote::time`, a beat grid
+/// The tune as a chart for the scorer: E standard, notes at `TuneNote::time`, a beat grid
 /// from the count-in's first click.
-pub fn arrangement(inst: Instrument) -> Arrangement {
-    let t = tune(inst);
-    let opens: &[i32] = if inst.is_bass() {
-        &qrs_analysis::instrument::BASS4
-    } else {
-        &[40, 45, 50, 55, 59, 64]
-    };
+pub fn arrangement() -> Arrangement {
+    let t = tune();
     let total = COUNT_IN + length_beats(&t).ceil() as usize;
     let beats = (0..=total)
         .map(|k| Beat {
@@ -140,17 +126,20 @@ pub fn arrangement(inst: Instrument) -> Arrangement {
     let notes = t
         .iter()
         .map(|n| {
-            let mut note = Note::new(n.time(), string_of(opens, n.open) as i32, n.fret);
+            let mut note = Note::new(
+                n.time(),
+                string_of(&qrs_formats::model::GUITAR_OPEN_MIDI, n.open) as i32,
+                n.fret,
+            );
             note.sustain = (n.beats - 0.25) * period();
             note
         })
         .collect();
     Arrangement {
-        name: if inst.is_bass() { "Bass" } else { "Lead" }.into(),
+        name: "Lead".into(),
         title: TUNE_NAME.into(),
         artist: TUNE_BY.into(),
         tuning: vec![0; 6],
-        is_bass: inst.is_bass(),
         song_length: total as f64 * period() + 1.0,
         beats,
         notes,
@@ -162,9 +151,9 @@ pub fn arrangement(inst: Instrument) -> Arrangement {
 /// "Listen first": the tune on the synth guitar (through `tone`) with its count-in and a click on every beat, as
 /// interleaved stereo at `rate`; sample 0 is the count-in's first click, so the clip's time is `TuneNote::time`'s.
 /// Off the UI thread (it renders the whole tune).
-pub fn render(inst: Instrument, rate: u32, tone: Option<qrs_audio::tone::ToneParams>) -> Vec<f32> {
+pub fn render(rate: u32, tone: Option<qrs_audio::tone::ToneParams>) -> Vec<f32> {
     use qrs_audio::synth::{self, SynthNote};
-    let arr = arrangement(inst);
+    let arr = arrangement();
     let opens = arr.open_string_midi();
     let notes: Vec<SynthNote> = arr
         .notes
@@ -182,12 +171,12 @@ pub fn render(inst: Instrument, rate: u32, tone: Option<qrs_audio::tone::TonePar
         .collect();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let place = |t: f64| t;
-    let beats = COUNT_IN + length_beats(&tune(inst)).ceil() as usize;
+    let beats = COUNT_IN + length_beats(&tune()).ceil() as usize;
     let end = beats as f64 * period();
     let o = synth::RenderOptions {
         rate,
         speed: 1.0,
-        bass: inst.is_bass(),
+        bass: false,
         tone,
         looped: false,
         seed: 3,
@@ -415,14 +404,13 @@ pub fn assess_for(played: Vec<Played>, doubles: usize, limit: f64) -> Outcome {
     }
 }
 
-/// Screenshots: a run about 18 ms behind with a little jitter, the 4th note (a guitar's D on the B string, a bass's
-/// open G) not heard, played too softly.
-pub fn example(inst: Instrument) -> Outcome {
+/// Screenshots: a run about 18 ms behind with a little jitter, the 4th note (the D on the B string) not heard, played too softly.
+pub fn example() -> Outcome {
     const JITTER: [f64; 15] = [
         0.004, -0.003, 0.006, 0.0, -0.005, 0.002, 0.007, -0.002, 0.001, -0.004, 0.003, 0.005, -0.006, 0.002,
         0.0,
     ];
-    let played = tune(inst)
+    let played = tune()
         .iter()
         .enumerate()
         .map(|(k, n)| {
@@ -451,10 +439,10 @@ fn name(m: i32) -> &'static str {
     qrs_formats::model::note_name(m)
 }
 
-/// "the B string", "the low E string" (a guitar's two Es told apart).
-pub fn string_words(inst: Instrument, open: i32) -> String {
+/// "the B string", "the low E string" (the two Es told apart).
+pub fn string_words(open: i32) -> String {
     let n = name(open);
-    if !inst.is_bass() && n == "E" {
+    if n == "E" {
         return if open < 50 {
             "the low E string"
         } else {
@@ -466,35 +454,34 @@ pub fn string_words(inst: Instrument, open: i32) -> String {
 }
 
 /// "the D on the B string" / "the open G string".
-pub fn note_words(inst: Instrument, n: &TuneNote) -> String {
+pub fn note_words(n: &TuneNote) -> String {
     if n.fret == 0 {
-        format!("the open {}", &string_words(inst, n.open)[4..])
+        format!("the open {}", &string_words(n.open)[4..])
     } else {
-        format!("the {} on {}", name(n.midi()), string_words(inst, n.open))
+        format!("the {} on {}", name(n.midi()), string_words(n.open))
     }
 }
 
 /// Where to play a note ("fret 3 on the B string", "the open G string").
-pub fn where_words(inst: Instrument, n: &TuneNote) -> String {
+pub fn where_words(n: &TuneNote) -> String {
     if n.fret == 0 {
-        format!("the open {}", &string_words(inst, n.open)[4..])
+        format!("the open {}", &string_words(n.open)[4..])
     } else {
-        format!("fret {} on {}", n.fret, string_words(inst, n.open))
+        format!("fret {} on {}", n.fret, string_words(n.open))
     }
 }
 
 /// The timing line: how late the playing reached quickRS and what was set (`delay`: the new delay's label), or why
 /// it couldn't be told.
-pub fn timing_words(o: &Outcome, inst: Instrument, delay: &str) -> String {
+pub fn timing_words(o: &Outcome, delay: &str) -> String {
     let ms = (o.fit.offset * 1000.0).round();
     match o.problem {
-        None if ms.abs() < 3.0 => format!("You play right on the beat: {} delay {delay}.", inst.noun_cap()),
+        None if ms.abs() < 3.0 => format!("You play right on the beat: Guitar delay {delay}."),
         None => format!(
-            "You play about {:.0} ms {} the beat: quickRS shifts your timing by {:.0} ms ({} delay {delay}).",
+            "You play about {:.0} ms {} the beat: quickRS shifts your timing by {:.0} ms (Guitar delay {delay}).",
             ms.abs(),
             if ms > 0.0 { "behind" } else { "ahead of" },
-            ms.abs(),
-            inst.noun_cap()
+            ms.abs()
         ),
         Some(tc::Problem::Missed) => format!(
             "Only {} of {} notes were played near their beat: not enough to set your timing. Play along again, \
@@ -504,16 +491,15 @@ pub fn timing_words(o: &Outcome, inst: Instrument, delay: &str) -> String {
         ),
         Some(tc::Problem::Scattered) => format!(
             "Your notes were spread too widely to tell ({:.0} ms apart): play along again, right on the click. \
-             Your {} delay is left as it was.",
-            o.fit.spread * 1000.0,
-            inst.noun()
+             Your guitar delay is left as it was.",
+            o.fit.spread * 1000.0
         ),
         Some(tc::Problem::TooFar) => tc::too_far_words(o.fit.offset),
     }
 }
 
 /// The notes line: how many were heard, and what the first problem says to do.
-pub fn notes_words(o: &Outcome, inst: Instrument) -> String {
+pub fn notes_words(o: &Outcome) -> String {
     let (heard, total) = (o.heard(), o.total());
     let first = |f: &dyn Fn(&Played) -> bool| o.played.iter().find(|p| f(p));
     let why = match &o.diagnosis {
@@ -525,7 +511,7 @@ pub fn notes_words(o: &Outcome, inst: Instrument) -> String {
         tc::Diagnosis::Sensitivity => first(&|p| p.result.plucks == 0 && p.result.soft).map(|p| {
             format!(
                 "{} was quiet: pick a bit harder, or raise Note sensitivity (Settings > Sound).",
-                note_words(inst, &p.note)
+                note_words(&p.note)
             )
         }),
         tc::Diagnosis::TooSensitive => {
@@ -534,7 +520,7 @@ pub fn notes_words(o: &Outcome, inst: Instrument) -> String {
         tc::Diagnosis::Tuning(e, h) => first(&|p| p.note.midi() == *e).map(|p| {
             format!(
                 "{} sounded as {} ({:+.0} cents): check your tuning.",
-                note_words(inst, &p.note),
+                note_words(&p.note),
                 name(h.round() as i32),
                 ((h - h.round()) * 100.0).round()
             )
@@ -546,9 +532,9 @@ pub fn notes_words(o: &Outcome, inst: Instrument) -> String {
             first(&|p| p.mark == Mark::Wrong).map(|p| {
                 format!(
                     "{} didn't sound like a {}: it's {}.",
-                    note_words(inst, &p.note),
+                    note_words(&p.note),
                     name(p.note.midi()),
-                    where_words(inst, &p.note)
+                    where_words(&p.note)
                 )
             })
         })
@@ -557,19 +543,18 @@ pub fn notes_words(o: &Outcome, inst: Instrument) -> String {
                 if p.result.soft {
                     format!(
                         "{} was quiet: pick a bit harder, or raise Note sensitivity (Settings > Sound).",
-                        note_words(inst, &p.note)
+                        note_words(&p.note)
                     )
                 } else {
-                    format!("{} wasn't heard.", note_words(inst, &p.note))
+                    format!("{} wasn't heard.", note_words(&p.note))
                 }
             })
         });
-    let line = match why {
+    match why {
         None if heard == total => format!("All {total} notes heard: quickRS hears you well."),
         None => format!("{heard} of {total} notes heard."),
         Some(w) => format!("{heard} of {total} notes heard; {w}"),
-    };
-    inst.say(&line)
+    }
 }
 
 #[cfg(test)]
@@ -629,69 +614,55 @@ mod tests {
 
     #[test]
     fn the_tune_is_small_easy_and_in_reach() {
-        for inst in Instrument::ALL {
-            let t = tune(inst);
-            assert_eq!(t.len(), 15);
-            assert_eq!(bars(&t), 4);
-            assert_eq!(length_beats(&t), 16.0);
-            // first position on strings the instrument has, single notes, in time order
-            let opens = inst.open_strings();
-            for (k, n) in t.iter().enumerate() {
-                assert!(n.fret <= 3, "{inst:?} {n:?}");
-                assert!(opens.contains(&n.open), "{inst:?} {n:?}");
-                if k > 0 {
-                    assert!(n.beat > t[k - 1].beat);
-                }
+        let t = tune();
+        assert_eq!(t.len(), 15);
+        assert_eq!(bars(&t), 4);
+        assert_eq!(length_beats(&t), 16.0);
+        // first position on strings the instrument has, single notes, in time order
+        let opens = qrs_formats::model::GUITAR_OPEN_MIDI;
+        for (k, n) in t.iter().enumerate() {
+            assert!(n.fret <= 3, "{n:?}");
+            assert!(opens.contains(&n.open), "{n:?}");
+            if k > 0 {
+                assert!(n.beat > t[k - 1].beat);
             }
-            assert!(t.iter().filter(|n| n.fret == 0).count() >= 4, "open strings");
-            // ~76 bpm: the whole thing with the count-in in under 20 s
-            assert!(t.last().unwrap().time() + period() < 20.0);
         }
-        // a guitar plays G A B C D on the G and B strings: B B C D D C B A G G A B B A A
-        let g: Vec<i32> = tune(Instrument::Guitar).iter().map(|n| n.midi()).collect();
+        assert!(t.iter().filter(|n| n.fret == 0).count() >= 4, "open strings");
+        // ~76 bpm: the whole thing with the count-in in under 20 s
+        assert!(t.last().unwrap().time() + period() < 20.0);
+        // G A B C D on the G and B strings: B B C D D C B A G G A B B A A
+        let g: Vec<i32> = tune().iter().map(|n| n.midi()).collect();
         assert_eq!(g, [59, 59, 60, 62, 62, 60, 59, 57, 55, 55, 57, 59, 59, 57, 57]);
-        // a bass the same in C, low: E E F G G F E D C C D E E D D
-        let b: Vec<i32> = tune(Instrument::Bass).iter().map(|n| n.midi()).collect();
-        assert_eq!(b, [40, 40, 41, 43, 43, 41, 40, 38, 36, 36, 38, 40, 40, 38, 38]);
-        assert_eq!(
-            tune(Instrument::Bass5)
-                .iter()
-                .map(|n| n.midi())
-                .collect::<Vec<_>>(),
-            b
-        );
     }
 
     #[test]
     fn the_tunes_chart_scores_like_a_song() {
-        for inst in Instrument::ALL {
-            let arr = arrangement(inst);
-            let t = tune(inst);
-            assert_eq!(arr.is_bass, inst.is_bass());
-            assert_eq!(arr.notes.len(), t.len());
-            let opens = arr.open_string_midi();
-            for (n, tn) in arr.notes.iter().zip(&t) {
-                assert_eq!(opens[n.string as usize] + n.fret, tn.midi());
-                assert!((n.time - tn.time()).abs() < 1e-9);
-            }
-            // bar lines every 4 beats from the count-in's first click; the tune starts on bar 1
-            let downs: Vec<f64> = arr
-                .beats
-                .iter()
-                .filter(|b| b.is_downbeat())
-                .map(|b| b.time)
-                .collect();
-            assert!((downs[1] - t[0].time()).abs() < 1e-9);
-            assert!((downs[1] - downs[0] - 4.0 * period()).abs() < 1e-9);
-            let groups = qrs_analysis::detect::build_groups(&arr);
-            assert_eq!(groups.len(), t.len());
-            assert!(groups.iter().zip(&t).all(|(g, n)| g.midis == [n.midi()]));
+        let arr = arrangement();
+        let t = tune();
+        assert!(!arr.is_bass);
+        assert_eq!(arr.notes.len(), t.len());
+        let opens = arr.open_string_midi();
+        for (n, tn) in arr.notes.iter().zip(&t) {
+            assert_eq!(opens[n.string as usize] + n.fret, tn.midi());
+            assert!((n.time - tn.time()).abs() < 1e-9);
         }
+        // bar lines every 4 beats from the count-in's first click; the tune starts on bar 1
+        let downs: Vec<f64> = arr
+            .beats
+            .iter()
+            .filter(|b| b.is_downbeat())
+            .map(|b| b.time)
+            .collect();
+        assert!((downs[1] - t[0].time()).abs() < 1e-9);
+        assert!((downs[1] - downs[0] - 4.0 * period()).abs() < 1e-9);
+        let groups = qrs_analysis::detect::build_groups(&arr);
+        assert_eq!(groups.len(), t.len());
+        assert!(groups.iter().zip(&t).all(|(g, n)| g.midis == [n.midi()]));
     }
 
     #[test]
     fn a_steady_late_player_is_measured_and_told() {
-        let t = tune(Instrument::Guitar);
+        let t = tune();
         for seed in 1..6 {
             let o = run(&t, &plucks(&t, 0.018, 0.008, seed), &[], &[]);
             assert!(o.ok(), "{o:?}");
@@ -703,23 +674,20 @@ mod tests {
         let o = run(&t, &plucks(&t, 0.018, 0.0, 1), &[], &[]);
         assert!((o.fit.offset - 0.018).abs() < 1e-9);
         assert_eq!(
-            timing_words(&o, Instrument::Guitar, "18 ms"),
+            timing_words(&o, "18 ms"),
             "You play about 18 ms behind the beat: quickRS shifts your timing by 18 ms (Guitar delay 18 ms)."
         );
-        assert_eq!(
-            notes_words(&o, Instrument::Guitar),
-            "All 15 notes heard: quickRS hears you well."
-        );
+        assert_eq!(notes_words(&o), "All 15 notes heard: quickRS hears you well.");
         let early = run(&t, &plucks(&t, -0.012, 0.0, 1), &[], &[]);
-        assert!(timing_words(&early, Instrument::Bass, "\u{2212}12 ms").contains("12 ms ahead of the beat"));
-        assert!(timing_words(&early, Instrument::Bass, "\u{2212}12 ms").contains("Bass delay"));
+        assert!(timing_words(&early, "\u{2212}12 ms").contains("12 ms ahead of the beat"));
+        assert!(timing_words(&early, "\u{2212}12 ms").contains("Guitar delay"));
         let on = run(&t, &plucks(&t, 0.002, 0.0, 1), &[], &[]);
-        assert!(timing_words(&on, Instrument::Guitar, "2 ms").starts_with("You play right on the beat"));
+        assert!(timing_words(&on, "2 ms").starts_with("You play right on the beat"));
     }
 
     #[test]
     fn misses_wrong_notes_doubles_and_strays_leave_the_timing_alone() {
-        let t = tune(Instrument::Guitar);
+        let t = tune();
         let tm = times(&t);
         let mut p = plucks(&t, 0.025, 0.006, 3);
         // notes 4 and 9 not played; a double 60 ms after note 2; a stray in the count-in and one between notes
@@ -737,7 +705,7 @@ mod tests {
         assert_eq!(o.played[7].mark, Mark::Wrong);
         assert_eq!(o.heard(), 12);
         // (the wrong note is a tuning problem to the diagnosis: a whole tone off)
-        let w = notes_words(&o, Instrument::Guitar);
+        let w = notes_words(&o);
         assert!(w.starts_with("12 of 15 notes heard; "), "{w}");
         // an outlier inside a window is dropped
         let mut q = plucks(&t, 0.010, 0.003, 4);
@@ -753,7 +721,7 @@ mod tests {
 
     #[test]
     fn too_few_or_too_scattered_is_not_trusted() {
-        let t = tune(Instrument::Bass);
+        let t = tune();
         // 6 of 15 missed: under two thirds
         let mut p = plucks(&t, 0.02, 0.004, 5);
         for k in [13, 11, 9, 7, 5, 3] {
@@ -762,7 +730,7 @@ mod tests {
         let o = run(&t, &p, &[], &[]);
         assert_eq!(o.problem, Some(tc::Problem::Missed));
         assert_eq!(need(15), 10);
-        let w = timing_words(&o, Instrument::Bass, "");
+        let w = timing_words(&o, "");
         assert!(
             w.starts_with("Only 9 of 15 notes were played near their beat"),
             "{w}"
@@ -770,17 +738,17 @@ mod tests {
         // wide timing
         let o = run(&t, &plucks(&t, 0.0, 0.045, 7), &[], &[]);
         assert_eq!(o.problem, Some(tc::Problem::Scattered), "{o:?}");
-        assert!(timing_words(&o, Instrument::Bass, "").contains("spread too widely"));
+        assert!(timing_words(&o, "").contains("spread too widely"));
     }
 
     #[test]
     fn a_steady_run_far_from_the_beat_is_held_back() {
-        let t = tune(Instrument::Guitar);
+        let t = tune();
         // 116 ms ahead of the tune, steadily: not set, and told why (the first calibration did set it)
         let o = run(&t, &plucks(&t, -0.116, 0.006, 4), &[], &[]);
         assert_eq!(o.problem, Some(tc::Problem::TooFar), "{o:?}");
         assert!(!o.ok());
-        let w = timing_words(&o, Instrument::Guitar, "");
+        let w = timing_words(&o, "");
         assert!(
             w.contains("ahead of the beat") && w.contains("left as it was"),
             "{w}"
@@ -792,8 +760,7 @@ mod tests {
 
     #[test]
     fn the_notes_line_says_what_to_do() {
-        let g = Instrument::Guitar;
-        let t = tune(g);
+        let t = tune();
         // two quiet misses: the first named, pick harder (note 3 is the D on the B string, note 7 the A on the G)
         let mut p = plucks(&t, 0.01, 0.003, 2);
         p.remove(7);
@@ -801,7 +768,7 @@ mod tests {
         let o = run(&t, &p, &[], &[3, 7]);
         assert_eq!(o.diagnosis, tc::Diagnosis::Sensitivity);
         assert_eq!(
-            notes_words(&o, g),
+            notes_words(&o),
             "13 of 15 notes heard; the D on the B string was quiet: pick a bit harder, or raise Note sensitivity \
              (Settings > Sound)."
         );
@@ -810,7 +777,7 @@ mod tests {
         p.remove(8);
         let o = run(&t, &p, &[], &[]);
         assert_eq!(
-            notes_words(&o, g),
+            notes_words(&o),
             "14 of 15 notes heard; the open G string wasn't heard."
         );
         // a semitone sharp on one: tuning
@@ -835,7 +802,7 @@ mod tests {
             .collect();
         let o = assess(played, 0);
         assert_eq!(
-            notes_words(&o, g),
+            notes_words(&o),
             "14 of 15 notes heard; the C on the B string sounded as C# (-4 cents): check your tuning."
         );
         // the scorer's word wins: a pluck it didn't take for the note is a wrong note
@@ -846,39 +813,28 @@ mod tests {
         assert_eq!(mark(Some(0.15), Some(Judgement::Late), 60, None), Mark::Late);
         assert_eq!(mark(None, Some(Judgement::Miss), 60, None), Mark::Missed);
         assert_eq!(mark(Some(-0.12), None, 60, None), Mark::Early);
-        // a bass's words
-        let b = Instrument::Bass;
-        let tb = tune(b);
-        let mut p = plucks(&tb, 0.01, 0.003, 2);
-        p.remove(8);
-        let o = run(&tb, &p, &[], &[]);
-        assert_eq!(
-            notes_words(&o, b),
-            "14 of 15 notes heard; the C on the A string wasn't heard."
-        );
-        assert_eq!(string_words(g, 40), "the low E string");
-        assert_eq!(where_words(g, &t[3]), "fret 3 on the B string");
+        assert_eq!(string_words(40), "the low E string");
+        assert_eq!(where_words(&t[3]), "fret 3 on the B string");
         // nothing at all
         let o = run(&t, &[], &[], &[]);
         assert_eq!(o.diagnosis, tc::Diagnosis::Nothing);
-        assert!(notes_words(&o, g).starts_with("Nothing was heard"));
+        assert!(notes_words(&o).starts_with("Nothing was heard"));
         // the screenshots' run: one quiet note, 18 ms behind
-        let o = example(g);
+        let o = example();
         assert!(o.ok());
         assert_eq!(
-            notes_words(&o, g),
+            notes_words(&o),
             "14 of 15 notes heard; the D on the B string was quiet: pick a bit harder, or raise Note sensitivity \
              (Settings > Sound)."
         );
-        assert!(timing_words(&o, g, "18 ms").starts_with("You play about 18 ms behind the beat"));
-        assert!(notes_words(&example(b), b).contains("the open G string was quiet"));
+        assert!(timing_words(&o, "18 ms").starts_with("You play about 18 ms behind the beat"));
     }
 
     #[test]
     fn listen_first_plays_the_count_in_and_the_tune() {
         let rate = 24_000;
-        let t = tune(Instrument::Guitar);
-        let clip = render(Instrument::Guitar, rate, None);
+        let t = tune();
+        let clip = render(rate, None);
         let at = |s: f64| (s * rate as f64) as usize * 2;
         // at least the count-in and the tune long
         assert!(clip.len() >= at(t.last().unwrap().time() + 2.0 * period()));

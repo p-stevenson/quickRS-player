@@ -4,7 +4,7 @@
 //!     CALIBRATE TIMING   the timing tool's way in (`timing_tool.rs`, P36.2) and its last run
 //!     REDUCE DELAY       low-latency output (Windows' exclusive mode), the buffer, and the latency chip
 //!     › Fine-tune        folded (P54.5): GUITAR DELAY `input_offset`, shown as the delay (-input_offset, D132):
-//!                        when your playing counts (Ctrl+, shorter / Ctrl+. longer; BASS DELAY on a bass), and
+//!                        when your playing counts (Ctrl+, shorter / Ctrl+. longer), and
 //!                        SCREEN `display_offset`, the picture only (P36.1)
 //!     › Chart sync       `av_offset` (, / .), folded: only for a chart whose notes run ahead of its own music
 //!
@@ -86,7 +86,7 @@ impl SettingsView {
             y,
             body.width(),
             "offsets",
-            &format!("Fine-tune by hand: {} delay, screen", st.instrument().noun()),
+            "Fine-tune by hand: guitar delay, screen",
             &format!(
                 "Calibrate timing sets these  \u{b7}  delay {}  \u{b7}  screen {}",
                 delay_label(iv),
@@ -135,11 +135,8 @@ impl SettingsView {
             );
             y = caption_lines(
                 &p,
-                &format!(
-                    "Moves the chart against the song for every song (5 ms a step). Your playing's timing is {} \
+                "Moves the chart against the song for every song (5 ms a step). Your playing's timing is Guitar \
                      delay, in the fold above.",
-                    st.instrument().noun_cap()
-                ),
                 x,
                 y + px(10.0),
                 body.max.x - x,
@@ -170,13 +167,9 @@ impl SettingsView {
         let last = super::timing_tool::summary(st);
         let stale = crate::timing_cal::Record::load(&st.config)
             .is_some_and(|r| crate::timing_cal::timing_stale(&r.route, &super::timing_tool::route(st)));
-        let inst = st.instrument();
         // (the play-along, P38.4; the click runs and the fine-tune are its Advanced fold)
-        let words = format!(
-            "Play a short tune on a tab along with a click: quickRS checks it hears every note and sets {} delay \
-             for you. About 30 seconds. Advanced fine-tuning (clicks, the screen, the numbers) is under it.",
-            inst.noun_cap()
-        );
+        let words = "Play a short tune on a tab along with a click: quickRS checks it hears every note and sets Guitar delay \
+             for you. About 30 seconds. Advanced fine-tuning (clicks, the screen, the numbers) is under it.".to_string();
         let lines = text::wrap(&ctx, &words, Style::new(13.0, 500, th.text_2), tw);
         let last_line = match &last {
             Some(l) => format!("Last run: {l}"),
@@ -327,7 +320,7 @@ impl SettingsView {
         }
     }
 
-    /// GUITAR (BASS) DELAY: `input_offset` shown as the delay (`delay_label`), Shorter / the value / Longer (5 ms a
+    /// GUITAR DELAY: `input_offset` shown as the delay (`delay_label`), Shorter / the value / Longer (5 ms a
     /// step; Ctrl+, / Ctrl+. too). `wide`: the whole row, the words beside the stepper. Returns the card's bottom.
     fn draw_hits(&mut self, ui: &mut Ui, st: &mut AppState, rect: Rect, wide: bool) -> f32 {
         let th = t();
@@ -345,8 +338,7 @@ impl SettingsView {
         );
         paint::card(&p, card, 24.0, false);
         let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
-        let inst = st.instrument();
-        let title = format!("{} DELAY", inst.noun_upper());
+        let title = "GUITAR DELAY".to_string();
         let mut y = self.heading(&p, &title, x, card.min.y + pad, None, "", "");
         if v.abs() >= 0.0005 {
             let r = text::caps(
@@ -362,7 +354,7 @@ impl SettingsView {
         }
         text::draw(
             &p,
-            &format!("how late your {} reaches quickRS", inst.noun()),
+            "how late your guitar reaches quickRS",
             pos2(x, y - px(4.0)),
             Align2::LEFT_TOP,
             Style::new(12.0, 500, th.caption),

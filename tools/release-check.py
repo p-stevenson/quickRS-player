@@ -1,7 +1,6 @@
 """The release check (0.6.0 QA, D697): run on the built downloads before they are published.
 
   python tools/release-check.py DIST [--version X.Y.Z] [--songs DIR] [--no-linux]
-                                [--updater-old OLD_EXE --updater-cli CLI [--updater-click X,Y] [--updater-nav CMDS]]
 
 DIST holds the release's files and its SHA256SUMS.txt (../quickRS-public/dist/vX.Y.Z: the Windows zip, the Mac zip
 and dmg, the Linux AppImage and tar.gz). Checks, each PASS / FAIL / SKIP:
@@ -17,8 +16,6 @@ and dmg, the Linux AppImage and tar.gz). Checks, each PASS / FAIL / SKIP:
              1366x768, 1600x900 and 1280x720, each twice: fresh, then on the data the first run left (the
              later-start way the 1366 x 768 blank player took, D696). On Windows with WSL's Ubuntu-22.04 and Xvfb,
              the AppImage's too (--no-linux leaves it out). The Mac's: run it on a Mac by hand (below)
-  updater    tools/stress/updater.py's fake release, good case, from OLD_EXE (a drive-mode build of the previous
-             version) to this zip's quickrs.exe; only with --updater-old
 
 Exit code 0 only when nothing FAILED and nothing was SKIPPED (--allow-skip lets SKIPs pass). On a Mac:
 `quickRS.app/Contents/MacOS/quickrs --selftest --screen 1366x768 --songs <dir>` (exit 0 = passed).
@@ -98,7 +95,7 @@ def check_names(dist, names):
     missing = [n for n in names.values() if not os.path.isfile(os.path.join(dist, n))]
     extra = [f for f in os.listdir(dist) if f.startswith("quickRS-") and f not in names.values()]
     detail = "; ".join([f"missing {m}" for m in missing] + [f"unexpected {e}" for e in extra])
-    say("names", "FAIL" if missing or extra else "PASS", detail or "all five, named as the updater and docs expect")
+    say("names", "FAIL" if missing or extra else "PASS", detail or "all five, named as the docs expect")
 
 
 MAC_JUNK = re.compile(r"(^|/)__MACOSX(/|$)|(^|/)\._")
@@ -112,7 +109,7 @@ def check_zip_layout(path, expect_top, what):
     infos = zipfile.ZipFile(path).infolist()
     names = [i.filename for i in infos]
     # (Python shows a Windows zip's backslashes as slashes: the raw names say how it was written; Compress-Archive
-    # writes them, which every unzip and the updater take, so it's said, not failed)
+    # writes them, which every unzip takes, so it's said, not failed)
     backslashed = sum("\\" in i.orig_filename for i in infos)
     junk = [n for n in names if MAC_JUNK.search(n)]
     private = [n for n in names if PRIVATE.search(n)]
@@ -218,27 +215,6 @@ rm -rf "$W"
                 (line.group(1) if line else out.strip()[-300:]))
 
 
-def check_updater(args, new_exe, work):
-    if not args.updater_old:
-        say("updater", "SKIP", "give --updater-old (a drive-mode build of the previous version) and --updater-cli")
-        return
-    data = os.path.join(work, "updater-data")
-    os.makedirs(data, exist_ok=True)
-    with open(os.path.join(data, "config.json"), "w") as f:
-        # (the test songs: updater.py waits for "library ready" on each start, which is only logged once the library
-        # has a song; an empty library never says it, and RS's psarcs aren't listed without keys)
-        json.dump({"library_dirs": [args.songs]} if args.songs else {}, f)
-    cmd = [sys.executable, os.path.join(HERE, "stress", "updater.py"), args.updater_old, new_exe, args.updater_cli,
-           os.path.join(work, "updater"), "--case", "good", "--version", args.version]
-    if args.updater_click:
-        cmd += ["--click", args.updater_click]
-    if args.updater_nav:
-        cmd += ["--nav", args.updater_nav]
-    code, out = run(cmd, env={"QRS_EXE": args.updater_old, "QRS_DATA": data}, timeout=900)
-    ok = code == 0 and '"exe_is_new": true' in out and '"panics": []' in out
-    say("updater", "PASS" if ok else "FAIL", out.strip()[-400:])
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dist")
@@ -246,10 +222,6 @@ def main():
     default_songs = os.path.join(os.path.dirname(ROOT), "quickRS-testlib", "songs")
     ap.add_argument("--songs", default=default_songs if os.path.isdir(default_songs) else None)
     ap.add_argument("--no-linux", action="store_true")
-    ap.add_argument("--updater-old")
-    ap.add_argument("--updater-cli")
-    ap.add_argument("--updater-click")
-    ap.add_argument("--updater-nav")
     ap.add_argument("--allow-skip", action="store_true")
     args = ap.parse_args()
     dist = os.path.abspath(args.dist)
@@ -275,7 +247,6 @@ def main():
             if not args.songs:
                 say("selftest songs", "SKIP", "no --songs folder: the player isn't checked")
             check_selftest_windows(exe, args.songs, work)
-            check_updater(args, exe, work)
         else:
             say("selftest windows", "SKIP", "not on Windows (or no Windows zip)")
         appimage = os.path.join(dist, names["appimage"])

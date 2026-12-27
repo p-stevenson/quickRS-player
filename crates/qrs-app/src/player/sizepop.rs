@@ -1,9 +1,7 @@
-//! The tab's and the highway's size controls in one popover (new in quickRS, P54.6, D221). The toolbars used to
-//! carry three steppers each (the tab's zoom, bar width and string spacing; the highway's note speed, note size and
-//! camera) and a row of switches; now each toolbar has the RS Highway key, one quiet "Tab size" / "Highway" key and
-//! full screen. The key opens this card under it with the three steppers (− amount +, a click on the amount puts
-//! it back); a click outside it or Esc closes it. The tab's switches (compact rows, written as, chord names) and
-//! the highway's (low E at the bottom, chord names, background) live in Controls › View and on their keys.
+//! The tab's size controls in one popover (new in quickRS, P54.6, D221): the "Tab size" key on the tab's toolbar opens
+//! this card under it with three steppers, the zoom, the bar width and the string spacing (− amount +, a click on the
+//! amount puts it back); a click outside it or Esc closes it. The tab's switches (compact rows, written as, chord
+//! names) live in Controls › View and on their keys.
 
 use eframe::egui;
 use egui::{Align2, CursorIcon, Painter, Rect, Response, Sense, Ui, Vec2, pos2, vec2};
@@ -15,7 +13,6 @@ use qrs_ui::units::{px, snap};
 use qrs_ui::widgets::interact;
 
 use super::PlayerView;
-use super::highway::{CAMERAS, size_label};
 
 /// One stepper of the card: its name, what it does (the tip), its amount, the − and + keys' (tip, key, act) and
 /// what a click on the amount sends, with its tip.
@@ -38,9 +35,8 @@ const PILL_W: f32 = 132.0;
 const PILL_H: f32 = 26.0;
 const FOOT: f32 = 24.0;
 
-/// The key's label on the tab's toolbar and on the highway's.
+/// The key's label on the tab's toolbar.
 pub(super) const TAB_KEY: &str = "Tab size";
-pub(super) const HW_KEY: &str = "Highway size";
 
 /// The key's width for `label` (None: its icon and chevron alone).
 pub(super) fn key_w(ctx: &egui::Context, label: Option<&str>) -> f32 {
@@ -104,41 +100,9 @@ pub(super) fn card_rect(key: Rect, n: usize, bounds: Rect) -> Rect {
 }
 
 impl PlayerView {
-    /// The card's heading and rows: the highway's while it shows, else the tab's.
+    /// The card's heading and rows: the tab's.
     pub(super) fn size_rows(&self) -> (&'static str, Vec<Row>) {
         let pct = |v: f32| format!("{}%", (v * 100.0).round() as i64);
-        if self.hw_on {
-            let h = &self.highway;
-            return (
-                "HIGHWAY SIZE",
-                vec![
-                    Row {
-                        label: "Note speed",
-                        value: format!("{}%", h.speed_pct()),
-                        less: ("Slower notes", "", "hw_slower"),
-                        more: ("Faster notes", "", "hw_faster"),
-                        reset: "hw_speed_reset",
-                        reset_tip: "click: 100%",
-                    },
-                    Row {
-                        label: "Note size",
-                        value: size_label(h.size),
-                        less: ("Smaller notes (camera further)", "", "hw_smaller"),
-                        more: ("Bigger notes (camera closer)", "", "hw_bigger"),
-                        reset: "hw_size_reset",
-                        reset_tip: "click: 100% (RS's)",
-                    },
-                    Row {
-                        label: "Camera",
-                        value: CAMERAS[h.camera.min(CAMERAS.len() - 1)].to_string(),
-                        less: ("Steadier camera", "", "hw_steadier"),
-                        more: ("Livelier camera", "", "hw_livelier"),
-                        reset: "hw_camera_reset",
-                        reset_tip: "click: RS",
-                    },
-                ],
-            );
-        }
         (
             "TAB SIZE",
             vec![

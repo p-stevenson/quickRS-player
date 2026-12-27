@@ -27,7 +27,6 @@ use egui::{
     Align, Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2, ViewportBuilder, ViewportCommand,
     ViewportId, pos2, vec2,
 };
-use qrs_analysis::instrument::Instrument;
 use qrs_analysis::keyguess::{self, Key, KeyGuess, Mode};
 use qrs_analysis::spectrum::Spectra;
 use qrs_formats::model::{Arrangement, GUITAR_OPEN_MIDI};
@@ -554,8 +553,6 @@ pub struct NoteWidget {
     last_step: Instant,
     sp: Spectra,
     buf: Vec<f32>,
-    /// What the input plays (P32.5).
-    instrument: Instrument,
     note: Shown,
     deg: Shown,
     status: String,
@@ -655,7 +652,6 @@ impl Default for NoteWidget {
             last_step: Instant::now(),
             sp: Spectra::new(),
             buf: vec![0.0; 4096],
-            instrument: Instrument::Guitar,
             note: Shown::new(),
             deg: Shown::new(),
             status: String::new(),
@@ -748,7 +744,7 @@ impl NoteWidget {
                 st.save_config();
             }
         }
-        self.set_tuning(arr, st.instrument());
+        self.set_tuning(arr);
         self.set_song_key(arr, key);
         let now = Instant::now();
         if now >= self.next {
@@ -1580,31 +1576,18 @@ impl NoteWidget {
         self.draw(ui, r, &lay, &ctls);
     }
 
-    /// The neck's strings: the open part's tuning (a bass part's four strings), else a guitar in E standard. On a
-    /// bass (P32.5): a 5-string's low B under a bass part's four, and with no part the bass's own strings.
-    fn set_tuning(&mut self, arr: Option<&Arrangement>, inst: Instrument) {
+    /// The neck's strings: the open part's tuning (a bass part's four strings), else a guitar in E standard.
+    fn set_tuning(&mut self, arr: Option<&Arrangement>) {
         let strings = match arr {
-            Some(a) if a.is_bass => inst.strings_for(&a.open_string_midi()),
             Some(a) => a.open_string_midi(),
-            None if inst.is_bass() => inst.open_strings(),
             None => GUITAR_OPEN_MIDI.to_vec(),
         };
-        // (HOLD's and HEAT's chart notes go on the part's strings: over a 5-string's added low B, P53.1)
-        let off = arr.map_or(0, |a| strings.len().saturating_sub(a.open_string_midi().len()));
-        self.hold.off = off;
-        self.heat.off = off;
         if strings != self.strings {
             self.tuning = match arr {
                 Some(a) => a.tuning_name(),
-                None if inst.is_bass() => format!("{} in E Standard", inst.label()),
                 None => "E Standard".into(),
             };
             self.strings = strings;
-        }
-        if inst != self.instrument {
-            self.instrument = inst;
-            self.buf = vec![0.0; inst.pitch_window(48000)];
-            self.hist.clear();
         }
     }
 
@@ -1674,8 +1657,7 @@ impl NoteWidget {
                         .listen(|b| cap.latest(b).is_some(), rate, &self.strings, t);
                 }
                 if e.meters().level >= 0.002 && e.capture().latest(&mut self.buf).is_some() {
-                    let (hz, clarity) =
-                        qrs_analysis::instrument::pitch_for(self.instrument, &mut self.sp, &self.buf, rate);
+                    let (hz, clarity) = qrs_analysis::pitch::pitch(&mut self.sp, &self.buf, rate);
                     if hz > 0.0 && clarity >= 0.85 {
                         let m = 69.0 + 12.0 * (hz / 440.0).log2();
                         if self.midi.is_some_and(|x| (m - x).abs() > 0.6) {

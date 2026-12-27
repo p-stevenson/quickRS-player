@@ -1,6 +1,5 @@
 //! Home: the page the app opens on, the first page in the sidebar (port of rsplay/homeview.py). A Carry on card
-//! with the last song you played (Enter to play it again), your best runs of it and its last review (a click opens
-//! it), a row of recently played songs, and at its foot a quiet Settings key with a warning line only when
+//! with the last song you played (Enter to play it again), your best runs of it, a row of recently played songs, and at its foot a quiet Settings key with a warning line only when
 //! something stands in the way of playing (P54.6; it was a strip summing up every Settings page). Laid out in the
 //! Python app's whole pixels, as the library (`px`, `snap`).
 
@@ -22,7 +21,6 @@ use crate::library::{
     LibView, RANK_W, Req, View, caps, centerx, centery, draw_rank, draw_search, inflate, ipx, last_part,
     page_rects, pick_random, random_seed, rank_tip, scale, snap, song_rank, trunc_px, txt,
 };
-use crate::player::history::{self, Gist};
 use crate::state::AppState;
 
 fn local(t: f64) -> Option<chrono::DateTime<Local>> {
@@ -97,33 +95,20 @@ pub fn songs_note(st: &AppState) -> String {
     )
 }
 
-/// A part's newest saved run, for the Carry on card.
-#[derive(Clone)]
-struct LastReview {
-    at: f64,
-    acc: f64,
-    gist: Option<Gist>,
-}
-
 #[derive(Default)]
 pub struct HomeView {
     pub reqs: Vec<Req>,
     /// `Shelves` as of (the library's and the user data's versions, the day): working them out goes through every
     /// row (2-5 ms with ~3000), too much for every frame.
     shelves: Option<((u64, i32), Shelves)>,
-    /// The carry-on part's last review as of (its key, the reviews store's generation: `history::generation`).
-    review: Option<(String, u64, Option<LastReview>)>,
     /// The shelf's tab picked by hand: true for Good to start with (None: that one while little has been played).
     starters_tab: Option<bool>,
 }
 
 impl HomeView {
     fn shelves(&mut self, st: &AppState) -> Shelves {
-        // (the instrument too: Good to start with is a bass's songs on a bass, P53.2)
         let key = (
-            st.version.wrapping_mul(1_000_003)
-                ^ st.userdata.version
-                ^ ((st.instrument().is_bass() as u64) << 63),
+            st.version.wrapping_mul(1_000_003) ^ st.userdata.version,
             Local::now().num_days_from_ce(),
         );
         if let Some((k, s)) = &self.shelves
@@ -157,18 +142,13 @@ impl HomeView {
     /// Songs good to start with (D137): the easy ones (level 1-3 for your instrument), those not played yet or
     /// not yet played to 80% first, then by level, the same order all day.
     fn starters(st: &AppState, n: usize) -> Vec<usize> {
-        let bass = st.instrument().is_bass();
         let day = Local::now().num_days_from_ce() as u64;
         let mut v: Vec<(bool, u8, u64, usize)> = (0..st.groups.len())
             .filter(|&g| st.listed(g) && st.song(g).playable())
-            // (a part for your instrument: the bass exercises aren't a guitarist's first songs)
-            .filter(|&g| {
-                levels::part_letters(st.song(g))
-                    .iter()
-                    .any(|c| (*c == 'B') == bass)
-            })
+            // (a guitar part: the bass exercises aren't a guitarist's first songs)
+            .filter(|&g| levels::part_letters(st.song(g)).iter().any(|c| *c != 'B'))
             .filter_map(|g| {
-                let lv = levels::song_level(st.song(g), bass)?;
+                let lv = levels::song_level(st.song(g))?;
                 (lv <= levels::STARTER_MAX).then(|| {
                     let done = st
                         .userdata
@@ -255,7 +235,6 @@ impl HomeView {
                     }
                     Key::Enter => lv.go(st, View::All),
                     Key::F if modifiers.command => lv.go(st, View::All),
-                    Key::A if !modifiers.command => self.reqs.push(Req::Room),
                     Key::P if !recent.is_empty() => lv.open_picker(st, recent[0]),
                     Key::R if modifiers.command => self.random(lv, st),
                     _ => return false,
@@ -364,11 +343,6 @@ impl HomeView {
         } else {
             vec![(title.as_str(), false), ("Good to start with", true)]
         };
-        // after an update (P37.15, D148): the card asking whether to run the setup again, in the shelf's place
-        if st.whats_new {
-            self.draw_whats_new(ui, st, low);
-            return;
-        }
         // nothing to put on it (an empty library, or only songs waiting for keys): no shelf, its heading and
         // Random key over nothing looked broken under the welcome card (P53.2)
         if shelf.is_empty() && starters.is_empty() {
@@ -433,145 +407,6 @@ impl HomeView {
         }
     }
 
-    /// After an update (`whatsnew`): this version is here, what's new, and Run setup / Not now / Don't ask again.
-    fn draw_whats_new(&mut self, ui: &Ui, st: &mut AppState, r: Rect) {
-        use crate::whatsnew;
-        let p = ui.painter().clone();
-        let th = t();
-        let ctx = st.ctx.clone();
-        paint::card(&p, r, 24.0, false);
-        let pad = px(28.0);
-        let (x, y) = (r.min.x + pad, r.min.y + px(24.0));
-        let gap = px(36.0);
-        let lw = ((r.width() - 2.0 * pad - gap) * 0.48).max(px(300.0));
-        caps(&p, "NEW VERSION", pos2(x, y), 12.0, Align2::LEFT_TOP, None);
-        let head = format!("quickRS {} is here", crate::update::Version::current());
-        let hr = text::draw(
-            &p,
-            &head,
-            pos2(x, y + px(22.0)),
-            Align2::LEFT_TOP,
-            Style::new(26.0, 800, th.text),
-            Some(lw),
-        );
-        // (after Don't ask again: the notes, without Run setup; P54.39c, D597)
-        let setup = whatsnew::offers_setup(&st.config);
-        let from = whatsnew::notes_from(&st.config);
-        let since = from.as_ref().map(|f| format!(" since {f}")).unwrap_or_default();
-        let words = if setup {
-            format!(
-                "Here's what changed{since}. Run the setup again to go through it? Your songs, scores and settings stay as they are."
-            )
-        } else {
-            format!("Here's what changed{since}. Your songs, scores and settings stay as they are.")
-        };
-        let wst = Style::new(14.0, 600, th.text_2);
-        let mut ly = hr.max.y + px(10.0);
-        let word_lines: Vec<String> = text::wrap(&ctx, &words, wst, lw).into_iter().take(4).collect();
-        let bh = px(44.0);
-        // this version's headline (`whatsnew::HEADLINES`): a sentence under the title, only where the card is tall
-        // enough for it, the words and the keys (a short window keeps the card as it was)
-        if let Some(h) = whatsnew::headline(&crate::update::Version::current()) {
-            let hst = Style::new(16.0, 700, th.text);
-            let lines = text::wrap(&ctx, h, hst, lw);
-            let need = lines.len() as f32 * (text::line_height(&ctx, hst) + px(2.0))
-                + px(8.0)
-                + word_lines.len() as f32 * (text::line_height(&ctx, wst) + px(2.0))
-                + px(12.0);
-            if lines.len() <= 3 && ly + need <= r.max.y - px(22.0) - bh {
-                for l in &lines {
-                    ly = text::draw(&p, l, pos2(x, ly), Align2::LEFT_TOP, hst, None).max.y + px(2.0);
-                }
-                ly += px(8.0);
-            }
-        }
-        for l in &word_lines {
-            ly = text::draw(&p, l, pos2(x, ly), Align2::LEFT_TOP, wst, None).max.y + px(2.0);
-        }
-        // the keys: Run setup (the main one), Not now, Don't ask again
-        let by = (r.max.y - px(22.0) - bh).max(ly + px(12.0));
-        let mut bx = x;
-        let keys: &[(&str, &str, bool)] = if setup {
-            &[
-                ("Run setup", "setup", true),
-                ("Not now", "later", false),
-                ("Don't ask again", "never", false),
-            ]
-        } else {
-            &[("Got it", "seen", true)]
-        };
-        for &(label, what, main) in keys {
-            let bw = button_width(&ctx, label, "", 14.0, false);
-            let br = Rect::from_min_size(pos2(bx, by), vec2(bw, bh));
-            if button(
-                ui,
-                br,
-                ("home-whatsnew", what),
-                label,
-                "",
-                ButtonStyle {
-                    size: 14.0,
-                    r: Some(14.0),
-                    primary: main,
-                    plain: what == "never",
-                    ..Default::default()
-                },
-            )
-            .clicked()
-            {
-                whatsnew::answer(&mut st.config, what);
-                st.whats_new = false;
-                st.save_config();
-                if what == "setup" {
-                    self.reqs.push(Req::Setup);
-                }
-            }
-            bx = br.max.x + px(12.0);
-        }
-        // what's new, at the right
-        let x2 = x + lw + gap;
-        let w2 = r.max.x - pad - x2;
-        if w2 < px(200.0) {
-            return;
-        }
-        caps(&p, "WHAT'S NEW", pos2(x2, y), 12.0, Align2::LEFT_TOP, None);
-        let ist = Style::new(14.0, 600, th.text);
-        let mut iy = y + px(26.0);
-        // every version's lines since the one updated from, newest first, each under its number when there are
-        // several (P54.39c, D597; the NAM line only where NAM is built in, D80)
-        let notes = whatsnew::notes_since(from.as_ref(), &crate::update::Version::current());
-        let several = notes.len() > 1;
-        'all: for (v, items) in notes {
-            if several {
-                if iy + px(20.0) > r.max.y - px(14.0) {
-                    break;
-                }
-                caps(
-                    &p,
-                    &format!("VERSION {v}"),
-                    pos2(x2, iy),
-                    10.0,
-                    Align2::LEFT_TOP,
-                    None,
-                );
-                iy += px(18.0);
-            }
-            for item in items {
-                let lines = text::wrap(&ctx, item, ist, w2 - px(18.0));
-                if iy + lines.len() as f32 * px(20.0) > r.max.y - px(14.0) {
-                    break 'all;
-                }
-                p.circle_filled(pos2(x2 + px(4.0), iy + px(10.0)), px(3.0), th.accent);
-                for l in &lines {
-                    iy = text::draw(&p, l, pos2(x2 + px(18.0), iy), Align2::LEFT_TOP, ist, None)
-                        .max
-                        .y;
-                }
-                iy += px(8.0);
-            }
-        }
-    }
-
     /// The last song you played: a big cover, title, part and tuning, your best and when you played it, Play and
     /// Pick a part; your best runs of that part in a screen at the right.
     fn draw_carry_on(&mut self, ui: &Ui, lv: &mut LibView, st: &mut AppState, r: Rect, g: usize) {
@@ -598,15 +433,7 @@ impl HomeView {
         let ids = st.ids(g);
         let runs_w = trunc_px((300.0 * scale()).min(ipx(r.width()) * 0.28));
         let runs = Rect::from_min_size(pos2(r.max.x - pad - runs_w, r.min.y + pad), vec2(runs_w, size));
-        if self.draw_best_runs(ui, st, runs, &ids, &arr.name) {
-            // the last review, as E on that song
-            st.config.set("last_arrangement", arr.name.to_lowercase());
-            lv.view = View::All;
-            self.reqs.push(Req::Review {
-                g,
-                part: arr.key.clone(),
-            });
-        }
+        self.draw_best_runs(ui, st, runs, &ids, &arr.name);
         let x = art_r.max.x + px(32.0);
         let tw = runs.min.x - px(32.0) - x;
         // the middle column, centred top to bottom
@@ -786,50 +613,8 @@ impl HomeView {
         }
     }
 
-    /// The newest saved run of a song's part (reviews.json, P29.3): when, its accuracy, its review's gist. From the
-    /// reviews store in memory, read on a thread at start (P54.39c, D591: it was parsed here, on the UI thread, which
-    /// held Home up by a second with a big file); asked again only when the song, the part or the store changes.
-    /// Nothing while the store is still being read (a repaint is asked for).
-    fn last_review(&mut self, st: &AppState, ids: &[String], part: &str) -> Option<LastReview> {
-        let path = st.data.root.join("reviews.json");
-        let key = format!("{}|{part}", ids.join(","));
-        let Some(stamp) = history::generation(&path) else {
-            st.ctx
-                .request_repaint_after(std::time::Duration::from_millis(100));
-            return self.review.as_ref().and_then(|r| r.2.clone());
-        };
-        if let Some((k, g, r)) = &self.review
-            && *k == key
-            && *g == stamp
-        {
-            return r.clone();
-        }
-        let mut newest: Option<LastReview> = None;
-        for id in ids {
-            match history::peek_newest(&path, &format!("{id}|{part}")) {
-                None => {
-                    // (being written this moment: next frame)
-                    st.ctx.request_repaint_after(std::time::Duration::from_millis(50));
-                    return self.review.as_ref().and_then(|r| r.2.clone());
-                }
-                Some(Some(run)) if newest.as_ref().is_none_or(|n| run.at > n.at) => {
-                    newest = Some(LastReview {
-                        at: run.at,
-                        acc: run.acc,
-                        gist: run.gist,
-                    })
-                }
-                Some(_) => {}
-            }
-        }
-        let r = newest;
-        self.review = Some((key, stamp, r.clone()));
-        r
-    }
-
-    /// The part's screen at the right: your best three runs at the top (score, when, a bar of its accuracy), and
-    /// from about the middle down the last review in a few lines (P34.6), a click opening it. True when clicked.
-    fn draw_best_runs(&mut self, ui: &Ui, st: &AppState, r: Rect, ids: &[String], part: &str) -> bool {
+    /// The part's screen at the right: your best three runs (score, when, a bar of its accuracy).
+    fn draw_best_runs(&mut self, ui: &Ui, st: &AppState, r: Rect, ids: &[String], part: &str) {
         let p = ui.painter().clone();
         let th = t();
         paint::display(&p, r, Some(20.0), 5.0);
@@ -843,42 +628,9 @@ impl HomeView {
             Align2::LEFT_TOP,
             Some(w),
         );
-        // the last review's lines (text, size, weight, colour), wrapped
-        let last = self.last_review(st, ids, part);
-        let mut rows: Vec<(String, f32, u16, egui::Color32)> = Vec::new();
-        match &last {
-            Some(lr) => {
-                for (i, l) in history::gist_lines(lr.acc, lr.gist.as_ref()).iter().enumerate() {
-                    let (size, weight, col) = match i {
-                        0 => (14.0, 800, th.text),
-                        1 => (13.0, 600, th.text_2),
-                        _ => (13.0, 500, th.caption),
-                    };
-                    for w in text::wrap(&st.ctx, l, Style::new(size, weight, col), wrap_w) {
-                        rows.push((w, size, weight, col));
-                    }
-                }
-            }
-            None => {
-                for w in text::wrap(
-                    &st.ctx,
-                    "Finish a run and press Review (E) to see where to practise.",
-                    Style::new(13.0, 500, th.caption),
-                    wrap_w,
-                ) {
-                    rows.push((w, 13.0, 500, th.caption));
-                }
-            }
-        }
-        let row_h = |size: f32| px(if size >= 14.0 { 20.0 } else { 18.0 });
-        let head_h = px(16.0) + px(8.0);
-        let bottom = r.max.y - px(14.0);
-        let need = head_h + rows.iter().map(|x| row_h(x.1)).sum::<f32>();
-        let rev_y = snap((bottom - need).min(r.min.y + r.height() * 0.55)).max(r.min.y + px(96.0));
-        // the best runs, compact, above it
         let top = st.userdata.top(ids, part);
         let mut y = r.min.y + px(16.0) + px(16.0) + px(10.0);
-        let runs_end = rev_y - px(10.0);
+        let runs_end = r.max.y - px(14.0);
         if top.is_empty() {
             for line in text::wrap(
                 &st.ctx,
@@ -947,40 +699,6 @@ impl HomeView {
             }
             y += px(30.0);
         }
-        // the last review
-        let area = Rect::from_min_max(
-            pos2(r.min.x + px(8.0), rev_y - px(8.0)),
-            pos2(r.max.x - px(8.0), r.max.y - px(6.0)),
-        );
-        let resp = last.as_ref().map(|_| {
-            interact(ui, area, "home-review", Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)
-        });
-        let hovered = resp.as_ref().is_some_and(|r| r.hovered());
-        let clicked = resp.as_ref().is_some_and(|r| r.clicked());
-        let cr = caps(&p, "LAST REVIEW", pos2(x, rev_y), 11.0, Align2::LEFT_TOP, Some(w));
-        if let Some(lr) = &last {
-            let when = played_when(lr.at);
-            txt(
-                &p,
-                when.trim_start_matches("played "),
-                pos2(x + w, rev_y),
-                12.0,
-                if hovered { th.accent_ink } else { th.caption },
-                500,
-                Align2::RIGHT_TOP,
-                Some((x + w - cr.max.x - px(12.0)).max(0.0)),
-            );
-        }
-        let mut y = rev_y + head_h;
-        for (i, (line, size, weight, col)) in rows.iter().enumerate() {
-            if ipx(y + row_h(*size)) > ipx(bottom + px(4.0)) {
-                break;
-            }
-            let col = if i == 0 && hovered { th.accent_ink } else { *col };
-            txt(&p, line, pos2(x, y), *size, col, *weight, Align2::LEFT_TOP, None);
-            y += row_h(*size);
-        }
-        clicked
     }
 
     fn draw_welcome(&mut self, ui: &Ui, lv: &mut LibView, st: &mut AppState, r: Rect) {
@@ -1028,21 +746,14 @@ impl HomeView {
             .max
             .y;
         }
-        // the newcomer's way in (P37.6b, D136): the lessons when the build has them, else the easy songs
-        let lessons = cfg!(feature = "lessons") && !st.lessons.is_empty();
-        // (P37.6a: named for what you play)
-        let noun = st.instrument().noun();
-        let (new_label, new_view) = if lessons {
-            (format!("New to {noun}? Start with Lessons"), View::Lessons)
-        } else {
-            (format!("New to {noun}? Start with easy songs"), View::Level(0))
-        };
+        // the newcomer's way in (P37.6b, D136): the easy songs
+        let (new_label, new_view) = ("New to guitar? Start with easy songs", View::Level(0));
         // no songs at all: the main key adds a folder of them (P54.7), not easy songs there aren't
         let empty = st.songs.is_empty() && !st.scanning();
         let new_label = if empty {
             "Add a folder of songs…"
         } else {
-            new_label.as_str()
+            new_label
         };
         let bh = px(52.0);
         let by = r.max.y - px(30.0) - bh;
@@ -1283,7 +994,7 @@ impl HomeView {
                 ),
                 None => "no score yet".into(),
             };
-            let btxt = match levels::song_level(&e, st.instrument().is_bass()) {
+            let btxt = match levels::song_level(&e) {
                 Some(lv_) if start => format!("{} {lv_}/10  ·  {btxt}", qrs_library::PartLevel::word(lv_)),
                 _ => btxt,
             };
@@ -1347,9 +1058,8 @@ pub fn shot_warning(on: bool) {
 /// input or output (or one that failed), no song folder. None when all is well (songs waiting for keys have their own
 /// line by the heading).
 fn warning(st: &AppState) -> Option<(String, &'static str)> {
-    let noun = st.instrument().noun();
     if SHOT_WARNING.load(std::sync::atomic::Ordering::Relaxed) {
-        return Some((format!("No {noun} input: pick one in Settings › Sound"), "sound"));
+        return Some(("No guitar input: pick one in Settings › Sound".into(), "sound"));
     }
     let Some(a) = &st.audio else {
         return Some((
@@ -1359,9 +1069,9 @@ fn warning(st: &AppState) -> Option<(String, &'static str)> {
     };
     let s = a.engine.status();
     let audio = if let Some(e) = &s.input_error {
-        Some(format!("No {noun} input: {e}"))
+        Some(format!("No guitar input: {e}"))
     } else if s.input.is_none() {
-        Some(format!("No {noun} input: pick one in Settings \u{203a} Sound"))
+        Some("No guitar input: pick one in Settings \u{203a} Sound".into())
     } else if let Some(e) = &s.output_error {
         Some(format!("No sound out: {e}"))
     } else if s.silent_output {

@@ -392,23 +392,6 @@ impl LevelWatch {
 
 /// The open strings in E standard (MIDI), low to high, and their names.
 pub const OPEN: [i32; 6] = [40, 45, 50, 55, 59, 64];
-pub const OPEN_NAMES: [&str; 6] = ["E", "A", "D", "G", "B", "e"];
-
-/// A bass's open strings (P36.6): E1 A1 D2 G2, and a 5-string's low B0 first.
-pub const OPEN_BASS: [i32; 4] = [28, 33, 38, 43];
-pub const OPEN_BASS5: [i32; 5] = [23, 28, 33, 38, 43];
-pub const OPEN_BASS_NAMES: [&str; 4] = ["E", "A", "D", "G"];
-pub const OPEN_BASS5_NAMES: [&str; 5] = ["B", "E", "A", "D", "G"];
-
-/// The open strings (MIDI, low to high) and their names for what's played.
-pub fn open_strings(inst: qrs_analysis::instrument::Instrument) -> (&'static [i32], &'static [&'static str]) {
-    use qrs_analysis::instrument::Instrument;
-    match inst {
-        Instrument::Guitar => (&OPEN, &OPEN_NAMES),
-        Instrument::Bass5 => (&OPEN_BASS5, &OPEN_BASS5_NAMES),
-        _ => (&OPEN_BASS, &OPEN_BASS_NAMES),
-    }
-}
 
 /// The tunings the note check offers when no song is open (P54.39d, D611): (name, offsets per string, low to high).
 pub const TUNINGS: [(&str, [i32; 6]); 4] = [
@@ -430,17 +413,12 @@ pub struct CheckStrings {
 }
 
 /// The open strings to check: the open song's part's tuning with its capo (an open string under a capo sounds the
-/// capo's fret) when it's for what's played (a bass part on a bass, a guitar part on a guitar), else `TUNINGS[pick]`.
-pub fn check_strings(
-    inst: qrs_analysis::instrument::Instrument,
-    song: Option<(&[i32], i32, bool)>,
-    pick: usize,
-) -> CheckStrings {
+/// capo's fret) when it's a guitar part, else `TUNINGS[pick]`.
+pub fn check_strings(song: Option<(&[i32], i32, bool)>, pick: usize) -> CheckStrings {
     use qrs_formats::model::{note_name, tuning_name};
-    let bass = inst.is_bass();
     let (offs, capo, name, from_song) = match song {
-        Some((t, capo, is_bass)) if is_bass == bass => {
-            let mut name = tuning_name(t, bass);
+        Some((t, capo, is_bass)) if !is_bass => {
+            let mut name = tuning_name(t, false);
             if capo > 0 {
                 name = format!("{name}, capo {capo}");
             }
@@ -456,27 +434,20 @@ pub fn check_strings(
             (o.to_vec(), 0, name, false)
         }
     };
-    let base: &[i32] = if bass { &OPEN_BASS } else { &OPEN };
-    let part: Vec<i32> = base
+    let midi: Vec<i32> = OPEN
         .iter()
         .enumerate()
         .map(|(i, m)| m + offs.get(i).copied().unwrap_or(0) + capo)
         .collect();
-    let midi = inst.strings_for(&part);
     let mut names: Vec<String> = midi.iter().map(|&m| note_name(m).to_string()).collect();
     // (a guitar's top string in small letters when it's the low one's note: "E A D G B e")
-    if !bass && names.len() == 6 && names[5] == names[0] {
+    if names.len() == 6 && names[5] == names[0] {
         names[5] = names[5].to_lowercase();
     }
-    let what = match inst {
-        qrs_analysis::instrument::Instrument::Bass5 => "5-string bass in ",
-        qrs_analysis::instrument::Instrument::Bass => "bass in ",
-        qrs_analysis::instrument::Instrument::Guitar => "",
-    };
     CheckStrings {
         midi,
         names,
-        label: format!("OPEN STRINGS, {what}{name}").to_uppercase(),
+        label: format!("OPEN STRINGS, {name}").to_uppercase(),
         from_song,
     }
 }
@@ -554,13 +525,12 @@ mod tests {
     /// P54.39d (D611): the open strings follow the open song's tuning and capo, else the tuning picked.
     #[test]
     fn open_strings_follow_the_songs_tuning_and_capo() {
-        use qrs_analysis::instrument::Instrument;
-        let e = check_strings(Instrument::Guitar, None, 0);
+        let e = check_strings(None, 0);
         assert_eq!(e.midi, OPEN.to_vec());
         assert_eq!(e.names, ["E", "A", "D", "G", "B", "e"]);
         assert_eq!(e.label, "OPEN STRINGS, E STANDARD");
         // Eb standard picked: every string a semitone down, and an Eb heard lights the low string
-        let eb = check_strings(Instrument::Guitar, None, 1);
+        let eb = check_strings(None, 1);
         assert_eq!(eb.midi, vec![39, 44, 49, 54, 58, 63]);
         assert_eq!(open_string_of(&eb.midi, 39.1), Some(0));
         assert_eq!(open_string_of(&e.midi, 39.1), None);
@@ -568,17 +538,13 @@ mod tests {
         assert_eq!(eb.names[5], "eb");
         // the song open: drop D with a capo on 2 (the open strings sound the capo's fret)
         let dd = [-2, 0, 0, 0, 0, 0];
-        let s = check_strings(Instrument::Guitar, Some((&dd, 2, false)), 1);
+        let s = check_strings(Some((&dd, 2, false)), 1);
         assert!(s.from_song);
         assert_eq!(s.midi, vec![40, 47, 52, 57, 61, 66]);
         assert_eq!(s.label, "OPEN STRINGS, DROP D, CAPO 2");
         // a bass part on a guitar is passed over (the pick stands)
-        let b = check_strings(Instrument::Guitar, Some((&[-1; 4], 0, true)), 0);
+        let b = check_strings(Some((&[-1; 4], 0, true)), 0);
         assert!(!b.from_song && b.midi == OPEN.to_vec());
-        // a 5-string with a 4-string part in Eb: the low B a semitone down too
-        let b5 = check_strings(Instrument::Bass5, Some((&[-1; 4], 0, true)), 0);
-        assert_eq!(b5.midi, vec![22, 27, 32, 37, 42]);
-        assert_eq!(b5.label, "OPEN STRINGS, 5-STRING BASS IN EB STANDARD");
     }
 
     #[test]
@@ -683,12 +649,6 @@ mod tests {
         assert_eq!(open_string(52.0), None); // a fretted note
         assert_eq!(open_string(45.6), None); // too far off
         assert!(notes_words(6, true).starts_with("Every string"));
-        // a bass: E1 A1 D2 G2, a 5-string's low B0 too
-        use qrs_analysis::instrument::Instrument;
-        let (b, names) = open_strings(Instrument::Bass);
-        assert_eq!((b, names.len()), (&OPEN_BASS[..], 4));
-        assert_eq!(open_string_of(b, 28.2), Some(0));
-        assert_eq!(open_string_of(open_strings(Instrument::Bass5).0, 23.1), Some(0));
         assert_eq!(notes_words_of(4, 4, true), notes_words(6, true));
         assert!(notes_words(0, false).starts_with("Play each"));
     }

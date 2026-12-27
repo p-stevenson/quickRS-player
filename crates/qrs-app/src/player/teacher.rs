@@ -774,7 +774,6 @@ mod tests {
         use super::super::dock::{Page, open_key};
         // (the keys a config.json may already hold)
         assert_eq!(open_key(Page::Tab, DOCK_ID), "tab_full_teacher");
-        assert_eq!(open_key(Page::Highway, DOCK_ID), "hw_full_teacher");
         assert!(!DOCK_TITLE.is_empty() && !DOCK_TITLE.contains("Rocksmith"));
     }
 }

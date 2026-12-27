@@ -6,14 +6,13 @@
 //!   quickrs-cli json song --arr lead [-o chart.json] [--indent 2]
 //!
 //!   quickrs-cli feedpak song.psarc [-o OUT.feedpak] [--song-key KEY] [--dir]
-//!   quickrs-cli lessons check [lesson.json ...] [--no-builtin] [--config C] [--dir D] [--index I]
 //!   quickrs-cli sections song --arr rhythm [--spans "a-b,c-d"] [--novel a-b] [--bars]
 //!   quickrs-cli take take.wav song --arr lead --from A --to B [--speed S] [--offset-ms N] [--json out.json]
 //!   quickrs-cli take-check song --arr lead --from A --to B [--tone dry|clean|...] [--out-dir D]
 //!   quickrs-cli transcribe recording.wav [--from s] [--to s]
 //!   quickrs-cli jam render [-o DIR] [--key A --scale natural-minor --chords "i VI III VII" --bpm N] / jam scale
 //!   quickrs-cli nam info|bench|render capture.nam [--ir cab.wav] / nam standard test.nam
-//!   quickrs-cli sums quickRS-0.2.0-windows-x64.zip [more.zip ...] [-o SHA256SUMS.txt] [--sign release-key.p8]
+//!   quickrs-cli sums quickRS-0.2.0-windows-x64.zip [more.zip ...] [-o SHA256SUMS.txt]
 //!   quickrs-cli release-key new release-key.p8   (once: the key that signs releases; prints its public half)
 //!   quickrs-cli keys [--find [FILE ...]] [--save] [--check]
 //!
@@ -40,8 +39,6 @@ mod corpus_cmd;
 #[cfg(feature = "dev")]
 mod idle_cmd;
 mod jam_cmd;
-#[cfg(feature = "lessons")]
-mod lessons_cmd;
 mod library_cmd;
 #[cfg(feature = "dev")]
 mod listen_cmd;
@@ -176,10 +173,6 @@ enum Cmd {
     Chordname(chordname_cmd::Args),
     /// Scan the library folders like the app (psarc and feedpak), group duplicates, report
     Library(library_cmd::Args),
-    /// Lessons: check every item against the library (song, part, stretch, phrase, scale shape)
-    #[cfg(feature = "lessons")]
-    #[command(subcommand)]
-    Lessons(lessons_cmd::Cmd),
     /// Convert one .psarc song to a feedpak (spec 1.19.0): every part with its difficulty ladder, the audio
     /// rewrapped losslessly, preview, lyrics, cover. Port of `python -m rsfeedpak convert`.
     Feedpak {
@@ -228,7 +221,7 @@ enum Cmd {
         check: bool,
         files: Vec<PathBuf>,
     },
-    /// Write SHA256SUMS.txt for release assets (the updater checks each download against it, P20.1):
+    /// Write SHA256SUMS.txt for release assets:
     /// `<sha256 hex>  <file name>` per line, sha256sum's format
     Sums {
         /// the files (the release's zips)
@@ -237,16 +230,6 @@ enum Cmd {
         /// where to write it (default: SHA256SUMS.txt next to the first file; "-" prints it)
         #[arg(short, long)]
         output: Option<PathBuf>,
-        /// also sign it with this key (`release-key new` made it): writes SHA256SUMS.txt.sig beside it, which builds
-        /// made with QUICKRS_UPDATE_PUBKEY require before they update (D411)
-        #[arg(long, value_name = "KEYFILE")]
-        sign: Option<PathBuf>,
-    },
-    /// Make the key that signs releases (once; keep the file private, never in a repo): `release-key new FILE`
-    ReleaseKey {
-        /// "new"
-        action: String,
-        file: PathBuf,
     },
 }
 
@@ -569,11 +552,8 @@ fn load(
 }
 
 fn run(cli: Cli) -> anyhow::Result<()> {
-    if let Cmd::Sums { files, output, sign } = &cli.command {
-        return cmd_sums(files, output.as_deref(), sign.as_deref());
-    }
-    if let Cmd::ReleaseKey { action, file } = &cli.command {
-        return cmd_release_key(action, file);
+    if let Cmd::Sums { files, output } = &cli.command {
+        return cmd_sums(files, output.as_deref());
     }
     if let Cmd::Keys {
         find,
@@ -701,8 +681,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Devices(args) => audio_cmds::devices(args),
         Cmd::Play(args) => audio_cmds::play(&keys, args),
         Cmd::Library(args) => library_cmd::run(&keys, args),
-        #[cfg(feature = "lessons")]
-        Cmd::Lessons(c) => lessons_cmd::run(&keys, c),
         #[cfg(feature = "dev")]
         Cmd::Board(args) => board_cmd::run(&keys, args),
         Cmd::Nam(args) => nam_cmd::run(args),
@@ -737,7 +715,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         #[cfg(feature = "dev")]
         Cmd::Chordname(args) => chordname_cmd::run(&args),
         Cmd::VerifyLibrary(args) => verify::run(&keys, args),
-        Cmd::Sums { .. } | Cmd::Keys { .. } | Cmd::ReleaseKey { .. } => Ok(()), // (done before the keys are read: a release machine has none)
+        Cmd::Sums { .. } | Cmd::Keys { .. } => Ok(()), // (done before the keys are read: a release machine has none)
     }
 }
 
@@ -814,8 +792,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// SHA256SUMS.txt for a release (the format `qrs-app`'s update.rs `parse_sums` reads).
-fn cmd_sums(files: &[PathBuf], output: Option<&Path>, sign: Option<&Path>) -> anyhow::Result<()> {
+/// SHA256SUMS.txt for a release (sha256sum's format).
+fn cmd_sums(files: &[PathBuf], output: Option<&Path>) -> anyhow::Result<()> {
     use sha2::{Digest, Sha256};
     let mut text = String::new();
     for f in files {
@@ -843,56 +821,5 @@ fn cmd_sums(files: &[PathBuf], output: Option<&Path>, sign: Option<&Path>) -> an
     };
     std::fs::write(&out, &text)?;
     println!("wrote {} ({} files)", out.display(), files.len());
-    if let Some(key) = sign {
-        let pkcs8 = std::fs::read(key).map_err(|e| anyhow::anyhow!("{}: {e}", key.display()))?;
-        let pair = ring::signature::Ed25519KeyPair::from_pkcs8(&pkcs8)
-            .map_err(|_| anyhow::anyhow!("{} isn't a key `release-key new` made", key.display()))?;
-        let sig: String = pair
-            .sign(text.as_bytes())
-            .as_ref()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let mut sig_path = out.as_os_str().to_owned();
-        sig_path.push(".sig");
-        std::fs::write(
-            &sig_path,
-            format!(
-                "{sig}
-"
-            ),
-        )?;
-        println!("signed: {}", Path::new(&sig_path).display());
-    }
-    Ok(())
-}
-
-/// The release-signing key (D411): a new Ed25519 key in a PKCS#8 file, its public half printed for
-/// QUICKRS_UPDATE_PUBKEY.
-fn cmd_release_key(action: &str, file: &Path) -> anyhow::Result<()> {
-    use ring::signature::KeyPair as _;
-    anyhow::ensure!(
-        action == "new",
-        "release-key: only \"new\" (release-key new FILE)"
-    );
-    anyhow::ensure!(
-        !file.exists(),
-        "{} is there already: not overwritten",
-        file.display()
-    );
-    let rng = ring::rand::SystemRandom::new();
-    let pkcs8 =
-        ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| anyhow::anyhow!("no key made"))?;
-    let pair = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
-        .map_err(|_| anyhow::anyhow!("bad key"))?;
-    std::fs::write(file, pkcs8.as_ref())?;
-    let public: String = pair
-        .public_key()
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    println!("wrote {} (private: keep it out of every repo)", file.display());
-    println!("QUICKRS_UPDATE_PUBKEY={public}");
     Ok(())
 }

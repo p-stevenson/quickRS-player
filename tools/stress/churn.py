@@ -3,9 +3,9 @@
   python churn.py [--rounds 6] [--song "The Scientist"]
 
 Each round: 120 resizes in a row (one a frame, 640x400 .. 2560x1440, random), each theme, text sizes 50..300,
-full screen on / off (F11), tab / highway (V), the full-screen tab with its dock (F) and its panels folded and
+full screen on / off (F11), the full-screen tab with its dock (F) and its panels folded and
 unfolded (clicks on the dock's pills and fold handles where the shot puts them), compact rows (C), lyrics (Y), the
-settings sheet (F2) at each size, the amp room (A) and back, the device pulled out and plugged back in. Between
+settings sheet (F2) at each size, the device pulled out and plugged back in. Between
 rounds: memory, handles, threads, GPU memory. Frame times from QUICKRS_FRAMES=all. Pass: no panic, alive, GPU
 and private memory flat across rounds (a texture leak grows them), the worst frame reported.
 """
@@ -68,7 +68,7 @@ def main():
             for ts in (50, 75, 125, 150, 200, 300, 100) if "text" in on else ():
                 app.cmd(f"textsize {ts}")
                 app.cmd("wait 120")
-            for key in ("F11", "V", "F", "C", "Y", "F", "V", "F", "F", "F11", "C", "Y") if "keys" in on else ():
+            for key in ("F11", "F", "C", "Y", "F", "F11", "C", "Y") if "keys" in on else ():
                 app.cmd(f"key {key}")
                 app.cmd("wait 250")
             # the full-screen dock: fold / unfold its panels by clicking around its corner (where it stacks)

@@ -1,5 +1,4 @@
-//! What the guitar input is doing, for the home screen's AMP ROOM button and the amp room's strip (PLAN.md P22.1,
-//! P22.2): its level on a VU needle with real ballistics, the peak lamp, and the note played (the tuner's pitch
+//! What the guitar input is doing, for the guitar setup: its level on a VU needle with real ballistics, the peak lamp, and the note played (the tuner's pitch
 //! reading, as the player's). New code (no Python source).
 
 use crate::calibrate::db;
@@ -39,8 +38,6 @@ pub struct Listen {
     last: Option<Instant>,
     /// Screenshots: a level and note to show instead of the input's.
     fake: Option<(f32, f64)>,
-    /// What the input plays (P32.5): a bass's notes are read lower, over a longer window.
-    instrument: qrs_analysis::instrument::Instrument,
 }
 
 impl Default for Listen {
@@ -61,7 +58,6 @@ impl Default for Listen {
             lamp_until: None,
             last: None,
             fake: None,
-            instrument: qrs_analysis::instrument::Instrument::Guitar,
         }
     }
 }
@@ -82,15 +78,6 @@ impl Listen {
         self.hold_db = level_db + 11.0;
         self.needle = vu_pos(level_db);
         self.midi = Some(midi);
-    }
-
-    /// The instrument the input plays (a guitar unless set).
-    pub fn set_instrument(&mut self, inst: qrs_analysis::instrument::Instrument) {
-        if inst != self.instrument {
-            self.instrument = inst;
-            self.buf = vec![0.0; inst.pitch_window(48000)];
-            self.hist.clear();
-        }
     }
 
     /// Read the input (once a frame it's drawn). Returns whether it's live: sound coming in or the needle still
@@ -132,8 +119,7 @@ impl Listen {
             self.pitch_at = Some(now);
             let rate = e.capture().rate();
             if e.capture().latest(&mut self.buf).is_some() {
-                let (hz, clarity) =
-                    qrs_analysis::instrument::pitch_for(self.instrument, &mut self.sp, &self.buf, rate);
+                let (hz, clarity) = qrs_analysis::pitch::pitch(&mut self.sp, &self.buf, rate);
                 if hz > 0.0 && clarity > 0.85 {
                     self.hist.push_back(69.0 + 12.0 * (hz / 440.0).log2());
                     while self.hist.len() > 5 {
@@ -169,22 +155,6 @@ impl Listen {
     pub fn lamp(&self) -> bool {
         self.lamp_until.is_some_and(|t| Instant::now() < t)
     }
-
-    /// Too loud: the lamp lit by a clip or a peak near full scale.
-    pub fn hot(&self) -> bool {
-        self.lamp()
-    }
-
-    /// The note heard: (name, octave, cents), e.g. ("E", 2, 3).
-    pub fn note(&self) -> Option<(String, i32, i32)> {
-        let m = self.midi?;
-        let r = m.round() as i32;
-        Some((
-            qrs_formats::model::note_name(r).to_string(),
-            r.div_euclid(12) - 1,
-            ((m - m.round()) * 100.0).round() as i32,
-        ))
-    }
 }
 
 #[cfg(test)]
@@ -215,8 +185,5 @@ mod tests {
     fn no_input_is_still() {
         let mut l = Listen::default();
         assert!(!l.update(None));
-        assert!(l.note().is_none());
-        l.stage(-20.0, 40.03, false);
-        assert_eq!(l.note(), Some(("E".to_string(), 2, 3)));
     }
 }

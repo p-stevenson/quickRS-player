@@ -10,7 +10,7 @@
 //!   while paused, and a seek back to a phrase whose level is waiting, are applied at once (`dd_rechart`). Nothing
 //!   here runs on the audio thread.
 //! - Each phrase iteration played through from its start is a pass (`dd_tick`), counted once its last notes are
-//!   judged. Passes aren't counted without a guitar, in note by note, in a take, in continuous mode, or inside a
+//!   judged. Passes aren't counted without a guitar, in note by note, or inside a
 //!   loop while "Step up after clean loops" is on: that ladder owns a loop (speed first, then the looped phrases'
 //!   level, D465).
 //! - The levels are kept per song and part in progress.json's "dd" (`progress::store_levels`), saved when the song
@@ -25,7 +25,7 @@ use qrs_analysis::dyndiff::{Dd, Pass, Step};
 use qrs_formats::{Arrangement, Ladder};
 use qrs_library::Config;
 
-use super::{Chart, Nota, PlayerView, progress, take};
+use super::{Chart, Nota, PlayerView, progress};
 
 /// While the song plays, a level change shows only on phrases starting at least this far ahead (chart seconds).
 pub const LEAD: f64 = 2.0;
@@ -335,9 +335,6 @@ impl PlayerView {
         self.has_input()
             && dd_speed_counts(self.speed())
             && !self.nbn
-            && !self.continuous
-            && !self.in_lesson()
-            && !self.take.as_ref().is_some_and(take::Session::going)
             && !(self.practice.ladder_on && self.range().is_some())
     }
 
@@ -607,14 +604,9 @@ impl PlayerView {
         let kept = self.chart.gtimes.partition_point(|&t| t < seam);
         self.revealed.truncate(kept);
         self.revealed.resize(self.chart.glyphs.len(), false);
-        #[cfg(feature = "lessons")]
-        if let Some(c) = self.coach.as_mut() {
-            c.refit(&self.chart); // (the item's notes as the chart has them now)
-        }
         let dropped = self.scorer.rechart(&self.chart.arr, seam);
         self.relink_glyphs();
-        self.judged_was = self.scorer.groups.iter().map(|g| g.state).collect();
-        self.states.clone_from(&self.judged_was);
+        self.states = self.scorer.groups.iter().map(|g| g.state).collect();
         if seam <= now {
             self.nbn_release(true); // (the note waited at was the old chart's)
             self.scorer.reset_from(now);
@@ -650,33 +642,17 @@ impl PlayerView {
         self.dd.as_ref()?.ladder.at_time(self.now())
     }
 
-    /// Why the levels can't be moved now ("" when they can).
-    fn dd_held(&self) -> &'static str {
-        if self.take.as_ref().is_some_and(take::Session::going) {
-            "The level holds still during a take"
-        } else if self.continuous {
-            "The level holds still in continuous mode"
-        } else {
-            ""
-        }
-    }
-
     /// The player's difficulty actions: `dd_up` / `dd_down` (this phrase), `dd_lock`, `dd_auto`. True when `name`
     /// was one.
     pub(super) fn dd_act(&mut self, st: &mut crate::state::AppState, name: &str) -> bool {
         match name {
             "dd_up" | "dd_down" => {
                 let up = name == "dd_up";
-                let held = self.dd_held();
                 let here = self.dd_here();
                 let Some((d, i)) = self.dd.as_mut().zip(here).filter(|(d, _)| d.engine.in_play()) else {
                     self.say("This chart has one level: every note shows", "");
                     return true;
                 };
-                if !held.is_empty() {
-                    self.say(held, "");
-                    return true;
-                }
                 let step = d.engine.nudge(i, if up { 1 } else { -1 });
                 let (level, top) = (d.engine.level(i), d.engine.top(i));
                 if top <= 0 {
@@ -766,14 +742,9 @@ impl PlayerView {
     /// The song's level, by hand: `steps` tenths of every free phrase's ladder up or down (the keys, the knob), or
     /// every free phrase to `target` of its ladder (the slider). False when the chart has no levels.
     pub(super) fn dd_set_song(&mut self, steps: i32, target: Option<f64>) -> bool {
-        let held = self.dd_held();
         let Some(d) = self.dd.as_mut().filter(|d| d.engine.in_play()) else {
             return false;
         };
-        if !held.is_empty() {
-            self.say(held, "");
-            return true;
-        }
         let moved = match target {
             Some(t) => d.engine.set_all(t),
             None => (0..steps.abs()).fold(false, |m, _| d.engine.nudge_all(steps) | m),

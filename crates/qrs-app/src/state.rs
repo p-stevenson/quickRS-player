@@ -10,7 +10,7 @@ use std::time::Instant;
 use eframe::egui;
 use qrs_audio::{Audio, AudioPrefs};
 use qrs_formats::Keys;
-use qrs_library::{Config, DataDir, Group, Lesson, Library, Prefer, SongEntry, UserData, config, group};
+use qrs_library::{Config, DataDir, Group, Library, Prefer, SongEntry, UserData, config, group};
 use qrs_ui::theme::{self, ThemeName};
 
 use crate::covers::Covers;
@@ -48,8 +48,6 @@ pub struct AppState {
     scan_pending: bool,
     /// There was no config.json at the start (the first run: the first-time setup opens, P23.14).
     pub first_run: bool,
-    /// Home shows "run the setup again?" this start: an update to this version (P37.15, `whatsnew`).
-    pub whats_new: bool,
     pub library: Arc<Library>,
     /// The folders scanned (the configured ones, plus a feedpak folder next to a dlc folder).
     pub dirs: Vec<PathBuf>,
@@ -73,12 +71,10 @@ pub struct AppState {
     pub audio_mode: AudioMode,
     pub previewer: Previewer,
     pub toast: Option<(String, Instant)>,
-    /// Recording what you hear (P23.9): one recorder for the song player and the amp room.
-    pub rec: crate::recording::Recording,
-    /// The lessons (P13.3): the built-in ones and those in `<data>/lessons`, by number.
-    pub lessons: Vec<Arc<Lesson>>,
-    /// Checks for a newer release, and installs it (P20.1, D36).
-    pub updater: crate::update::Updater,
+    /// The last file saved, for its notice over the page.
+    pub saved: crate::saved::Saved,
+    /// quickRS is to start again (a backup restored).
+    pub restart: bool,
     /// The open song's part: its tuning (offsets per string), capo and whether it's a bass part (P54.39d: the
     /// guitar setup's open strings follow it). None with no song open.
     pub song_tuning: Option<(Vec<i32>, i32, bool)>,
@@ -102,8 +98,6 @@ impl AppState {
             None
         };
         let first_run = !data.config().is_file();
-        // reviews.json read on a thread from now (Home's Carry on card asks for it soon: P54.39c, D591)
-        crate::player::history::preload(&data.root.join("reviews.json"));
         let mut config = Config::load(data.config());
         // a new version's first start: the user's files as the old version left them (P54.39c, D594; Update now
         // made one already, before swapping: not twice)
@@ -191,7 +185,7 @@ impl AppState {
             a.engine.set_song_gain(config.f64("volume", 0.8) as f32);
             a.engine.set_guitar_gain(config.f64("guitar_volume", 0.8) as f32);
             a.engine.set_monitor(config.bool("monitor", true));
-            a.engine.set_tone(crate::tones::current(&config));
+            a.engine.set_tone(qrs_audio::tone::ToneSpec::AsIs);
             a
         });
         let mut previewer = Previewer::new(audio.as_ref().map(|a| a.engine.clone()), keys.clone());
@@ -199,12 +193,6 @@ impl AppState {
             previewer.held = Some((9.0, 30.0));
         }
         let covers = Covers::new(ctx.clone(), data.art(), keys.clone());
-        let lessons = load_lessons(&data);
-        // a newer release? (in the background, at most once a day; not in the test and screenshot modes)
-        let mut updater = crate::update::Updater::new(Some(ctx.clone()));
-        if audio_mode == AudioMode::Devices {
-            updater.auto_check(&mut config);
-        }
         AppState {
             ctx: ctx.clone(),
             data,
@@ -218,7 +206,6 @@ impl AppState {
             convert: Default::default(),
             scan_pending: false,
             first_run,
-            whats_new: false,
             library,
             dirs,
             songs: Arc::new(Vec::new()),
@@ -234,7 +221,7 @@ impl AppState {
             audio,
             audio_mode,
             previewer,
-            rec: Default::default(),
+            saved: Default::default(),
             toast: if unreadable.is_empty() {
                 migrated.map(|r| {
                     (
@@ -255,8 +242,7 @@ impl AppState {
                     Instant::now(),
                 ))
             },
-            lessons,
-            updater,
+            restart: false,
             song_tuning: None,
         }
     }
@@ -282,7 +268,6 @@ impl AppState {
             convert: Default::default(),
             scan_pending: false,
             first_run: false,
-            whats_new: false,
             library: Library::new(),
             dirs: Vec::new(),
             songs: Arc::new(vec![entry]),
@@ -303,9 +288,8 @@ impl AppState {
             audio_mode: AudioMode::Off,
             previewer: Previewer::new(None, keys),
             toast: None,
-            rec: Default::default(),
-            lessons: Vec::new(),
-            updater: crate::update::Updater::new(None),
+            saved: Default::default(),
+            restart: false,
             song_tuning: None,
             data,
         }
@@ -416,14 +400,6 @@ impl AppState {
             ));
             self.version += 1;
         }
-    }
-
-    /// The guitar input is a microphone (an acoustic guitar played to a webcam or laptop mic, RS's
-    /// "microphone" mode, PLAN.md section 4.1): as you set the input's kind (Settings > Audio, D33), else by the
-    /// device's kind.
-    /// What the input now listening plays (P32.1): a guitar unless Settings > Audio says bass.
-    pub fn instrument(&self) -> qrs_analysis::instrument::Instrument {
-        crate::calibrate::instrument(self)
     }
 
     pub fn mic_input(&self) -> bool {
@@ -805,31 +781,6 @@ impl AppState {
         self.toast = Some((msg.into(), Instant::now()));
     }
 
-    /// Read the lessons again (the Lessons page's F5: a lesson file added or changed).
-    pub fn reload_lessons(&mut self) {
-        self.lessons = load_lessons(&self.data);
-        self.version += 1;
-    }
-
-    #[cfg(feature = "lessons")]
-    pub fn lesson(&self, id: &str) -> Option<Arc<Lesson>> {
-        self.lessons.iter().find(|l| l.id == id).cloned()
-    }
-
-    /// The row a riff's song is on: the row with its canonical id, else the same artist with one title inside the
-    /// other (a song named a little differently).
-    #[cfg(feature = "lessons")]
-    pub fn riff_row(&self, r: &qrs_library::Riff) -> Option<usize> {
-        let canon = r.canonical();
-        let rows = || (0..self.groups.len()).filter(|&g| self.listed(g));
-        rows().find(|&g| self.groups[g].canonical == canon).or_else(|| {
-            rows().find(|&g| {
-                let e = self.song(g);
-                r.is_song(&e.artist, &e.display_title())
-            })
-        })
-    }
-
     /// A message that's also an error worth keeping (quickrs.log).
     pub fn say_error(&mut self, msg: impl Into<String>) {
         let m = msg.into();
@@ -858,7 +809,7 @@ impl AppState {
 const PRUNE_MISSING_AGE: std::time::Duration = std::time::Duration::from_secs(90 * 86_400);
 
 /// config.json's migration steps, in order (P54.39c, D604: `Config::migrate`). 1 stamps the version only; the
-/// earlier one-off rules (`notewidget::keep_note_widget`, `whatsnew::BEFORE_KEY`, the tiles' `OPEN_WHEN_NEW`) stay
+/// earlier one-off rules (`notewidget::keep_note_widget`, the tiles' `OPEN_WHEN_NEW`) stay
 /// where they are; the next default change goes here as step 2.
 pub const CONFIG_STEPS: &[(i64, fn(&mut Config))] = &[(1, |_| {})];
 
@@ -879,12 +830,15 @@ fn daily_backup(data: &DataDir) {
         });
 }
 
-/// A start on a version other than the last one run (`last_run_version`): a backup first, unless Update now made
-/// one for this version in the last day.
+/// config.json: the version last run.
+pub const LAST_RUN_VERSION: &str = "last_run_version";
+
+/// A start on a version other than the last one run (`last_run_version`): a backup first, unless one was made
+/// for this version in the last day.
 fn backup_on_new_version(data: &DataDir, config: &Config) {
     use qrs_library::backup::{self, Why};
     let now = env!("CARGO_PKG_VERSION");
-    let last = config.str(crate::whatsnew::KEY_LAST, "");
+    let last = config.str(LAST_RUN_VERSION, "");
     if last.is_empty() || last == now || config.unreadable.is_some() || crate::drive::on() {
         return;
     }
@@ -908,7 +862,6 @@ fn backup_on_new_version(data: &DataDir, config: &Config) {
 /// Settings › About's Restore: the backup's files put back (what's there now backed up first), this session kept
 /// from saving over them, and quickRS started again on them. Returns how many files came back.
 pub fn restore_backup(st: &mut AppState, b: &qrs_library::backup::Backup) -> Result<usize, String> {
-    crate::player::history::flush_all();
     let done = qrs_library::backup::restore(&st.data.backups(), &st.data.root, b, env!("CARGO_PKG_VERSION"))
         .map_err(|e| e.to_string())?;
     crate::applog::write(&format!(
@@ -920,8 +873,7 @@ pub fn restore_backup(st: &mut AppState, b: &qrs_library::backup::Backup) -> Res
     let why = "restored from a backup: quickRS is starting again".to_string();
     st.config.unreadable = Some(why.clone());
     st.userdata.unreadable = Some(why);
-    crate::player::history::forget(&st.data.root.join("reviews.json"));
-    st.updater.restart_now();
+    st.restart = true;
     Ok(done.len())
 }
 
@@ -1058,24 +1010,6 @@ pub fn exe_dirs() -> Vec<PathBuf> {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .into_iter()
         .collect()
-}
-
-/// The built-in lessons and those in the data folder's `lessons` (a file that won't read is logged and skipped).
-/// None without the `lessons` feature (the shared build, D50): nothing then leads to a lesson.
-fn load_lessons(data: &DataDir) -> Vec<Arc<Lesson>> {
-    #[cfg(not(feature = "lessons"))]
-    {
-        let _ = data;
-        Vec::new()
-    }
-    #[cfg(feature = "lessons")]
-    {
-        let (lessons, errors) = qrs_library::lessons::load(&data.lessons());
-        for (file, why) in errors {
-            crate::applog::write(&format!("lessons/{file}: not read: {why}"));
-        }
-        lessons.into_iter().map(Arc::new).collect()
-    }
 }
 
 /// The theme the sidebar's pick switches to (Midnight, Graphite, Daylight, round again).

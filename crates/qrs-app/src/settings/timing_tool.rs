@@ -4,10 +4,10 @@
 //! Since P38.4 (D159) the step opens on the play-along (`play_along.rs`: a tiny tune on a tab, which sets the
 //! delay from the notes); what's below is its "Advanced: measure with clicks" (`TimingTool::advanced`).
 //!
-//!     1 YOUR TIMING     strum a muted chord (a bass: pluck the open E) on every click (100 bpm, 4 clicks in, then
+//!     1 YOUR TIMING     strum a muted chord on every click (100 bpm, 4 clicks in, then
 //!                       on until the estimate is precise enough: 16 strums at least, 42 clicks at most; what it says
 //!                       along the way is about how steady the strums are, never early or late, and the strip is
-//!                       centred on your own middle): Guitar / Bass delay (`input_offset`, shown as the delay:
+//!                       centred on your own middle): Guitar delay (`input_offset`, shown as the delay:
 //!                       -input_offset, D132)
 //!     2 SCREEN TIMING   no sound: strum the moment each dot fills the ring: Screen (`display_offset`)
 //!     FINE-TUNE         click and dots together, live; the delay and Screen in 5 ms steps (Shift: 1 ms), the last
@@ -37,7 +37,6 @@ use super::timing::{delay_label, ms_label};
 use super::{SettingsView, centre_y, line_h, snap};
 use crate::state::AppState;
 use crate::timing_cal::{self as tc, COUNT_IN, Record};
-use qrs_analysis::instrument::Instrument;
 
 /// What a run is measuring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,7 +206,7 @@ fn early_late(secs: f64) -> String {
 /// (`display_offset`, + draws the picture further on) draws it that much sooner. The run drew the dots with the old
 /// Screen in place, so what is left is on top of it ("still"). Two lines at most: it shows under the cards, where
 /// the room is short.
-fn screen_note(_inst: Instrument, v: f64, was: f64, total: f64, own: f64) -> String {
+fn screen_note(v: f64, was: f64, total: f64, own: f64) -> String {
     let rest = total - own;
     let ms = (rest * 1000.0).round().abs();
     let still = if was.abs() >= 0.0005 { "still " } else { "" };
@@ -232,10 +231,9 @@ fn screen_note(_inst: Instrument, v: f64, was: f64, total: f64, own: f64) -> Str
 }
 
 /// What run 1 set, in a line.
-fn delay_note(inst: Instrument, v: f64, was: f64) -> String {
+fn delay_note(v: f64, was: f64) -> String {
     format!(
-        "Set {} delay: {} (was {}). Your notes count that much earlier.",
-        inst.noun_cap(),
+        "Set Guitar delay: {} (was {}). Your notes count that much earlier.",
         delay_label(v),
         delay_label(was)
     )
@@ -351,7 +349,7 @@ pub(super) fn summary(st: &AppState) -> Option<String> {
     let r = Record::load(&st.config)?;
     let io = st.config.f64("input_offset", 0.0);
     let disp = st.config.f64("display_offset", 0.0);
-    let mut s = format!("{} delay {}", st.instrument().noun_cap(), delay_label(io));
+    let mut s = format!("Guitar delay {}", delay_label(io));
     if r.screen_ms.is_some() || disp.abs() >= 0.0005 {
         s += &format!(", screen {}", ms_label(disp));
     }
@@ -391,7 +389,6 @@ impl SettingsView {
         let staged = self.setup.as_ref().is_some_and(|g| g.staged);
         let io = st.config.f64("input_offset", 0.0);
         let disp = st.config.f64("display_offset", 0.0);
-        let inst = st.instrument();
         let Some(tool) = self.tool_mut() else { return };
         let mode = match arg {
             "guitar" => Mode::Guitar,
@@ -407,8 +404,7 @@ impl SettingsView {
                     st.config.set("display_offset", b);
                     st.save_config();
                     tool.note = Some(format!(
-                        "Back to {} delay {}, Screen {}",
-                        inst.noun_cap(),
+                        "Back to Guitar delay {}, Screen {}",
                         delay_label(a),
                         ms_label(b)
                     ));
@@ -445,7 +441,6 @@ impl SettingsView {
         let io = st.config.f64("input_offset", 0.0);
         let disp = st.config.f64("display_offset", 0.0);
         let rt = route(st);
-        let inst = st.instrument();
         let Some(tool) = self.tool_mut() else { return };
         let Some(live) = &mut tool.live else { return };
         if live.staged_beat.is_some() {
@@ -522,7 +517,7 @@ impl SettingsView {
             match mode {
                 Mode::Guitar => {
                     let v = save_guitar_run(st, &run.fit);
-                    tool.note = Some(delay_note(inst, v, io));
+                    tool.note = Some(delay_note(v, io));
                 }
                 Mode::Screen => {
                     let v = tc::screen_offset(disp, run.fit.offset, gm.unwrap_or(0.0));
@@ -536,14 +531,14 @@ impl SettingsView {
                         .unwrap_or(0.0);
                     rec.save(&mut st.config);
                     st.save_config();
-                    tool.note = Some(screen_note(inst, v, disp, run.fit.offset, gm.unwrap_or(0.0)));
+                    tool.note = Some(screen_note(v, disp, run.fit.offset, gm.unwrap_or(0.0)));
                 }
                 Mode::Along => {}
             }
         } else if screen_run && run.problem == Some(tc::Problem::TooFar) {
-            tool.note = Some(inst.say(&tc::screen_too_far_words(screen_rest)));
+            tool.note = Some(tc::screen_too_far_words(screen_rest));
         } else {
-            tool.note = Some(inst.say(&run.words_for(screen_run)));
+            tool.note = Some(run.words_for(screen_run));
         }
         match mode {
             Mode::Guitar => tool.guitar = Some(run),
@@ -583,11 +578,9 @@ impl SettingsView {
             Some(g) => std::mem::take(&mut g.timing),
             None => return,
         };
-        let inst = st.instrument();
-        let bass = inst.is_bass();
         if tool.staged_result && tool.note.is_none() {
             // (the last run's note, as after a real Screen run)
-            tool.note = Some(screen_note(inst, 0.012, 0.0, 0.030, 0.018));
+            tool.note = Some(screen_note(0.012, 0.0, 0.030, 0.018));
         }
         let pad = px(20.0);
         let hh = Self::h_heading(&ctx);
@@ -619,14 +612,9 @@ impl SettingsView {
         let disp = tool.set.1.unwrap_or(st.config.f64("display_offset", 0.0));
         let live_mode = tool.live.as_ref().map(|l| l.mode);
         // 1 YOUR TIMING
-        let words = if bass {
-            "Pluck the open E, short and muted, on every click."
-        } else {
-            "Strum a muted chord, short, on every click."
-        };
+        let words = "Strum a muted chord, short, on every click.";
         self.run_card(
             ui,
-            inst,
             a,
             ("1", "YOUR TIMING", words),
             tool.guitar.as_ref(),
@@ -644,14 +632,14 @@ impl SettingsView {
         );
         // 2 SCREEN TIMING
         let have_m = guitar_m(&tool, st).is_some();
-        let screen_words = inst.say(if have_m {
+        let screen_words = if have_m {
             "Optional. Silent: strum as each dot fills the ring."
         } else {
             "After 1. Silent: strum as each dot fills the ring."
-        });
+        }
+        .to_string();
         self.run_card(
             ui,
-            inst,
             b,
             ("2", "SCREEN TIMING", &screen_words),
             tool.screen.as_ref(),
@@ -714,13 +702,13 @@ impl SettingsView {
                 x,
                 f.min.y + pad,
                 Some(f.max.x - pad),
-                &inst.say("Play along: click and dots together, strum and watch your dots"),
+                "Play along: click and dots together, strum and watch your dots",
                 "",
             );
             // (four columns: the delay, the screen, the song sync, Play along; P38.4 added the song sync here)
             let colw = snap((f.width() - 2.0 * pad - px(24.0) * 3.0) / 4.0);
             let av = st.config.f64("av_offset", 0.0);
-            let delay_cap = format!("{} DELAY", inst.noun_upper());
+            let delay_cap = "GUITAR DELAY".to_string();
             for (k, label) in [delay_cap.as_str(), "SCREEN", "SONG SYNC"].iter().enumerate() {
                 text::caps(
                     &p,
@@ -788,13 +776,9 @@ impl SettingsView {
             } else if fine_lines > 0 {
                 super::caption_lines(
                     &p,
-                    &format!(
-                        "{} delay: how late your playing reaches quickRS (taken off when a {} counts). Screen: \
+                    "Guitar delay: how late your playing reaches quickRS (taken off when a strum counts). Screen: \
                          moves only the picture, for a screen that lags. Song sync: the songs' notes against \
                          their music, for charts that run ahead. 5 ms a step, Shift for 1 ms.",
-                        inst.noun_cap(),
-                        inst.strike()
-                    ),
                     x,
                     cy,
                     f.width() - 2.0 * pad,
@@ -814,7 +798,6 @@ impl SettingsView {
     fn run_card(
         &mut self,
         ui: &Ui,
-        inst: Instrument,
         card: Rect,
         (num, name, words): (&str, &str, &str),
         result: Option<&tc::Run>,
@@ -866,7 +849,7 @@ impl SettingsView {
                         "The clicks stay silent: strum as each dot fills the ring, until it says it has enough."
                             .to_string()
                     }
-                    None => inst.say("4 clicks to count you in, then strum on each one until it says it has enough."),
+                    None => "4 clicks to count you in, then strum on each one until it says it has enough.".to_string(),
                 };
                 // (as many lines as the lane holds, smaller and wider when 13 doesn't fit, cut with an ellipsis
                 // last: the lane can be one line high, and its words ran out over the bar, P53.5)
@@ -953,7 +936,7 @@ impl SettingsView {
             // (what the run says while it goes: about how steady the strums are, never about early or late)
             text::draw(
                 &p,
-                &inst.say(&status),
+                &status,
                 pos2(x, bar.max.y + px(11.0)),
                 Align2::LEFT_CENTER,
                 Style::new(12.0, 600, th.caption),
@@ -1380,9 +1363,8 @@ mod tests {
 
     #[test]
     fn the_screen_note_makes_sense_of_the_numbers() {
-        let g = Instrument::Guitar;
         // the owner's run: strums 15 ms early on the dots, 27 ms early on the clicks: the screen runs 12 ms behind
-        let w = screen_note(g, 0.012, 0.0, -0.015, -0.027);
+        let w = screen_note(0.012, 0.0, -0.015, -0.027);
         assert!(w.starts_with("Screen set to +12 ms (was 0 ms)."), "{w}");
         assert!(w.contains("15 ms early") && w.contains("27 ms early"), "{w}");
         assert!(
@@ -1391,18 +1373,18 @@ mod tests {
         );
         assert!(!w.contains("still"), "{w}");
         // with a Screen already set, the run drew the dots with it: what is left is "still" there
-        let w = screen_note(g, 0.020, 0.008, 0.010, -0.002);
+        let w = screen_note(0.020, 0.008, 0.010, -0.002);
         assert!(w.contains("still 12 ms behind") && w.contains("+8 ms"), "{w}");
         // a screen that keeps up
-        let w = screen_note(g, 0.0, 0.0, 0.020, 0.019);
+        let w = screen_note(0.0, 0.0, 0.020, 0.019);
         assert!(w.contains("keeps up with the sound"), "{w}");
         // the other way
-        let w = screen_note(g, -0.01, 0.0, 0.010, 0.020);
+        let w = screen_note(-0.01, 0.0, 0.010, 0.020);
         assert!(
             w.contains("10 ms ahead of the sound") && w.contains("10 ms later"),
             "{w}"
         );
         // short enough for two lines under the cards
-        assert!(screen_note(g, -0.011, -0.050, 0.019, -0.020).chars().count() < 230);
+        assert!(screen_note(-0.011, -0.050, 0.019, -0.020).chars().count() < 230);
     }
 }

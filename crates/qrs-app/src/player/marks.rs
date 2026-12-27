@@ -3,7 +3,6 @@
 //! pointer is over it (the Shortcuts sheet listed them too until P54.13, D442). One short line each: what it is, how to
 //! do it.
 
-use eframe::egui;
 use qrs_formats::Techs;
 
 /// A mark: as the tab writes it, its name, and how it's played.
@@ -129,119 +128,6 @@ pub fn of_note(token: &str, tech: Techs) -> Vec<Mark> {
     v
 }
 
-/// Every mark a part uses, each once, in the order they first come (the highway's "Marks in this part" card,
-/// P54.13: the tips were only on the tab, under the pointer).
-pub fn in_part<'a>(notes: impl Iterator<Item = (&'a str, Techs)>) -> Vec<Mark> {
-    let mut v: Vec<Mark> = Vec::new();
-    for (tok, t) in notes {
-        for m in of_note(tok, t) {
-            if !v.contains(&m) {
-                v.push(m);
-            }
-        }
-    }
-    v
-}
-
-impl super::PlayerView {
-    /// The highway's marks card, laid out: where it goes and its lines (name, how), or None when the part has no
-    /// marks or the well is too short for it. The lyric band keeps clear of it (`draw_hw_lyrics`, 0.6.0 QA: paused,
-    /// the card covered the start of the line being sung).
-    pub(super) fn hw_marks_layout(
-        &mut self,
-        ctx: &egui::Context,
-        well: egui::Rect,
-    ) -> Option<(egui::Rect, Vec<(String, String)>)> {
-        use egui::{Rect, vec2};
-        use qrs_ui::text::{self, Style};
-        use qrs_ui::theme::t;
-        use qrs_ui::units::px;
-        let key = self.chart.id;
-        if self.part_marks.as_ref().is_none_or(|(k, _)| *k != key) {
-            let v = in_part(self.chart.glyphs.iter().map(|g| (g.token.as_str(), g.tech)));
-            self.part_marks = Some((key, v));
-        }
-        let (_, marks) = self.part_marks.as_ref()?;
-        if marks.is_empty() {
-            return None;
-        }
-        let th = t();
-        let pad = px(14.0);
-        let w = px(360.0).min(well.width() * 0.45);
-        let wst = Style::new(12.0, 500, th.text_2);
-        let lh = px(17.0);
-        let mut lines: Vec<(String, String)> = Vec::new();
-        for m in marks.iter().take(6) {
-            let name = format!("{}  {}", m.sign, m.name);
-            let how = text::wrap_max(ctx, m.how, wst, w - 2.0 * pad - px(12.0), 2).join(" ");
-            lines.push((name, how));
-        }
-        let rows: usize = lines
-            .iter()
-            .map(|(_, how)| 1 + text::wrap(ctx, how, wst, w - 2.0 * pad - px(12.0)).len())
-            .sum();
-        let h = pad * 2.0 + px(20.0) + rows as f32 * lh + px(4.0) * lines.len() as f32;
-        let r = Rect::from_min_size(well.min + vec2(px(16.0), px(16.0)), vec2(w, h));
-        if r.max.y > well.max.y - px(60.0) {
-            return None;
-        }
-        Some((r, lines))
-    }
-
-    /// On the highway, paused: the marks this part uses, each with how it's played (P54.13, the teacher's review:
-    /// RS players live on the highway, and the tips were only on the tab).
-    pub(super) fn draw_hw_marks(&mut self, ui: &egui::Ui, well: egui::Rect) {
-        use egui::{Align2, pos2};
-        use qrs_ui::text::{self, Style};
-        use qrs_ui::theme::t;
-        use qrs_ui::units::px;
-        let ctx = ui.ctx().clone();
-        let Some((r, lines)) = self.hw_marks_layout(&ctx, well) else {
-            return;
-        };
-        let th = t();
-        let p = ui.painter().clone();
-        let pad = px(14.0);
-        let w = r.width();
-        let hst = Style::new(12.0, 700, th.text);
-        let wst = Style::new(12.0, 500, th.text_2);
-        let lh = px(17.0);
-        qrs_ui::paint::floating(&p, r, Some(14.0));
-        crate::library::caps(
-            &p,
-            "MARKS IN THIS PART",
-            pos2(r.min.x + pad, r.min.y + pad),
-            10.0,
-            Align2::LEFT_TOP,
-            None,
-        );
-        let mut y = r.min.y + pad + px(20.0);
-        for (name, how) in &lines {
-            text::draw(
-                &p,
-                name,
-                pos2(r.min.x + pad, y),
-                Align2::LEFT_TOP,
-                hst,
-                Some(w - 2.0 * pad),
-            );
-            y += lh;
-            for l in text::wrap(&ctx, how, wst, w - 2.0 * pad - px(12.0)) {
-                text::draw(
-                    &p,
-                    &l,
-                    pos2(r.min.x + pad + px(12.0), y),
-                    Align2::LEFT_TOP,
-                    wst,
-                    None,
-                );
-                y += lh;
-            }
-            y += px(4.0);
-        }
-    }
-}
-
 /// The hover line for a note's marks: "Hammer-on: sound it with a fretting finger, no pick"; two or more by name
 /// with the first's how ("Bend + vibrato: push the string ..."); None without marks.
 pub fn tip(marks: &[Mark]) -> Option<String> {
@@ -284,7 +170,5 @@ mod tests {
         assert_eq!(tip(&[]), None);
         // the bend says what its number means (P54.13)
         assert!(BEND.how.contains("1 = a whole step") && BEND.how.contains("½ = a half step"));
-        let part = in_part([("7b", Techs::BEND), ("5", Techs::ACCENT), ("7b", Techs::BEND)].into_iter());
-        assert_eq!(part, vec![BEND, ACCENT]);
     }
 }

@@ -2,7 +2,7 @@
 before it ends), sampling memory, handles, threads, CPU and GPU memory every 30 s, and reading the audio glitch
 lines quickrs.log gets once a minute (P54.39f). Leak check: the slope of each series over the second half.
 
-  python long_play.py "The Scientist" 60 [--view tab|highway] [--out run.json] [--restart-every 240]
+  python long_play.py "The Scientist" 60 [--out run.json] [--restart-every 240]
 """
 import argparse
 import json
@@ -28,7 +28,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("song")
     ap.add_argument("minutes", type=float)
-    ap.add_argument("--view", default="tab")
     ap.add_argument("--every", type=float, default=30)
     ap.add_argument("--restart-every", type=float, default=240)
     ap.add_argument("--out", default="long_play.json")
@@ -39,8 +38,6 @@ def main():
     try:
         app.wait_log(r"library ready at", 300)
         time.sleep(8)
-        if a.view == "highway":
-            app.cmd("key V")
         app.cmd("shot long_start")
         t0 = time.time()
         last_restart = t0
