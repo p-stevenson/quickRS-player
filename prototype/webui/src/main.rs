@@ -10,6 +10,8 @@ mod steady;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use qrs_library::paths::{DataDir, PORTABLE_DIR};
 use session::{AudioView, LeadIn, Session, SongRow, Update};
 use steady::{Frames, Summary};
@@ -32,6 +34,18 @@ fn subscribe(s: S, channel: Channel<Update>) {
 #[tauri::command(async)]
 fn songs(s: S) -> (Vec<SongRow>, bool) {
     s.songs()
+}
+
+/// The cover as a `data:` address, or None.
+#[tauri::command(async)]
+fn art(s: S, path: String, song_key: String) -> Option<String> {
+    let bytes = s.art(&path, &song_key)?;
+    let kind = if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else {
+        "jpeg"
+    };
+    Some(format!("data:image/{kind};base64,{}", BASE64.encode(bytes)))
 }
 
 #[tauri::command(async)]
@@ -95,6 +109,14 @@ fn set_audio(s: S, input: Option<usize>, output: Option<usize>) -> Result<(), St
 }
 
 #[tauri::command(async)]
+fn full_screen(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .is_fullscreen()
+        .and_then(|on| window.set_fullscreen(!on))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
 fn report(s: S, frames: Frames) -> Summary {
     s.report(&frames)
 }
@@ -143,6 +165,7 @@ fn main() {
             clock_now,
             subscribe,
             songs,
+            art,
             open_song,
             toggle_play,
             seek,
@@ -155,6 +178,7 @@ fn main() {
             set_volume,
             audio,
             set_audio,
+            full_screen,
             report,
             selftest_seconds,
             selftest_done
@@ -162,7 +186,7 @@ fn main() {
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("quickRS web UI prototype")
-                .inner_size(1280.0, 820.0)
+                .inner_size(1600.0, 960.0)
                 .min_inner_size(720.0, 480.0)
                 .data_directory(web_data)
                 .build()?;

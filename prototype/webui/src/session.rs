@@ -13,7 +13,9 @@ use qrs_audio::stems::StemSet;
 use qrs_audio::stretch::StretchJob;
 use qrs_audio::{Audio, AudioPrefs, Choice, DevicePref, Engine};
 use qrs_formats::{Keys, Package};
+use qrs_library::art::ArtCache;
 use qrs_library::paths::DataDir;
+use qrs_library::scan::{PartEntry, SongEntry};
 use qrs_library::{Config, Library, Prefer, group};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -84,6 +86,12 @@ pub struct SongRow {
     pub title: String,
     pub artist: String,
     pub parts: Vec<(String, String)>,
+    /// The first main part's.
+    pub tuning: String,
+    /// The easiest main part's, 1..10; None when it isn't known.
+    pub level: Option<u8>,
+    /// Seconds; 0 when it isn't known.
+    pub length: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -154,6 +162,17 @@ fn loop_due(end: f64, start: f64, prev: Option<f64>, now: f64) -> bool {
 /// Neither in the loop nor in its lead-in (the little before that is for a jump to the lead-in landing a hair early).
 fn outside(start: f64, end: f64, now: f64) -> bool {
     now < start - 0.05 || now >= end
+}
+
+/// Its guitar parts that aren't bonus ones (all of them when there are no others).
+fn main_parts(e: &SongEntry) -> Vec<&PartEntry> {
+    let main = |p: &&PartEntry| !p.bonus && !p.name.to_lowercase().contains("bass");
+    let some: Vec<_> = e.arrangements.iter().filter(main).collect();
+    if some.is_empty() {
+        e.arrangements.iter().collect()
+    } else {
+        some
+    }
 }
 
 impl Play {
@@ -237,6 +256,15 @@ impl Session {
             .map(|g| &list[g.preferred])
             .filter(|e| e.playable())
             .map(|e| SongRow {
+                tuning: main_parts(e)
+                    .first()
+                    .map(|p| p.tuning.clone())
+                    .unwrap_or_default(),
+                level: main_parts(e)
+                    .iter()
+                    .filter_map(|p| p.level.as_ref().map(|l| l.level))
+                    .min(),
+                length: e.length,
                 path: e.path.clone(),
                 song_key: e.song_key.clone(),
                 title: e.display_title(),
@@ -257,12 +285,24 @@ impl Session {
                 title: chart::TEST_TITLE.into(),
                 artist: String::new(),
                 parts: vec![("lead".into(), "Lead".into())],
+                tuning: "E Standard".into(),
+                level: None,
+                length: chart::test_song().song_length,
             },
         );
         (
             rows,
             self.library.scanning.load(std::sync::atomic::Ordering::Acquire),
         )
+    }
+
+    /// The song's cover as a JPEG or PNG file's bytes, kept in this prototype's own cache.
+    pub fn art(&self, path: &str, song_key: &str) -> Option<Vec<u8>> {
+        let list = self.library.snapshot();
+        let e = list.iter().find(|e| e.path == path && e.song_key == song_key)?;
+        let cache = ArtCache::new(self.data.art());
+        let file = cache.ensure(&e.id(), Path::new(path), song_key, &self.keys, 128)?;
+        std::fs::read(file).ok()
     }
 
     pub fn open(&self, path: &str, song_key: &str, part: &str) -> Result<ChartView, String> {

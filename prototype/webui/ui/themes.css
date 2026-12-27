@@ -1,0 +1,122 @@
+/* The colour presets. Each text colour reads at 4.5:1 or better on what it is drawn on. */
+[data-theme="nord"] {
+  color-scheme: dark;
+  --page: #2e3440;
+  --chrome: #292e39;
+  --card: #373e4c;
+  --menu: #3b4252;
+  --knob: #3b4252;
+  --well: #242933;
+  --ink: #e5e9f0;
+  --muted: #b4bccb;
+  --acc: #88c0d0;
+  --accink: #242933;
+  --hit: #a8c98a;
+  --late: #f0cd80;
+  --bad: #f0959e;
+  --sel: #4c566a;
+  --lit: #394150;
+  --done: #596479;
+}
+[data-theme="gruvbox"] {
+  color-scheme: dark;
+  --page: #282828;
+  --chrome: #1d2021;
+  --card: #32302f;
+  --menu: #3c3836;
+  --knob: #3c3836;
+  --well: #171919;
+  --ink: #ebdbb2;
+  --muted: #b8a994;
+  --acc: #83b5c0;
+  --accink: #1d2021;
+  --hit: #a4bf5a;
+  --late: #fabd2f;
+  --bad: #fb7566;
+  --sel: #504945;
+  --lit: #34312f;
+  --done: #665c54;
+}
+[data-theme="mocha"] {
+  color-scheme: dark;
+  --page: #1e1e2e;
+  --chrome: #181825;
+  --card: #28283a;
+  --menu: #313244;
+  --knob: #313244;
+  --well: #11111b;
+  --ink: #cdd6f4;
+  --muted: #a6adc8;
+  --acc: #89b4fa;
+  --accink: #11111b;
+  --hit: #a6e3a1;
+  --late: #fab387;
+  --bad: #f38ba8;
+  --sel: #45475a;
+  --lit: #2a2b3d;
+  --done: #585b70;
+}
+[data-theme="macchiato"] {
+  color-scheme: dark;
+  --page: #24273a;
+  --chrome: #1e2030;
+  --card: #2d3046;
+  --menu: #363a4f;
+  --knob: #363a4f;
+  --well: #181926;
+  --ink: #cad3f5;
+  --muted: #a5adcb;
+  --acc: #8aadf4;
+  --accink: #181926;
+  --hit: #a6da95;
+  --late: #f5a97f;
+  --bad: #ed8796;
+  --sel: #494d64;
+  --lit: #303449;
+  --done: #525670;
+}
+[data-theme="latte"] {
+  color-scheme: light;
+  --page: #eff1f5;
+  --chrome: #e6e9ef;
+  --card: #e2e5ec;
+  --menu: #ffffff;
+  --knob: #d3d7e0;
+  --well: #dce0e8;
+  --ink: #4c4f69;
+  --muted: #5c5f77;
+  --acc: #1e55d0;
+  --accink: #ffffff;
+  --hit: #28701a;
+  --late: #a34600;
+  --bad: #c20c36;
+  --sel: #c3c8d4;
+  --lit: #e0e4ec;
+  --done: #bfc5d1;
+}
+[data-theme="plectrify"] {
+  color-scheme: dark;
+  --page: #090a0d;
+  --chrome: #111418;
+  --card: #1a1d22;
+  --menu: #23272c;
+  --knob: #31363d;
+  --well: #050709;
+  --ink: #ffffff;
+  --muted: #a5abb5;
+  --acc: #00ffcc;
+  --accink: #000000;
+  --hit: #00ffcc;
+  --late: #ffb000;
+  --bad: #ff6b84;
+  --sel: #3f4043;
+  --lit: #1a1d22;
+  --done: #5a626d;
+}
+[data-theme] {
+  --hair: color-mix(in srgb, var(--ink) 9%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 18%, transparent);
+  --body: color-mix(in srgb, var(--ink) 88%, transparent);
+  --string: color-mix(in srgb, var(--ink) 20%, var(--page));
+  --barline: color-mix(in srgb, var(--ink) 38%, var(--page));
+}

@@ -2,7 +2,7 @@
 
 use qrs_audio::decode::SongBuffer;
 use qrs_formats::ascii_tab::{note_token, section_label};
-use qrs_formats::model::{Beat, Note, Section};
+use qrs_formats::model::{Beat, Note, Section, note_name_in, prefers_flats};
 use qrs_formats::{Arrangement, Techs};
 use serde::Serialize;
 
@@ -12,6 +12,10 @@ pub struct NoteView {
     /// 0 is the lowest string.
     pub string: i32,
     pub token: String,
+    /// Where it's fretted, from the nut (an open string under a capo: the capo's fret).
+    pub fret: i32,
+    /// "Bb", in the tuning's spelling.
+    pub name: &'static str,
     pub sustain: f64,
 }
 
@@ -28,6 +32,18 @@ pub struct Named {
     pub name: String,
 }
 
+/// A chord shape to finger from `t` on, low string first.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Shape {
+    pub t: f64,
+    /// Empty when the chart gives none.
+    pub name: String,
+    /// Counted from the capo, as the tab is; -1: not played.
+    pub frets: Vec<i32>,
+    /// 1 index .. 4 pinky, 0 thumb, -1 none.
+    pub fingers: Vec<i32>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ChartView {
     pub title: String,
@@ -42,14 +58,23 @@ pub struct ChartView {
     pub bars: Vec<Bar>,
     pub sections: Vec<Named>,
     pub chords: Vec<Named>,
+    pub shapes: Vec<Shape>,
     pub notes: Vec<NoteView>,
     /// Said beside the title (no audio found...).
     pub warning: String,
 }
 
+fn from_capo(capo: i32, fret: i32) -> i32 {
+    if capo > 0 && fret > capo {
+        fret - capo
+    } else {
+        fret
+    }
+}
+
 /// A note's tab token, its frets counted from the capo as quickRS writes them.
 fn token(capo: i32, n: &Note, extra: Techs) -> String {
-    let from_capo = |f: i32| if capo > 0 && f > capo { f - capo } else { f };
+    let from_capo = |f| from_capo(capo, f);
     let mut m = n.clone();
     m.techniques = n.techniques | extra;
     m.fret = from_capo(n.fret);
@@ -89,14 +114,40 @@ fn bars(arr: &Arrangement, first_note: Option<f64>, length: f64) -> Vec<Bar> {
     out
 }
 
+/// The part's chords, and the shapes held through its arpeggios, each only where it changes.
+fn shapes(arr: &Arrangement) -> Vec<Shape> {
+    let chords = arr.chords.iter().map(|c| (c.time, &c.name, &c.frets, &c.fingers));
+    let held = arr.handshapes.iter().filter(|h| h.arpeggio);
+    let held = held.map(|h| (h.start, &h.name, &h.frets, &h.fingers));
+    let mut out: Vec<Shape> = chords
+        .chain(held)
+        .filter(|(_, _, frets, _)| frets.iter().filter(|&&f| f >= 0).count() > 1)
+        .map(|(t, name, frets, fingers)| Shape {
+            t,
+            name: name.trim().to_string(),
+            frets: frets.iter().map(|&f| from_capo(arr.capo, f)).collect(),
+            fingers: fingers.clone(),
+        })
+        .collect();
+    out.sort_by(|a, b| a.t.total_cmp(&b.t));
+    out.dedup_by(|next, kept| next.name == kept.name && next.frets == kept.frets);
+    out
+}
+
 impl ChartView {
     pub fn new(arr: &Arrangement, title: &str, artist: &str, part: &str, audio_len: f64) -> ChartView {
         let mut notes: Vec<NoteView> = Vec::new();
+        let opens = arr.open_string_midi();
+        let flats = prefers_flats(&opens);
         let mut add = |n: &Note, sustain: f64, extra: Techs| {
+            let fret = arr.sounding_fret(n.fret);
+            let open = usize::try_from(n.string).ok().and_then(|i| opens.get(i));
             notes.push(NoteView {
                 t: n.time,
                 string: n.string,
                 token: token(arr.capo, n, extra),
+                fret,
+                name: open.map_or("", |o| note_name_in(o + fret, flats)),
                 sustain,
             });
         };
@@ -138,6 +189,7 @@ impl ChartView {
                     name: c.name.clone(),
                 })
                 .collect(),
+            shapes: shapes(arr),
             notes,
             warning: String::new(),
         }
@@ -204,6 +256,8 @@ pub fn test_audio(rate: u32) -> SongBuffer {
 
 #[cfg(test)]
 mod tests {
+    use qrs_formats::model::Chord;
+
     use super::*;
 
     #[test]
@@ -230,5 +284,36 @@ mod tests {
         assert_eq!((v.bars[0].number, v.bars[0].end), (0, 3.0));
         assert!(v.bars[0].start < 2.0);
         assert_eq!(v.notes[0].token, "3");
+    }
+
+    #[test]
+    fn notes_have_names_and_shapes_change_once() {
+        let mut a = test_song();
+        a.capo = 2;
+        a.notes = vec![Note::new(1.0, 0, 0), Note::new(2.0, 1, 3)];
+        let chord = |t: f64, name: &str, frets: [i32; 6]| Chord {
+            time: t,
+            chord_id: 0,
+            name: name.into(),
+            notes: Vec::new(),
+            techniques: Techs::default(),
+            sustain: 0.0,
+            frets: frets.to_vec(),
+            fingers: vec![-1; 6],
+            high_density: false,
+        };
+        a.chords = vec![
+            chord(4.0, "E", [0, 4, 4, 3, 0, 0]),
+            chord(5.0, "E", [0, 4, 4, 3, 0, 0]),
+            chord(6.0, "", [-1, -1, -1, -1, -1, 5]),
+            chord(7.0, "A", [-1, 0, 4, 4, 4, 0]),
+        ];
+        let v = ChartView::new(&a, "t", "", "Lead", 0.0);
+        // the open string sounds the capo's fret
+        assert_eq!((v.notes[0].fret, v.notes[0].name), (2, "F#"));
+        assert_eq!((v.notes[1].fret, v.notes[1].name), (3, "C"));
+        let got: Vec<(f64, &str)> = v.shapes.iter().map(|s| (s.t, s.name.as_str())).collect();
+        assert_eq!(got, [(4.0, "E"), (7.0, "A")]);
+        assert_eq!(v.shapes[0].frets, [0, 2, 2, 1, 0, 0]);
     }
 }

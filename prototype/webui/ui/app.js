@@ -1,29 +1,27 @@
 // The page: it draws the tab and the play head and sends commands. Loops, the song's end and the slowed version are
 // the session's (src/session.rs).
 import { ClockMap, SongClock } from "./clock.js";
-import { GAP, LEFT, Layout, lastAtOrBefore, nearest, TOP } from "./layout.js";
+import { length, mainPart, remember, setSongs, showHome, startHome } from "./home.js";
+import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest } from "./layout.js";
+import { keep, look, lookMenu, showLook } from "./look.js";
+import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
-const el = Object.fromEntries(
-  ["songs", "search", "output", "input", "audio-says", "title", "about", "part", "scroll", "tab", "range", "rows", "head",
-    "restart", "play", "time", "where", "loop-a", "loop-b", "loop-off", "speed", "speed-says", "volume", "steady", "notice"]
-    .map((id) => [id, $(id)]),
-);
 
 const map = new ClockMap();
 const song = new SongClock();
 let chart = null;
 let layout = null;
 let state = { playing: false, buffering: false, speed: 1, range: null, stretch: null };
-let current = null; // the song's row in the list
+let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 
 function say(text) {
-  el.notice.textContent = text;
-  el.notice.hidden = false;
+  $("notice").textContent = text;
+  $("notice").hidden = false;
   clearTimeout(say.timer);
-  say.timer = setTimeout(() => (el.notice.hidden = true), 6000);
+  say.timer = setTimeout(() => ($("notice").hidden = true), 6000);
 }
 
 /** A command to the session; what goes wrong is shown. */
@@ -37,86 +35,121 @@ async function ask(name, args) {
 }
 const send = (name, args) => void ask(name, args).catch(() => {});
 
-const clockText = (s) => {
-  const whole = Math.max(0, Math.floor(s));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-};
-
 // -- the tab -------------------------------------------------------------------------------------------------------
 
-const SVG = "http://www.w3.org/2000/svg";
-function svg(parent, name, attrs, text) {
-  const e = document.createElementNS(SVG, name);
-  for (const k in attrs) e.setAttribute(k, attrs[k]);
-  if (text !== undefined) e.textContent = text;
-  parent.append(e);
-  return e;
+const ruler = document.createElement("canvas").getContext("2d");
+function widthOf(text, font) {
+  ruler.font = font;
+  return ruler.measureText(text).width;
 }
 
+/** What's written over a bar: its number, the chords where they come (pushed right rather than over one another),
+ * and a section's name after them, or before them when it wouldn't fit. */
+function barWords(bar, chords, section) {
+  const nameFont = `650 ${layout.size.name}px "Inter"`;
+  const number = { text: bar.number > 0 ? String(bar.number) : "", x: bar.x + 8, class: "number" };
+  const start = number.x + (number.text ? widthOf(number.text, '12.5px "JetBrains Mono"') + 7 : 0);
+  const end = bar.x + bar.w;
+  const flow = (x) => {
+    const out = [];
+    for (const c of chords) {
+      const at = Math.max(x, layout.xIn(bar, c.t) - 6);
+      const w = widthOf(c.name, nameFont);
+      if (out.length && at + w > end) break;
+      out.push({ text: c.name, x: at, class: "chord", "font-size": layout.size.name });
+      x = at + w + 9;
+    }
+    return [out, x];
+  };
+  let [words, x] = flow(start);
+  if (section) {
+    const w = widthOf(section, '500 13px "Inter"') + 9;
+    if (x + w > end && chords.length) {
+      words = flow(start + w)[0];
+      x = start;
+    }
+    words.push({ text: section, x, class: "section" });
+  }
+  return [number, ...words];
+}
+
+let barEls = [];
 function drawTab() {
-  if (!chart) return;
-  layout = new Layout(chart, el.tab.clientWidth);
-  const { rowH } = layout;
-  const bottom = layout.stringY(0);
+  const width = $("tab").clientWidth;
+  if (!chart || !width) return;
+  layout = new Layout(chart, width, SIZES[look.size]);
+  const { rowH, top, bottom, size } = layout;
   const rows = layout.rows.map((r) => {
-    const s = document.createElementNS(SVG, "svg");
-    s.setAttribute("width", el.tab.clientWidth);
-    s.setAttribute("height", rowH);
+    const s = svg(null, "svg", { width, height: rowH });
     for (let i = 0; i < chart.strings.length; i++) {
       const y = layout.stringY(i);
       svg(s, "line", { x1: LEFT, x2: r.right, y1: y, y2: y });
-      svg(s, "text", { x: LEFT / 2, y, class: "quiet" }, chart.strings[i]);
-    }
-    svg(s, "line", { x1: LEFT, x2: LEFT, y1: TOP, y2: bottom });
-    for (const b of layout.bars.slice(r.first, r.first + r.count)) {
-      svg(s, "line", { x1: b.x + b.w, x2: b.x + b.w, y1: TOP, y2: bottom });
-      svg(s, "text", { x: b.x + 8, y: TOP - 14, class: "quiet" }, b.number);
+      svg(s, "text", { x: 0, y, class: "string" }, chart.strings[i]);
     }
     return s;
   });
-  const put = (t, draw) => {
-    const b = layout.barAt(t);
-    return draw(rows[b.row], layout.xIn(b, t));
-  };
-  for (const c of chart.sections) put(c.t, (s, x) => svg(s, "text", { x, y: 10, class: "section" }, c.name));
-  let named = { name: "", row: null };
+  barEls = layout.bars.map((b, i) => {
+    const s = rows[b.row];
+    if (i === layout.rows[b.row].first) svg(s, "line", { x1: b.x, x2: b.x, y1: top, y2: bottom, class: "bar" });
+    svg(s, "line", { x1: b.x + b.w, x2: b.x + b.w, y1: top, y2: bottom, class: "bar" });
+    return svg(s, "g", {});
+  });
+  // the names, each in its bar; a chord again only where it changes or a row starts
+  const over = layout.bars.map(() => ({ chords: [], section: "" }));
+  for (const s of chart.sections) over[layout.barIndex(s.t + 1e-3)].section = s.name;
+  let named = { name: "", row: -1 };
   for (const c of chart.chords) {
-    put(c.t, (s, x) => {
-      if (c.name === named.name && s === named.row) return;
-      named = { name: c.name, row: s };
-      svg(s, "text", { x, y: TOP - 16, class: "chord" }, c.name);
-    });
+    const i = layout.barIndex(c.t + 1e-3);
+    const row = layout.bars[i].row;
+    if (c.name === named.name && row === named.row) continue;
+    named = { name: c.name, row };
+    over[i].chords.push(c);
   }
-  noteEls = chart.notes.map((n) =>
-    put(n.t, (s, x) => {
-      const y = layout.stringY(n.string);
-      svg(s, "text", { x, y, class: "bg", "aria-hidden": "true" }, n.token);
-      return svg(s, "text", { x, y }, n.token);
-    }),
-  );
-  el.rows.replaceChildren(...rows);
-  el.head.style.height = `${GAP * (chart.strings.length - 1) + 16}px`;
-  el.head.hidden = false;
+  over.forEach(({ chords, section }, i) => {
+    for (const { text, ...at } of barWords(layout.bars[i], chords, section)) svg(barEls[i], "text", { ...at, y: size.name + 3 }, text);
+  });
+  noteEls = chart.notes.map((n) => {
+    const i = layout.barIndex(n.t);
+    const at = { x: layout.xIn(layout.bars[i], n.t), y: layout.stringY(n.string), "font-size": size.digits };
+    svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, n.token);
+    return svg(barEls[i], "text", at, n.token);
+  });
+  $("rows").replaceChildren(...rows);
+  for (const h of [$("head"), $("head-next")]) h.style.height = `${bottom - top + 11}px`;
+  $("head-next").hidden = true;
+  $("now").style.height = `${rowH - 14}px`;
+  $("head").hidden = $("now").hidden = false;
   lit = { from: 0, to: 0 };
   headRow = -1;
+  hereBar = -1;
   drawRange();
 }
 
-function drawRange(range = state.range) {
-  const spans = layout && range ? layout.spans(...range) : [];
-  el.range.replaceChildren(
-    ...spans.map((s) => {
+let lead = "seconds";
+let turn = 0; // where the loop's turns start
+function drawRange(dragged = null) {
+  if (!layout) return;
+  const range = dragged ?? state.range;
+  turn = state.range ? leadStart(lead, state.range[0], chart.beats, chart.bars.map((b) => b.start)) : 0;
+  const lines = (a, b, cls) =>
+    layout.spans(a, b).map((s) => {
       const d = document.createElement("div");
-      d.style.cssText = `left:${s.x}px;width:${s.w}px;top:${s.row * layout.rowH + TOP - 12}px;height:${GAP * (chart.strings.length - 1) + 24}px`;
+      d.className = cls;
+      d.style.cssText = `left:${s.x}px;width:${s.w}px;top:${s.row * layout.rowH}px;height:${layout.rowH - 14}px`;
       return d;
-    }),
-  );
+    });
+  const out = range ? lines(...range, dragged ? "dragged" : "") : [];
+  if (range && !dragged) {
+    if (turn < range[0] - 0.01) out.push(...lines(turn, range[0], "lead"));
+  }
+  $("range").replaceChildren(...out);
 }
 
 // -- every frame ---------------------------------------------------------------------------------------------------
 
 let lit = { from: 0, to: 0 };
 let headRow = -1;
+let hereBar = -1;
 let handsOff = 0; // you scrolled: the page isn't moved until then
 let frames = { drawn: [], gaps_ms: [], work_ms: 0 };
 let lastFrame = null;
@@ -132,13 +165,50 @@ function light(t) {
   lit = { from, to };
 }
 
-function follow(row) {
+function inView(row) {
+  const s = $("scroll");
+  return (row + 1) * layout.rowH - 14 <= s.scrollTop + s.clientHeight;
+}
+
+/** A second play head, coming into the place the first will jump to: the next row, or the loop's start. */
+function showNextHead(t, bar, i) {
+  const h = $("head-next");
+  let to = null;
+  const range = state.range;
+  if (range && t < range[1] && t >= turn - 0.05) to = layout.runIn(turn, range[1] - t);
+  const next = layout.bars[i + 1];
+  if (!to && next && next.row !== bar.row && !(range && Math.abs(range[1] - bar.end) < 0.05)) {
+    to = layout.runIn(next.start, bar.end - t);
+  }
+  if (h.hidden !== !to) h.hidden = !to;
+  if (!to) return;
+  h.style.opacity = to.near;
+  h.style.transform = `translate3d(${to.x}px, ${to.row * layout.rowH + layout.top - 5}px, 0)`;
+}
+
+/** The bar being played, lit up. */
+function lightBar(i) {
+  if (i === hereBar) return;
+  barEls[hereBar]?.classList.remove("here");
+  barEls[i].classList.add("here");
+  hereBar = i;
+  const b = layout.bars[i];
+  $("now").style.width = `${b.w}px`;
+  $("now").style.transform = `translate(${b.x}px, ${b.row * layout.rowH}px)`;
+}
+
+/** Keeps `row` in view; `along` is how far (0..1) the play head is in it. */
+function follow(row, along) {
   if (row === headRow) return;
+  // the next row is in view already: the page moves up only once its first beats have been played
+  if (row === headRow + 1 && song.moving && along < 0.25 && inView(row)) return;
   const far = Math.abs(row - headRow) > 1;
   headRow = row;
   if (performance.now() < handsOff) return;
-  const top = Math.max(0, row * layout.rowH - Math.min(layout.rowH * 0.4, el.scroll.clientHeight * 0.15));
-  el.scroll.scrollTo({ top, behavior: far ? "instant" : "smooth" });
+  // the row before stays in view when there's the height for it
+  const above = $("scroll").clientHeight >= layout.rowH * 2.6 ? 1 : 0;
+  const top = Math.max(0, (row - above) * layout.rowH);
+  $("scroll").scrollTo({ top, behavior: far ? "instant" : "smooth" });
 }
 
 function frame(stamp) {
@@ -147,10 +217,16 @@ function frame(stamp) {
   if (!layout || !song.base) return;
   const ns = map.ns(start);
   const t = song.at(ns);
-  const bar = layout.barAt(t);
-  el.head.style.transform = `translate3d(${layout.xIn(bar, t)}px, ${bar.row * layout.rowH + TOP - 8}px, 0)`;
+  const i = layout.barIndex(t);
+  const bar = layout.bars[i];
+  const x = layout.xIn(bar, t);
+  $("head").style.transform = `translate3d(${x}px, ${bar.row * layout.rowH + layout.top - 5}px, 0)`;
+  showNextHead(t, bar, i);
+  // (a bar lights up as the play head goes over its line, a little before its first beat)
+  lightBar(x >= bar.x + bar.w && layout.bars[i + 1]?.row === bar.row ? i + 1 : i);
   light(t);
-  follow(bar.row);
+  showSide(t);
+  follow(bar.row, (x - LEFT) / (layout.rows[bar.row].right - LEFT));
   const moving = song.moving && document.visibilityState === "visible";
   if (moving) {
     frames.drawn.push([ns, t, song.jump]);
@@ -160,29 +236,154 @@ function frame(stamp) {
   lastFrame = moving ? stamp : null;
 }
 
+// -- the sidebar and the bar at the bottom --------------------------------------------------------------------------
+
+const side = { shape: null, bar: -1, group: null, base: 0 };
+const STRINGS = ["Low E", "A", "D", "G", "B", "High e"];
+
+function showSide(t) {
+  if (!look.side) return;
+  const shape = lastAtOrBefore(chart.shapes, t + 1e-3, (s) => s.t);
+  if ((shape !== side.shape || hereBar !== side.bar) && $("shapes").open) {
+    if (shape !== side.shape) drawShapes(shape);
+    side.shape = shape;
+    side.bar = hereBar;
+    showWhen(shape);
+  }
+  if (lit.from !== side.group && $("notes").open) {
+    side.group = lit.from;
+    drawNeck();
+  }
+}
+
+function drawShapes(i) {
+  const strings = chart.strings.length;
+  const now = chart.shapes[i];
+  const text = (cls, words) => {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.textContent = words;
+    return d;
+  };
+  if (!chart.shapes.length) $("shape-now").replaceChildren(text("quiet", "This part has no chord shapes."));
+  else if (!now) $("shape-now").replaceChildren(text("quiet", "No shape yet."));
+  else {
+    const words = document.createElement("div");
+    words.append(text(`shape-name${now.name.length > 5 ? " long" : ""}`, now.name || "–"), text("shape-frets mono quiet", fretsText(now)));
+    $("shape-now").replaceChildren(diagram(now, strings, 112, true), words);
+  }
+  $("shape-next").replaceChildren(
+    ...chart.shapes.slice(i + 1, i + 4).map((s) => {
+      const d = document.createElement("div");
+      const name = text("next-name", `${s.name || fretsText(s)} `);
+      name.append(document.createElement("span"));
+      name.lastChild.className = "quiet";
+      d.append(name, diagram(s, strings, 70, false));
+      return d;
+    }),
+  );
+}
+
+/** How many bars away the next shapes are. */
+function showWhen(i) {
+  const next = chart.shapes.slice(i + 1, i + 4).map((s) => layout.barIndex(s.t + 1e-3) - hereBar);
+  next.forEach((n, k) => ($("shape-next").children[k].querySelector(".quiet").textContent = n > 0 ? `in ${n}` : "now"));
+  const n = next[0];
+  $("shape-in").textContent = n === undefined ? "" : n > 0 ? `next in ${n} ${n === 1 ? "bar" : "bars"}` : "next this bar";
+}
+
+function drawNeck() {
+  const { notes, strings } = chart;
+  const now = notes.slice(lit.from, lit.to);
+  let end = lit.to;
+  while (end < notes.length && notes[end].t - notes[lit.to].t < 0.01) end++;
+  const next = notes.slice(lit.to, end);
+  const says = (group) => (group.length ? group.map((n) => n.name).join(" ") : "–");
+  $("note-now").textContent = says(now);
+  $("note-next").textContent = next.length ? says(next) : "the end";
+  const string = (n) => (strings.length === 6 ? STRINGS[n.string] : strings[n.string]);
+  $("note-where").textContent =
+    now.length === 1 ? `${string(now[0])} ${now[0].fret || "open"}` : now.length ? `${now.length} strings` : "";
+  // the window has both on it when they fit; the notes to play now come first
+  const both = [...now, ...next].map((n) => n.fret).filter((f) => f > 0);
+  const fits = Math.max(...both) - Math.min(...both) < 12;
+  side.base = neckBase(side.base, fits ? both : (now.length ? now : next).map((n) => n.fret));
+  $("neck").replaceChildren(neck(strings.length, side.base, now, next));
+}
+
+let strip = [];
+function drawStrip() {
+  const cuts = chart.sections.filter((s) => s.t < chart.length - 0.1);
+  const list = cuts.length && cuts[0].t <= 0.5 ? cuts : [{ t: 0, name: "" }, ...cuts];
+  strip = list.map((s, i) => {
+    const from = i === 0 ? 0 : s.t;
+    const to = list[i + 1]?.t ?? chart.length;
+    const b = document.createElement("button");
+    const part = (cls) => {
+      const e = document.createElement("span");
+      e.className = cls;
+      b.append(e);
+      return e;
+    };
+    const [done, looped, name] = [part("done"), part("looped"), part("name")];
+    name.textContent = s.name;
+    b.style.flex = `${to - from} 0 0`;
+    b.title = `${s.name || "Start"}, ${length(from)}`;
+    // (a song with no sections is one long block: a click goes to its place in it)
+    b.addEventListener("click", (e) => go(list.length > 1 ? from : (chart.length * e.offsetX) / b.clientWidth));
+    if (to - from < chart.length / 60) b.style.padding = "0";
+    return { b, done, looped, from, to };
+  });
+  $("strip").replaceChildren(...strip.map((s) => s.b));
+}
+
+const within = (s, t) => Math.min(1, Math.max(0, (t - s.from) / (s.to - s.from)));
+
 /** The slow parts of the page, a few times a second. */
+let kept = 0;
 function showPlace() {
-  if (!chart || !song.base) return;
-  const t = song.at(map.ns(performance.now()));
-  el.time.textContent = `${clockText(t)} / ${clockText(chart.length)}`;
-  if (!el.where.matches(":active")) el.where.value = t;
+  if (!layout || !song.base) return;
+  const t = here();
+  $("time-now").textContent = length(Math.max(0, t));
+  $("time-all").textContent = `/ ${length(chart.length)} · bar ${Math.max(0, layout.barAt(t).number)}`;
+  for (const s of strip) {
+    const f = within(s, t);
+    if (f !== s.shown) s.done.style.transform = `scaleX(${f})`;
+    s.shown = f;
+  }
+  if (kept === 0 || (state.playing && performance.now() - kept > 5000)) keepPlace();
+}
+
+/** Where you are in the song, for Home's Carry on. */
+function keepPlace() {
+  kept = performance.now();
+  if (current && chart) remember(current.row, current.part, Math.max(0, here()));
 }
 
 function showState() {
-  el.play.textContent = state.playing ? (state.buffering ? "Wait…" : "Pause") : "Play";
-  el["loop-off"].disabled = !state.range;
-  if (!speedTimer) {
-    el.speed.value = Math.round(state.speed * 100);
-    el["speed-says"].textContent = `${el.speed.value}%`;
+  $("play").textContent = state.playing ? (state.buffering ? "Wait…" : "Pause") : "Play";
+  const r = state.range;
+  $("loop").setAttribute("aria-pressed", !!r);
+  if (r && layout) {
+    const [a, b] = [layout.barAt(r[0] + 0.01).number, layout.barAt(r[1] - 0.01).number];
+    $("loop").textContent = a === b ? `Loop ${a}` : `Loop ${a}–${b}`;
+  } else $("loop").textContent = from === null ? "Loop" : "Loop from here…";
+  for (const s of strip) {
+    const [a, b] = r ? [within(s, r[0]), within(s, r[1])] : [0, 0];
+    s.looped.style.left = `${a * 100}%`;
+    s.looped.style.width = `${(b - a) * 100}%`;
   }
+  if (!speedTimer) showSpeed(Math.round(state.speed * 100));
 }
 
 function heard(u) {
   const ranged = JSON.stringify(u.range) !== JSON.stringify(state.range);
+  const changed = ranged || ["playing", "buffering", "speed"].some((k) => u[k] !== state[k]);
   song.update(u);
+  if (state.playing && !u.playing) kept = 0; // (its place is kept at the next look)
   state = u;
   if (ranged) drawRange();
-  showState();
+  if (changed) showState();
 }
 
 // -- the measurements ----------------------------------------------------------------------------------------------
@@ -196,10 +397,10 @@ async function report() {
   await new Promise((r) => setTimeout(r, 30));
   summary = await invoke("report", { frames: batch });
   const s = summary;
-  el.steady.textContent =
+  $("steady").textContent =
     `Play head: ${s.fps.toFixed(0)} frames a second · ${s.dropped} dropped (${s.dropped_percent.toFixed(2)}%) · ` +
     `longest gap ${s.longest_gap_ms.toFixed(0)} ms · off by ${s.off_p95_ms.toFixed(1)} ms or less (95% of frames), ` +
-    `worst ${s.off_max_ms.toFixed(1)} ms · measured for ${clockText(s.seconds)}`;
+    `worst ${s.off_max_ms.toFixed(1)} ms · measured for ${length(s.seconds)}`;
 }
 
 async function syncClock(times) {
@@ -213,61 +414,83 @@ async function syncClock(times) {
 // -- songs and sound -----------------------------------------------------------------------------------------------
 
 let songs = [];
-function showSongs() {
-  const words = el.search.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = songs.filter((s) => {
-    const text = `${s.title} ${s.artist}`.toLowerCase();
-    return words.every((w) => text.includes(w));
-  });
-  el.songs.replaceChildren(
-    ...hits.slice(0, 300).map((s) => {
-      const li = document.createElement("li");
-      const b = document.createElement("button");
-      b.append(s.title);
-      const small = document.createElement("small");
-      small.textContent = s.artist;
-      b.append(small);
-      if (current && s.path === current.path && s.song_key === current.song_key) b.setAttribute("aria-current", "true");
-      b.addEventListener("click", () => void openSong(s).catch(() => {}));
-      li.append(b);
-      return li;
-    }),
-  );
-}
-
 async function loadSongs() {
   const [list, scanning] = await ask("songs");
-  if (list.length !== songs.length) {
-    songs = list;
-    showSongs();
-  }
+  songs = list;
+  setSongs(list, scanning);
   if (scanning) setTimeout(() => void loadSongs().catch(() => {}), 1000);
 }
 
+function showView(view) {
+  document.body.dataset.view = view;
+  for (const b of document.querySelectorAll(".menu > button")) fold(b);
+}
+
+function goHome() {
+  if (state.playing) send("toggle_play");
+  keepPlace();
+  showView("home");
+  showHome();
+}
+
 let opening = 0;
-async function openSong(s, part) {
+async function openSong(row, part = mainPart(row), t = 0) {
+  if (chart && current?.row.path === row.path && current.row.song_key === row.song_key && current.part === part) {
+    showView("song");
+    go(t);
+    return;
+  }
   const mine = ++opening;
-  const key = part ?? (s.parts.find(([, name]) => /lead/i.test(name)) ?? s.parts[0])?.[0] ?? "";
-  el.title.textContent = s.title;
-  el.about.textContent = "Opening…";
+  const playing = state.playing;
+  chart = layout = null;
+  current = { row, part };
+  from = null;
+  $("rows").replaceChildren();
+  $("range").replaceChildren();
+  $("strip").replaceChildren();
+  $("shape-now").replaceChildren();
+  $("shape-next").replaceChildren();
+  $("neck").replaceChildren();
+  for (const id of ["shape-in", "note-now", "note-where", "note-next", "time-all", "about", "warning"]) $(id).textContent = "";
+  strip = [];
+  $("head").hidden = $("now").hidden = true;
+  $("title").textContent = row.title;
+  $("artist").textContent = row.artist;
+  $("parts").replaceChildren(
+    ...row.parts.map(([key, name]) => {
+      const b = document.createElement("button");
+      b.textContent = name;
+      b.setAttribute("aria-pressed", key === part);
+      b.addEventListener("click", () => void openSong(row, key, Math.max(0, here())).catch(() => {}));
+      return b;
+    }),
+  );
+  $("opening").textContent = "Opening…";
+  $("opening").hidden = false;
+  showView("song");
   let c;
   try {
-    c = await ask("open_song", { path: s.path, songKey: s.song_key, part: key });
+    if (playing) await ask("toggle_play");
+    c = await ask("open_song", { path: row.path, songKey: row.song_key, part });
   } catch (e) {
-    if (mine === opening) el.about.textContent = "It couldn't be opened";
+    if (mine === opening) {
+      current = null;
+      goHome();
+    }
     throw e;
   }
   if (mine !== opening) return;
   chart = c;
-  current = s;
-  el.about.textContent = [c.artist, c.part, c.tuning, c.capo ? `capo ${c.capo}` : "", c.warning].filter(Boolean).join(" · ");
-  el.part.replaceChildren(...s.parts.map(([k, name]) => new Option(name, k, false, k === key)));
-  el.part.hidden = s.parts.length < 2;
-  el.where.max = c.length;
-  el.scroll.scrollTop = 0;
+  $("opening").hidden = true;
+  $("about").textContent = [c.tuning, c.capo ? `capo ${c.capo}` : ""].filter(Boolean).join(" · ");
+  $("warning").textContent = c.warning;
+  $("scroll").scrollTop = 0;
   handsOff = 0;
+  Object.assign(side, { shape: null, bar: -1, group: null, base: 0 });
   drawTab();
-  showSongs();
+  drawStrip();
+  showState();
+  if (t > 0) go(t);
 }
 
 async function showAudio() {
@@ -276,14 +499,14 @@ async function showAudio() {
     if (select.matches(":focus")) return;
     select.replaceChildren(new Option(none, ""), ...rows.map((r) => new Option(r.label, r.index, false, r.index === picked)));
   };
-  fill(el.output, a.outputs, a.output, "No sound");
-  fill(el.input, a.inputs, a.input, "No input");
-  el["audio-says"].textContent = a.ready ? a.says : "Looking for devices…";
+  fill($("output"), a.outputs, a.output, "No sound");
+  fill($("input"), a.inputs, a.input, "No input");
+  $("audio-says").textContent = a.ready ? a.says : "Looking for devices…";
 }
 
 function pickAudio() {
   const v = (s) => (s.value === "" ? null : Number(s.value));
-  const args = { input: v(el.input), output: v(el.output) };
+  const args = { input: v($("input")), output: v($("output")) };
   document.activeElement.blur();
   send("set_audio", args);
 }
@@ -299,7 +522,8 @@ function loopFrom() {
   if (state.range && state.range[1] > from + 0.2) send("set_loop", { range: [from, state.range[1]] });
   else {
     send("set_loop", { range: null });
-    say(`Loop from ${clockText(from)}: now set its end`);
+    showState();
+    say(`Loop from ${length(from)}: now set its end with ]`);
   }
 }
 
@@ -308,20 +532,42 @@ function loopTo() {
   const to = nearest(chart.beats, here());
   const section = chart.sections[lastAtOrBefore(chart.sections, here(), (s) => s.t)];
   const a = state.range?.[0] ?? from ?? section?.t ?? 0;
-  if (to > a + 0.2) send("set_loop", { range: [a, to] });
-  else say("The loop's end has to come after its start");
+  if (to > a + 0.2) {
+    $("notice").hidden = true;
+    from = null;
+    send("set_loop", { range: [a, to] });
+  } else say("The loop's end has to come after its start");
 }
 
 function loopOff() {
   from = null;
   send("set_loop", { range: null });
+  showState();
+}
+
+/** Off, or on again where it last was; with none before, the section you're in. */
+let lastLoop = null;
+function toggleLoop() {
+  if (!chart) return;
+  if (state.range) {
+    lastLoop = { chart, range: state.range };
+    return loopOff();
+  }
+  const s = strip.findLast((s) => s.from <= here() + 0.05) ?? strip[0];
+  const range = lastLoop?.chart === chart ? lastLoop.range : [nearest(chart.beats, s.from), nearest(chart.beats, s.to)];
+  from = null;
+  if (range[1] > range[0] + 0.2) send("set_loop", { range });
 }
 
 let speedTimer = null;
+let speed = 100;
+function showSpeed(percent) {
+  speed = percent;
+  $("speed-says").textContent = `${percent}%`;
+}
 function setSpeed(percent) {
   const v = Math.min(150, Math.max(25, percent));
-  el.speed.value = v;
-  el["speed-says"].textContent = `${v}%`;
+  showSpeed(v);
   clearTimeout(speedTimer);
   speedTimer = setTimeout(async () => {
     await ask("set_speed", { speed: v / 100 }).catch(() => {});
@@ -341,50 +587,90 @@ const go = (t) => {
   send("seek", { t });
 };
 
-const foldList = () => document.body.classList.toggle("folded");
-$("list").addEventListener("click", foldList);
-el.play.addEventListener("click", () => chart && send("toggle_play"));
-el.restart.addEventListener("click", () => go(0));
-el.where.addEventListener("change", () => go(Number(el.where.value)));
-el["loop-a"].addEventListener("click", loopFrom);
-el["loop-b"].addEventListener("click", loopTo);
-el["loop-off"].addEventListener("click", loopOff);
-el.speed.addEventListener("input", () => setSpeed(Number(el.speed.value)));
+const toggle = () => chart && send("toggle_play");
+$("back").addEventListener("click", goHome);
+$("play").addEventListener("click", toggle);
+$("prev").addEventListener("click", () => toBar(-1));
+$("next").addEventListener("click", () => toBar(1));
+$("loop-a").addEventListener("click", loopFrom);
+$("loop-b").addEventListener("click", loopTo);
+$("loop").addEventListener("click", toggleLoop);
+$("slower").addEventListener("click", () => setSpeed(speed - 5));
+$("faster").addEventListener("click", () => setSpeed(speed + 5));
+$("speed").addEventListener("click", () => setSpeed(100));
+
 const showPicture = (ms) => ($("picture-says").textContent = `${ms > 0 ? "+" : ""}${ms} ms`);
 $("picture").addEventListener("input", (e) => showPicture(Number(e.target.value)));
 $("picture").addEventListener("change", (e) => send("set_picture", { ms: Number(e.target.value) }));
+$("picture-zero").addEventListener("click", () => {
+  $("picture").value = 0;
+  showPicture(0);
+  send("set_picture", { ms: 0 });
+});
 $("lead").addEventListener("change", (e) => {
-  send("set_lead_in", { lead: e.target.value });
+  lead = e.target.value;
+  send("set_lead_in", { lead });
+  drawRange();
   e.target.blur();
 });
-el.volume.addEventListener("input", () => send("set_volume", { volume: el.volume.value / 100 }));
-el.search.addEventListener("input", showSongs);
-el.part.addEventListener("change", () => void openSong(current, el.part.value).catch(() => {}));
-el.output.addEventListener("change", pickAudio);
-el.input.addEventListener("change", pickAudio);
-el.scroll.addEventListener("wheel", () => (handsOff = performance.now() + 4000), { passive: true });
+const volumes = document.querySelectorAll(".volume");
+for (const v of volumes) {
+  v.addEventListener("input", () => {
+    for (const other of volumes) other.value = v.value;
+    send("set_volume", { volume: v.value / 100 });
+  });
+}
+$("output").addEventListener("change", pickAudio);
+$("input").addEventListener("change", pickAudio);
+$("scroll").addEventListener("wheel", () => (handsOff = performance.now() + 4000), { passive: true });
+
+function toggleSide() {
+  look.side = !look.side;
+  keep("look", look);
+  document.body.classList.toggle("no-side", !look.side);
+  Object.assign(side, { shape: null, group: null });
+}
+$("side-toggle").addEventListener("click", toggleSide);
+for (const id of ["shapes", "notes"]) $(id).addEventListener("toggle", () => Object.assign(side, { shape: null, group: null }));
+$("full").addEventListener("click", () => send("full_screen"));
+
+// the menus: one open at a time, closed by a click elsewhere or Esc
+function fold(button, open = false) {
+  button.setAttribute("aria-expanded", open);
+  $(button.getAttribute("aria-controls")).hidden = !open;
+}
+const menus = [...document.querySelectorAll(".menu > button")];
+for (const b of menus) {
+  b.addEventListener("click", () => {
+    const open = b.getAttribute("aria-expanded") === "false";
+    for (const other of menus) fold(other, open && other === b);
+  });
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest(".menu")) for (const b of menus) fold(b);
+});
 
 // a click goes there, a drag loops what it covers
 let drag = null;
 const place = (e) => {
-  const r = el.tab.getBoundingClientRect();
+  const r = $("tab").getBoundingClientRect();
   return layout.timeAt(e.clientX - r.left, e.clientY - r.top);
 };
 const dragged = (e) => {
   const [a, b] = [drag.t, place(e)].sort((x, y) => x - y);
   return [nearest(chart.beats, a), nearest(chart.beats, b)];
 };
-el.tab.addEventListener("pointerdown", (e) => {
+$("tab").addEventListener("pointerdown", (e) => {
   if (!layout || e.button !== 0) return;
   drag = { x: e.clientX, y: e.clientY, t: place(e), moved: false };
-  el.tab.setPointerCapture(e.pointerId);
+  $("tab").setPointerCapture(e.pointerId);
 });
-el.tab.addEventListener("pointermove", (e) => {
+$("tab").addEventListener("pointermove", (e) => {
   if (!drag) return;
   drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6;
   if (drag.moved) drawRange(dragged(e));
 });
-el.tab.addEventListener("pointerup", (e) => {
+$("tab").addEventListener("pointerup", (e) => {
   if (!drag) return;
   const range = drag.moved ? dragged(e) : null;
   const t = drag.t;
@@ -395,39 +681,49 @@ el.tab.addEventListener("pointerup", (e) => {
     send("set_loop", { range });
   } else drawRange();
 });
-el.tab.addEventListener("pointercancel", () => {
+$("tab").addEventListener("pointercancel", () => {
   drag = null;
   drawRange();
 });
 
 const KEYS = {
-  " ": () => chart && send("toggle_play"),
-  Tab: foldList,
+  " ": toggle,
+  b: toggleSide,
   "[": loopFrom,
   "]": loopTo,
-  "\\": loopOff,
+  "\\": toggleLoop,
   Home: () => go(0),
   ArrowLeft: () => toBar(-1),
   ArrowRight: () => toBar(1),
-  "-": () => setSpeed(Number(el.speed.value) - 5),
-  "=": () => setSpeed(Number(el.speed.value) + 5),
+  "-": () => setSpeed(speed - 5),
+  "=": () => setSpeed(speed + 5),
 };
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") for (const b of menus) fold(b);
+  if (e.key === "F11") {
+    e.preventDefault();
+    send("full_screen");
+  }
   if (e.target.matches("input[type=search], select") || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (document.body.dataset.view !== "song" || (e.key === " " && e.target.matches("button, summary"))) return;
+  if (e.target.matches("input[type=range]") && /^(Arrow|Home)/.test(e.key)) return;
   const act = KEYS[e.key];
   if (!act) return;
   e.preventDefault();
   act();
 });
 // (a button clicked keeps no focus, so Space plays rather than clicking it again)
-document.addEventListener("click", (e) => e.target.closest("button, input[type=range]")?.blur());
+document.addEventListener("click", (e) => e.target.closest("button, summary, input[type=range]:not(#picture)")?.blur());
+
+startHome((row, part, t) => void openSong(row, part, t).catch(() => {}));
+lookMenu($, drawTab);
 
 let width = 0;
 new ResizeObserver(() => {
-  if (el.tab.clientWidth === width) return;
-  width = el.tab.clientWidth;
+  if ($("tab").clientWidth === width) return;
+  width = $("tab").clientWidth;
   drawTab();
-}).observe(el.tab);
+}).observe($("tab"));
 
 // -- by itself -----------------------------------------------------------------------------------------------------
 
@@ -458,6 +754,7 @@ async function selftest(seconds) {
 }
 
 async function start() {
+  await showLook();
   await syncClock(15);
   const channel = new Channel();
   channel.onmessage = heard;
@@ -469,8 +766,9 @@ async function start() {
   setInterval(() => void showAudio().catch(() => {}), 2000);
   await showAudio();
   // (the slider where quickRS's saved volume is, so touching it doesn't jump)
-  el.volume.value = Math.round((await invoke("audio")).volume * 100);
-  $("lead").value = await invoke("lead_in");
+  const volume = Math.round((await invoke("audio")).volume * 100);
+  for (const v of volumes) v.value = volume;
+  lead = $("lead").value = await invoke("lead_in");
   $("picture").value = await invoke("picture");
   showPicture(Number($("picture").value));
   await loadSongs();

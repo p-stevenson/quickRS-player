@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClockMap, SongClock } from "../ui/clock.js";
-import { Layout, nearest } from "../ui/layout.js";
+import { LEFT, Layout, SIZES, leadStart, nearest } from "../ui/layout.js";
+import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
 
@@ -59,4 +60,54 @@ test("a loop over rows covers each of them", () => {
   assert.equal(spans.length, l.rows.length);
   assert.ok(spans.every((s) => s.w > 0));
   assert.equal(nearest([0, 1, 2], 1.4), 1);
+});
+
+test("whole bars are marked from bar line to bar line, at every size", () => {
+  for (const size of Object.values(SIZES)) {
+    const l = new Layout(chart, 1400, size);
+    const [first] = l.spans(0, 2);
+    assert.equal(first.x, LEFT);
+    assert.ok(Math.abs(first.w - l.bars[0].w) < 1e-9);
+    assert.ok(l.stringY(0) < l.rowH && l.stringY(5) === l.top);
+  }
+});
+
+test("the lead-in line starts where the session starts a turn", () => {
+  const beats = Array.from({ length: 40 }, (_, i) => i / 2);
+  const bars = Array.from({ length: 10 }, (_, i) => i * 2);
+  const from = (lead, a) => leadStart(lead, a, beats, bars);
+  assert.deepEqual(["none", "beat", "bar", "seconds"].map((l) => from(l, 8)), [8, 7.5, 6, 6.5]);
+  assert.equal(from("bar", 9), 8);
+  assert.equal(from("seconds", 1), 0);
+});
+
+test("shapes and the neck show every fret held", () => {
+  assert.deepEqual(shapeWindow([0, 2, 2, 1, 0, 0]), { first: 1, rows: 4 });
+  assert.deepEqual(shapeWindow([-1, 7, 9, 9, 9, 7]), { first: 7, rows: 4 });
+  assert.deepEqual(shapeWindow([3, -1, 0, 0, 8, -1]), { first: 3, rows: 6 });
+  assert.equal(fretsText({ frets: [-1, 7, 9, 9, 8, 7] }), "x79987");
+  assert.equal(fretsText({ frets: [-1, 10, 12, 12, 0, 0] }), "x 10 12 12 0 0");
+  assert.equal(neckBase(0, [0, 12, 3]), 0);
+  const base = neckBase(0, [15, 17]);
+  assert.ok(base < 15 && base + 12 >= 17);
+  assert.equal(neckBase(base, [14]), base); // (it stays put while the frets are on it)
+  assert.ok(neckBase(base, [24]) + 12 >= 24);
+});
+
+test("the play head goes over bar lines at a steady speed, and a second one comes into each row", () => {
+  const l = new Layout(chart, 900);
+  const speed = l.bars[0].run / 2;
+  for (let i = 0; i + 1 < l.bars.length; i++) {
+    const [a, b] = [l.bars[i], l.bars[i + 1]];
+    if (a.row === b.row) {
+      const [before, after] = [l.xIn(a, a.end - 0.01), l.xIn(b, b.start + 0.01)];
+      assert.ok(after - before > 0 && after - before < speed * 0.03, `bar ${i}: ${before} to ${after}`);
+    } else {
+      assert.ok(Math.abs(l.xIn(a, a.end) - l.rows[a.row].right) < 1e-6);
+      const near = l.runIn(b.start, 0.01);
+      assert.equal(near.row, b.row);
+      assert.ok(near.x < l.xIn(b, b.start) && near.x > l.xIn(b, b.start) - speed * 0.03);
+      assert.equal(l.runIn(b.start, 1.5), null);
+    }
+  }
 });
