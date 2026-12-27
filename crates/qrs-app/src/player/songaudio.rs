@@ -254,10 +254,9 @@ impl PlayerView {
     /// `immediate` (or a new speed) it plays at once from where it's ready; otherwise the version playing keeps on
     /// until the new one is ready at the playhead.
     pub(super) fn restretch(&mut self, speed: f64, immediate: bool) {
-        let Source::Engine { e, song } = &self.transport.source else {
-            return;
-        };
-        let (e, song) = (e.clone(), song.clone());
+        let Some(e) = self.engine().cloned() else { return };
+        // (the engine's copy, at the rate it plays: the one the song was opened with may be at an old rate)
+        let Some(song) = e.song() else { return };
         if let Some(j) = self.mixer.pending.take() {
             j.cancel();
         }
@@ -291,6 +290,21 @@ impl PlayerView {
         }
         if self.stretch.is_some() || self.mixer.pending.is_some() {
             self.restretch(e.speed(), !playing);
+        }
+    }
+
+    /// The output runs at another rate now (another device, or its rate changed): the engine dropped the slowed or
+    /// shifted version, which is made again at the new rate and the same speed.
+    pub(super) fn follow_rate(&mut self) {
+        let Some(e) = self.engine() else { return };
+        let rate = e.rate();
+        let versions = [&self.mixer.pending, &self.stretch];
+        if versions
+            .iter()
+            .any(|j| j.as_ref().is_some_and(|j| j.buffer.rate != rate))
+            && let Some(speed) = versions.iter().find_map(|j| j.as_ref().map(|j| j.speed))
+        {
+            self.restretch(speed, self.stretch.is_some());
         }
     }
 

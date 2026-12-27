@@ -611,6 +611,15 @@ mod tests {
         )
         .unwrap();
         std::fs::write(songs.join("demo_p.psarc"), demo_psarc(Some(&TEST_PSARC_KEY))).unwrap();
+        // whole seconds: a file time's last digit can change in the index's JSON, and the entries are compared exactly
+        for name in ["demo_m.psarc", "demo_p.psarc"] {
+            let f = std::fs::File::options()
+                .write(true)
+                .open(songs.join(name))
+                .unwrap();
+            f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+                .unwrap();
+        }
         let index = dir.join("library.json");
         let lib = Library::new();
         lib.scan(&test_keys(), std::slice::from_ref(&songs), &index);

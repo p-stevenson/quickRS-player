@@ -96,6 +96,13 @@ pub fn stall_output(ms: u64) {
     STALL_MS.store(ms, Ordering::Release);
 }
 
+/// A null device's rate: `null:44100` runs at 44.1 kHz (tests: a device at another rate), the rest at 48 kHz.
+fn rate_of(d: &DeviceId) -> u32 {
+    d.id.strip_prefix("null:")
+        .and_then(|r| r.parse().ok())
+        .unwrap_or(48000)
+}
+
 fn slow_open(d: &DeviceId) {
     let ms = OPEN_MS.load(Ordering::Acquire);
     if ms > 0 && d.id != "null" {
@@ -247,7 +254,7 @@ fn spawn(
 pub fn open_input(req: &InputRequest, make: MakeInput) -> Result<Box<dyn Stream>, OpenError> {
     slow_open(&req.device);
     refuse_unplugged(&req.device)?;
-    let rate = req.rate.unwrap_or(48000);
+    let rate = req.rate.unwrap_or_else(|| rate_of(&req.device));
     let block = block_of(req.buffer);
     let info = stand_in_info(info(&req.device, rate, block, "None"), true);
     let mut side = make(&info);
@@ -292,7 +299,7 @@ pub fn open_input(req: &InputRequest, make: MakeInput) -> Result<Box<dyn Stream>
 pub fn open_output(req: &OutputRequest, make: MakeOutput) -> Result<Box<dyn Stream>, OpenError> {
     slow_open(&req.device);
     refuse_unplugged(&req.device)?;
-    let rate = req.rate.unwrap_or(48000);
+    let rate = req.rate.unwrap_or_else(|| rate_of(&req.device));
     let block = block_of(req.buffer);
     let info = stand_in_info(info(&req.device, rate, block, "None"), false);
     let mut side = make(&info);
@@ -320,7 +327,7 @@ pub fn open_duplex(
     slow_open(&inp.device);
     refuse_unplugged(&inp.device)?;
     refuse_unplugged(&out.device)?;
-    let rate = out.rate.or(inp.rate).unwrap_or(48000);
+    let rate = out.rate.or(inp.rate).unwrap_or_else(|| rate_of(&out.device));
     let block = block_of(out.buffer);
     let in_info = stand_in_info(info(&inp.device, rate, block, "None"), true);
     let out_info = stand_in_info(info(&out.device, rate, block, "None"), false);
