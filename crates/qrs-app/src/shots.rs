@@ -46,8 +46,7 @@ pub enum Page {
     /// "guitar_<step>" (a step of the guitar setup inside it), "latency", "widget", "folders", "done".
     Setup(&'static str),
     /// The library in a state: "menu" (the playlist menu), "newpl" (the name box), "fav", "loading", "licks" (the
-    /// Saved licks page, with three made up when there are none), "lessons" (the Lessons page, a riff done and one
-    /// under way when nothing's been started).
+    /// Saved licks page, with three made up when there are none).
     Lib(&'static str),
     /// The player in a state (see `PlayerView::prepare_shot`).
     PlayerAt(&'static str),
@@ -176,7 +175,7 @@ impl Shots {
             ("31_results_practice", Page::PlayerAt("results_practice")),
             ("32_no_audio", Page::PlayerAt("no_audio")),
         ];
-        let own: [(&str, Page, ThemeName); 161] = [
+        let own: Vec<(&str, Page, ThemeName)> = vec![
             // sight reading on the tab page (P44.1): notation over the tab, and notation only
             ("13p_tab_both", Page::PlayerAt("tab_both"), mid),
             ("13p_tab_staff", Page::PlayerAt("tab_staff"), mid),
@@ -414,7 +413,6 @@ impl Shots {
                 Page::Lib("licks"),
                 ThemeName::Daylight,
             ),
-            ("43_lessons", Page::Lib("lessons"), mid),
             ("44_ear_mode", Page::PlayerAt("ear"), mid),
             ("49_note_by_note", Page::PlayerAt("nbn"), mid),
             (
@@ -422,7 +420,6 @@ impl Shots {
                 Page::PlayerAt("nbn_wrong"),
                 ThemeName::Daylight,
             ),
-            ("44b_lesson_started", Page::PlayerAt("lesson"), mid),
             ("45_coach_tuner", Page::PlayerAt("coach_tuner"), mid),
             ("46_coach_notes", Page::PlayerAt("coach_notes"), mid),
             ("47_coach_play", Page::PlayerAt("coach_play"), mid),
@@ -1026,49 +1023,12 @@ impl Shots {
                 });
             }
         }
-        // lessons v2's and v3's page and cards (P16, P17), in every theme
-        for th in [ThemeName::Daylight, ThemeName::Graphite] {
-            plan.push(Shot {
-                name: format!("43_lessons-{}", th.key()),
-                theme: th,
-                page: Page::Lib("lessons"),
-                pointer: None,
-            });
-        }
-        let coach: [(&str, &'static str); 25] = [
-            ("45_coach_tuner", "coach_tuner"),
-            ("47b_coach_slower", "coach_slower"),
-            ("47d_coach_learn_done", "coach_learn_done"),
-            // lessons v3 (P17): practise, a take, a callout, a theory item's pages
-            ("80_coach_practise", "coach_practise"),
-            ("80b_coach_practise_nbn", "coach_practise_nbn"),
-            ("81_coach_record", "coach_record"),
-            ("81b_coach_record_result", "coach_record_result"),
-            ("82_coach_callout", "coach_callout"),
-            ("84_theory_key", "coach_theory_key"),
-            ("84b_theory_chords", "coach_theory_chords"),
-            ("84c_theory_scale", "coach_theory_scale"),
-            ("84d_theory_emphasis", "coach_theory_emphasis"),
-            ("84e_theory_find", "coach_theory_find"),
-            ("84f_theory_jam", "coach_theory_jam"),
-            // takes (P17.11-P17.13): analysing, the result card and "your tab", in a lesson and out; new here
+        // takes (P17.11-P17.13): analysing, the result card and "your tab"
+        for (name, what) in [
             ("85_take_analysing", "take_analysing"),
             ("85b_take_result", "take_result"),
-            ("86_coach_record_analysing", "coach_record_analysing"),
-            ("86b_coach_record_report", "coach_record_report"),
-            ("87_new_here_lead", "coach_whole_lead"),
-            ("87b_new_here_rhythm", "coach_whole_rhythm"),
-            ("47e_coach_see", "coach_see"),
-            ("47f_coach_run", "coach_run"),
-            ("47g_coach_jam", "coach_jam"),
-            ("47h_coach_scale_done", "coach_done"),
-            ("47i_coach_play", "coach_play"),
-        ];
-        for (name, what) in coach {
+        ] {
             for th in [ThemeName::Daylight, ThemeName::Graphite, mid] {
-                if th == mid && matches!(name, "45_coach_tuner" | "47i_coach_play") {
-                    continue; // (already in the list above)
-                }
                 plan.push(Shot {
                     name: if th == mid {
                         name.to_string()
@@ -1080,14 +1040,6 @@ impl Shots {
                     pointer: None,
                 });
             }
-        }
-        // without the `lessons` feature (the shared build, D50) there's no Lessons page, lesson or coach to shoot
-        if !cfg!(feature = "lessons") {
-            plan.retain(|s| {
-                !s.name.contains("lesson")
-                    && !matches!(s.page, Page::Lib("lessons") | Page::PlayerAt("lesson"))
-                    && !matches!(s.page, Page::PlayerAt(w) if w.starts_with("coach_"))
-            });
         }
         if let Some(th) = theme {
             plan.retain(|s| {

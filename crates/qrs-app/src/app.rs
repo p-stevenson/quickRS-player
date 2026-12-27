@@ -277,9 +277,6 @@ pub struct QuickRs {
     resume_at: Option<(f64, bool)>,
     /// A saved lick being opened: its loop (start, end) and name, set on the player once the song is open.
     lick: Option<(f64, f64, String)>,
-    /// A lesson's riff being opened (the lesson and the riff's id), handed to the player once the song is open.
-    #[cfg(feature = "lessons")]
-    lesson: Option<(std::sync::Arc<qrs_library::Lesson>, String)>,
     /// The first-time setup over the page (P23.14), and whether the first-run check has been made.
     pub setup: Option<crate::settings::FirstSetup>,
     setup_checked: bool,
@@ -430,8 +427,6 @@ impl QuickRs {
             #[cfg(feature = "shots")]
             resume_at: None,
             lick: None,
-            #[cfg(feature = "lessons")]
-            lesson: None,
             setup: None,
             setup_checked: false,
             sim_screen: args.screen,
@@ -545,18 +540,6 @@ impl QuickRs {
                 } => {
                     self.open_song(g, &part);
                     self.lick = Some((start, end, name));
-                }
-                #[cfg(feature = "lessons")]
-                Req::Lesson {
-                    g,
-                    part,
-                    lesson,
-                    riff,
-                } => {
-                    if let Some(l) = self.state.lesson(&lesson) {
-                        self.open_song(g, &part);
-                        self.lesson = Some((l, riff));
-                    }
                 }
                 Req::Settings(section) => self.open_settings(section),
                 Req::AddFolder => {
@@ -696,10 +679,6 @@ impl QuickRs {
         let e = self.state.song(g).clone();
         let rate = self.state.audio.as_ref().map(|a| a.engine.rate());
         self.lick = None;
-        #[cfg(feature = "lessons")]
-        {
-            self.lesson = None;
-        }
         self.open_paused = false;
         self.open_review = false;
         self.loading = Some(Loading::start(g, &e, part, &self.state.keys, rate));
@@ -810,62 +789,18 @@ impl QuickRs {
         crate::recording::leaving(&mut self.state, crate::recording::Page::Player);
         if let Some(mut p) = self.player.take() {
             p.board_leave(&mut self.state);
-            #[cfg(feature = "lessons")]
-            let riff = p.coach.as_ref().map(|c| (c.lesson.id.clone(), c.riff.id.clone()));
-            #[cfg(feature = "lessons")]
-            p.coach_close(&mut self.state);
-            #[cfg(not(feature = "lessons"))]
-            let riff: Option<(String, String)> = None;
             p.close();
-            if let Some((lesson, riff)) = riff {
-                // a lesson's riff: back on the Lessons page, with that riff selected
-                self.lib.select_riff(&mut self.state, &lesson, &riff);
-            } else {
-                // back on the library with the song you played selected (its row now: the library may have been
-                // read again while it played)
-                self.lib.refresh(&self.state);
-                let g = self.state.row_of(&p.entry).unwrap_or(p.g);
-                if let Some(i) = self.lib.items.iter().position(|&x| x == g) {
-                    self.lib.sel = i;
-                    self.lib.top = i.saturating_sub(2);
-                }
+            // back on the library with the song you played selected (its row now: the library may have been
+            // read again while it played)
+            self.lib.refresh(&self.state);
+            let g = self.state.row_of(&p.entry).unwrap_or(p.g);
+            if let Some(i) = self.lib.items.iter().position(|&x| x == g) {
+                self.lib.sel = i;
+                self.lib.top = i.saturating_sub(2);
             }
         }
         self.state.save_config();
         self.state.version += 1; // the scores may have changed
-    }
-
-    /// Open a lesson's riff: its song on the riff's part, then the coach (as the Lessons page does).
-    #[cfg(feature = "lessons")]
-    fn open_riff(&mut self, lesson: &str, riff: &str) {
-        let Some(l) = self.state.lesson(lesson) else {
-            return;
-        };
-        let Some(r) = l.riff(riff).cloned() else {
-            return;
-        };
-        self.lib.select_riff(&mut self.state, lesson, riff);
-        let Some(g) = self.state.riff_row(&r) else {
-            self.state
-                .say(format!("{} by {} isn't in your library", r.title, r.artist));
-            return;
-        };
-        let e = self.state.song(g);
-        if e.needs_keys {
-            self.state.say(format!(
-                "{} needs RS's keys: add them in Settings > Library",
-                r.title
-            ));
-            return;
-        }
-        let part = r
-            .part_of(&e.arrangements)
-            .map(|i| &e.arrangements[i])
-            .or_else(|| crate::library::last_part(&self.state, e))
-            .map(|a| a.key.clone());
-        let Some(part) = part else { return };
-        self.open_song(g, &part);
-        self.lesson = Some((l, r.id));
     }
 
     fn player_requests(&mut self) {
@@ -877,15 +812,8 @@ impl QuickRs {
         for r in reqs {
             match r {
                 PlayerReq::Library => self.close_player(),
-                #[cfg(feature = "lessons")]
-                PlayerReq::Lessons => self.close_player(),
                 PlayerReq::Settings(section) => self.open_settings(section),
                 PlayerReq::Room => self.open_room_song(),
-                #[cfg(feature = "lessons")]
-                PlayerReq::Riff { lesson, riff } => {
-                    self.close_player();
-                    self.open_riff(&lesson, &riff);
-                }
                 PlayerReq::Song { id } => {
                     // (a song from the pedalboard editor's "in your library")
                     let row = self
@@ -1471,10 +1399,6 @@ impl eframe::App for QuickRs {
                     if let Some((a, b, name)) = self.lick.take() {
                         p.set_lick_loop(a, b, &name);
                     }
-                    #[cfg(feature = "lessons")]
-                    if let Some((lesson, riff)) = self.lesson.take() {
-                        p.start_lesson(&mut self.state, lesson, &riff);
-                    }
                     #[cfg(feature = "shots")]
                     let shot_page = self.shots.as_ref().and_then(|s| s.current()).map(|s| s.page);
                     #[cfg(feature = "shots")]
@@ -1490,10 +1414,6 @@ impl eframe::App for QuickRs {
                 }
                 Err(e) => {
                     self.lick = None;
-                    #[cfg(feature = "lessons")]
-                    {
-                        self.lesson = None;
-                    }
                     self.open_review = false;
                     self.state.say_error(format!("Couldn't open {title}: {e}"))
                 }
@@ -1619,10 +1539,6 @@ impl eframe::App for QuickRs {
         let _ = crate::recording::stop(&mut self.state); // (a recording running: saved)
         if let Some(p) = &mut self.player {
             p.log_practice(None); // (the time played, into practice.jsonl)
-        }
-        #[cfg(feature = "lessons")]
-        if let Some(p) = &mut self.player {
-            p.coach_close(&mut self.state); // a lesson's riff: where it got to
         }
         if let Some(mut r) = self.room.take() {
             r.leave(&mut self.state); // the room's rig and scenes kept

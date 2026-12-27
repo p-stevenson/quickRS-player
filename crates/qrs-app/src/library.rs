@@ -21,42 +21,6 @@ use qrs_ui::widgets::{self, ButtonStyle, RoundKind, button, button_width, intera
 
 use crate::state::AppState;
 
-#[cfg(feature = "lessons")]
-mod lessons;
-/// Without the `lessons` feature (every build for now, D152) there's no Lessons page: `go` never shows it, so these
-/// stand in for its calls (P54.3, D203).
-#[cfg(not(feature = "lessons"))]
-mod lessons {
-    use super::LibView;
-    use crate::state::AppState;
-    use eframe::egui::{self, Key, Rect, Ui};
-
-    impl LibView {
-        pub(super) fn refresh_lessons(&mut self, _: &AppState) {}
-        pub(super) fn first_unfinished(&self, _: &AppState) -> usize {
-            0
-        }
-        pub(super) fn lessons_count(&self, _: &AppState) -> String {
-            String::new()
-        }
-        pub(super) fn lesson_verb(&self, _: &AppState) -> &'static str {
-            ""
-        }
-        pub(super) fn open_riff(&mut self, _: &mut AppState) {}
-        pub(super) fn restart_riff(&mut self, _: &mut AppState) {}
-        pub fn select_riff(&mut self, _: &mut AppState, _: &str, _: &str) {}
-        pub(super) fn handle_lessons_key(
-            &mut self,
-            _: &mut AppState,
-            _: Rect,
-            _: Key,
-            _: egui::Modifiers,
-        ) -> bool {
-            false
-        }
-        pub(super) fn draw_lessons(&mut self, _: &Ui, _: &mut AppState, _: Rect, _: Rect) {}
-    }
-}
 pub mod levels;
 mod licks;
 
@@ -162,8 +126,6 @@ pub enum View {
     Home,
     /// Saved licks (stretches of songs saved from the player).
     Licks,
-    /// Lessons (P13.4): each lesson's notes beside its riffs.
-    Lessons,
     All,
     Fav,
     Recent,
@@ -322,7 +284,6 @@ impl View {
         match self {
             View::Home => "Home".into(),
             View::Licks => "Saved licks".into(),
-            View::Lessons => "Lessons".into(),
             View::All => "All songs".into(),
             View::Fav => "Favourites".into(),
             View::Recent => "Recently played".into(),
@@ -366,14 +327,6 @@ pub enum Req {
         start: f64,
         end: f64,
         name: String,
-    },
-    /// Open the player on a lesson's riff: row g's part `part` (its key), with the coach.
-    #[cfg(feature = "lessons")]
-    Lesson {
-        g: usize,
-        part: String,
-        lesson: String,
-        riff: String,
     },
     Settings(&'static str),
     /// The system's folder picker, and the folder picked joins the library (the empty library's key, P54.7).
@@ -714,20 +667,6 @@ pub struct LibView {
     /// The Saved licks page: indices into `userdata.licks` (newest first, searched), and each one's row.
     pub lick_items: Vec<usize>,
     lick_rows: Vec<Option<usize>>,
-    /// The Lessons page: (lesson, riff) of each riff listed, its song's row, and how far each list is scrolled
-    /// (the riffs, the lesson's notes beside them; points), with their most.
-    #[cfg(feature = "lessons")]
-    pub lesson_items: Vec<(usize, usize)>,
-    #[cfg(feature = "lessons")]
-    lesson_rows: Vec<Option<usize>>,
-    lesson_scroll: f32,
-    lesson_max: f32,
-    /// The selection moved by a key: scroll it into view when next drawn.
-    #[cfg(feature = "lessons")]
-    lesson_follow: bool,
-    notes_scroll: f32,
-    notes_max: f32,
-    notes_rect: Rect,
     /// The AMP ROOM button pinned at the sidebar's foot (P22.1).
     pub amp: crate::ampbutton::Amp,
     pub reqs: Vec<Req>,
@@ -743,7 +682,6 @@ pub struct Counts {
     /// Songs due again (`View::Due`).
     pub due: usize,
     pub licks: usize,
-    pub lessons: usize,
     pub playlists: Vec<(String, usize)>,
     /// Songs in each automatic playlist (`OVER`).
     pub over: [usize; 3],
@@ -796,17 +734,6 @@ impl Default for LibView {
             tunings: None,
             lick_items: Vec::new(),
             lick_rows: Vec::new(),
-            #[cfg(feature = "lessons")]
-            lesson_items: Vec::new(),
-            #[cfg(feature = "lessons")]
-            lesson_rows: Vec::new(),
-            lesson_scroll: 0.0,
-            lesson_max: 0.0,
-            #[cfg(feature = "lessons")]
-            lesson_follow: false,
-            notes_scroll: 0.0,
-            notes_max: 0.0,
-            notes_rect: Rect::NOTHING,
             amp: Default::default(),
             reqs: Vec::new(),
         }
@@ -856,7 +783,6 @@ impl LibView {
         let ud = &st.userdata;
         let mut c = Counts {
             licks: ud.licks.len(),
-            lessons: st.lessons.len(),
             ..Default::default()
         };
         let mut row_ids: Vec<Vec<String>> = Vec::new();
@@ -946,10 +872,6 @@ impl LibView {
         self.key = Some(key);
         if self.view == View::Licks {
             self.refresh_licks(st);
-            return;
-        }
-        if self.view == View::Lessons {
-            self.refresh_lessons(st);
             return;
         }
         let ud = &st.userdata;
@@ -1308,14 +1230,6 @@ impl LibView {
                 }
             }
             "new_pl" => self.new_playlist(None, None),
-            "rescan" if self.view == View::Lessons => {
-                st.reload_lessons();
-                let n = st.lessons.len();
-                st.say(format!(
-                    "Lessons read again: {n} lesson{}",
-                    if n == 1 { "" } else { "s" }
-                ));
-            }
             "rescan" => {
                 st.library
                     .rescan(st.keys.clone(), st.dirs.clone(), st.data.index());
@@ -1334,8 +1248,6 @@ impl LibView {
             "fullscreen" => self.reqs.push(Req::Fullscreen),
             "lick_open" => self.open_lick(st),
             "lick_delete" => self.delete_lick(st),
-            "lesson_open" => self.open_riff(st),
-            "lesson_restart" => self.restart_riff(st),
             _ => {}
         }
     }
@@ -1367,7 +1279,7 @@ impl LibView {
             }
             return;
         }
-        if matches!(self.view, View::Home | View::Lessons) {
+        if self.view == View::Home {
             return;
         }
         let ud = &st.userdata;
@@ -1421,26 +1333,13 @@ impl LibView {
 
     /// Open a sidebar page (Home included).
     pub fn go(&mut self, st: &mut AppState, v: View) {
-        // (no Lessons page without the `lessons` feature, D50)
-        let v = if v == View::Lessons && !cfg!(feature = "lessons") {
-            View::Home
-        } else {
-            v
-        };
         if v == View::Home {
             self.query.clear();
             st.previewer.stop();
         }
-        if v == View::Lessons && self.view != View::Lessons {
-            self.lesson_scroll = 0.0;
-            self.notes_scroll = 0.0;
-        }
         self.view = v;
         self.sel = 0;
         self.top = 0;
-        if self.view == View::Lessons {
-            self.sel = self.first_unfinished(st);
-        }
     }
 
     // -- keys ---------------------------------------------------------------------------------------------------
@@ -1460,7 +1359,6 @@ impl LibView {
             return true;
         }
         match ev {
-            Event::Text(_) if self.view == View::Lessons => false, // (nothing to search)
             Event::Text(s) => {
                 let skip = self.skip_text.take();
                 let was = self.query.len();
@@ -1489,9 +1387,6 @@ impl LibView {
                 self.skip_text = None;
                 if self.view == View::Licks {
                     return self.handle_licks_key(st, area, *key, *modifiers);
-                }
-                if self.view == View::Lessons {
-                    return self.handle_lessons_key(st, area, *key, *modifiers);
                 }
                 let n = self.items.len();
                 match key {
@@ -1541,13 +1436,6 @@ impl LibView {
                 let pos = st.ctx.input(|i| i.pointer.hover_pos()).unwrap_or_default();
                 if self.side_rect.contains(pos) {
                     self.side_scroll = (self.side_scroll - notches * 40.0).clamp(0.0, self.side_max);
-                } else if self.view == View::Lessons {
-                    if self.notes_rect.contains(pos) {
-                        self.notes_scroll = (self.notes_scroll - notches * 40.0).clamp(0.0, self.notes_max);
-                    } else {
-                        self.lesson_scroll =
-                            (self.lesson_scroll - notches * 40.0).clamp(0.0, self.lesson_max);
-                    }
                 } else {
                     let n = if self.view == View::Licks {
                         self.lick_items.len()
@@ -1771,7 +1659,6 @@ impl LibView {
             Some(snap(main.width() / 3.0)),
         );
         let licks = self.view == View::Licks;
-        let lessons = self.view == View::Lessons;
         let total = if licks {
             st.userdata.licks.len()
         } else {
@@ -1783,9 +1670,7 @@ impl LibView {
             self.items.len()
         };
         let noun = if licks { "licks" } else { "songs" };
-        let mut count = if lessons {
-            self.lessons_count(st)
-        } else if shown != total {
+        let mut count = if shown != total {
             format!("{} of {}", fmt_int(shown as i64), fmt_int(total as i64))
         } else if licks && total == 1 {
             "1 lick".to_string()
@@ -1808,7 +1693,6 @@ impl LibView {
         let sw = button_width(&st.ctx, &sort_label, "Tab", 14.0, false);
         let sort = Rect::from_min_size(pos2(main.max.x - sw, hy - px(24.0)), vec2(sw, px(48.0)));
         if !licks
-            && !lessons
             && button(
                 ui,
                 sort,
@@ -1826,43 +1710,37 @@ impl LibView {
             self.act(st, area, "sort");
         }
         let bw = trunc_px((380.0 * scale()).min(ipx(main.width()) * 0.34));
-        let box_right = if licks || lessons {
-            main.max.x
-        } else {
-            sort.min.x - px(18.0)
-        };
+        let box_right = if licks { main.max.x } else { sort.min.x - px(18.0) };
         let boxr = Rect::from_min_size(pos2(box_right - bw, hy - px(26.0)), vec2(bw, px(52.0)));
-        if !lessons {
-            // a click on Clear empties the search (as Esc does)
-            let mut hot = (false, false);
-            if !self.query.is_empty() {
-                let cr = search_clear_rect(ui.ctx(), boxr);
-                let resp = interact(ui, cr, "lib-search-clear", Sense::click());
-                if resp.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                hot = (resp.hovered(), resp.is_pointer_button_down_on());
-                if resp.clicked() {
-                    self.query.clear();
-                    self.sel = 0;
-                    self.top = 0;
-                }
+        // a click on Clear empties the search (as Esc does)
+        let mut hot = (false, false);
+        if !self.query.is_empty() {
+            let cr = search_clear_rect(ui.ctx(), boxr);
+            let resp = interact(ui, cr, "lib-search-clear", Sense::click());
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            draw_search(
-                &p,
-                boxr,
-                &self.query,
-                // (the songs it searches: this view's, not the whole library's, P53.2; the hint shows only with
-                // nothing typed, when the list is the whole view)
-                &match (licks, shown) {
-                    (true, 1) => "Type to search 1 lick".to_string(),
-                    (true, _) => format!("Type to search {} {noun}", fmt_int(shown as i64)),
-                    (false, _) => format!("Type to search {}", crate::home::songs(shown)),
-                },
-                &[],
-                hot,
-            );
+            hot = (resp.hovered(), resp.is_pointer_button_down_on());
+            if resp.clicked() {
+                self.query.clear();
+                self.sel = 0;
+                self.top = 0;
+            }
         }
+        draw_search(
+            &p,
+            boxr,
+            &self.query,
+            // (the songs it searches: this view's, not the whole library's, P53.2; the hint shows only with
+            // nothing typed, when the list is the whole view)
+            &match (licks, shown) {
+                (true, 1) => "Type to search 1 lick".to_string(),
+                (true, _) => format!("Type to search {} {noun}", fmt_int(shown as i64)),
+                (false, _) => format!("Type to search {}", crate::home::songs(shown)),
+            },
+            &[],
+            hot,
+        );
         txt(
             &p,
             &count,
@@ -1883,8 +1761,6 @@ impl LibView {
         let well = Rect::from_min_max(pos2(main.min.x, top), pos2(main.max.x, bar.min.y - px(20.0)));
         if licks {
             self.draw_licks(ui, st, area, well);
-        } else if lessons {
-            self.draw_lessons(ui, st, area, well);
         } else {
             self.draw_list(ui, st, area, well);
         }
@@ -1922,16 +1798,10 @@ impl LibView {
         let fav_on = self
             .selected()
             .is_some_and(|g| st.userdata.is_favorite(&st.ids(g)));
-        let lesson_verb = self.lesson_verb(st);
         let mut left: Vec<(&str, Vec<&str>, &str, &str)> = if self.view == View::Licks {
             vec![
                 ("Play the lick", vec!["Enter"], "lick_open", ""),
                 ("Delete", vec!["Del"], "lick_delete", "danger"),
-            ]
-        } else if self.view == View::Lessons {
-            vec![
-                (lesson_verb, vec!["Enter"], "lesson_open", ""),
-                ("Start the riff over", vec![], "lesson_restart", ""),
             ]
         } else {
             vec![
@@ -1949,20 +1819,11 @@ impl LibView {
             left.push(("Rename", vec![], "rename_pl", ""));
             left.push(("Delete playlist", vec![], "delete_pl", "danger"));
         }
-        if self.view != View::Licks && self.view != View::Lessons {
+        if self.view != View::Licks {
             left.push(("Preview the selected song", vec![], "select_preview", "switch"));
         }
         let mut right: Vec<(&str, Vec<&str>, &str, &str)> = vec![
-            (
-                if self.view == View::Lessons {
-                    "Read the lessons again"
-                } else {
-                    "Rescan"
-                },
-                vec!["F5"],
-                "rescan",
-                "dim",
-            ),
+            ("Rescan", vec!["F5"], "rescan", "dim"),
             ("Fullscreen", vec!["F11"], "fullscreen", "dim"),
             ("Settings", vec!["F2"], "settings", "dim"),
         ];
@@ -3262,16 +3123,6 @@ impl LibView {
             Some(Icon::Note),
             36.0,
         );
-        if cfg!(feature = "lessons") {
-            item(
-                &mut y,
-                "Lessons",
-                Some(View::Lessons),
-                Some(counts.lessons),
-                Some(Icon::Lesson),
-                36.0,
-            );
-        }
         y += px(6.0);
         header(&mut y, "LIBRARY");
         item(&mut y, "All songs", Some(View::All), Some(counts.all), None, 36.0);
@@ -4102,8 +3953,6 @@ fn static_str(s: &str) -> &'static str {
         "settings" => "settings",
         "lick_open" => "lick_open",
         "lick_delete" => "lick_delete",
-        "lesson_open" => "lesson_open",
-        "lesson_restart" => "lesson_restart",
         _ => "",
     }
 }

@@ -3,7 +3,7 @@
 //! (config.json `audio`) are set back field by field (kept as an object: without one, the Python app's old device
 //! keys would be read again on the next start). No key is renamed; the Python app reads the same file.
 //!
-//! Every reset keeps your song folders, RS's keys, scores, saved licks and lessons, each input's calibration
+//! Every reset keeps your song folders, RS's keys, scores, saved licks, each input's calibration
 //! and the theme you picked; Reset all also keeps the tone (the choice, the custom knobs and the saved tones).
 
 use qrs_audio::AudioPrefs;

@@ -9,7 +9,7 @@
 # build-essential, pkg-config, libasound2-dev, clang/libclang-dev, curl and file. The AppImage is made by
 # appimagetool (downloaded once into target/, pinned); with no FUSE it runs extracted (APPIMAGE_EXTRACT_AND_RUN).
 #
-#   tools/linux/bundle.sh                 the public build (no default features: no Lessons, no dev commands, no
+#   tools/linux/bundle.sh                 the public build (no default features: no dev commands, no
 #                                         brand names), with NAM captures and TONE3000 as the Windows and Mac builds
 #                                         have (P54.43, D671; after mikebyte00's public PR #17)
 #   FEATURES= tools/linux/bundle.sh       without NAM;  FEATURES="qrs-app/nam qrs-app/shots": with the screenshot /

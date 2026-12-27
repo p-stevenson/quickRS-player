@@ -10,7 +10,7 @@ use std::time::Instant;
 use eframe::egui;
 use qrs_audio::{Audio, AudioPrefs};
 use qrs_formats::Keys;
-use qrs_library::{Config, DataDir, Group, Lesson, Library, Prefer, SongEntry, UserData, config, group};
+use qrs_library::{Config, DataDir, Group, Library, Prefer, SongEntry, UserData, config, group};
 use qrs_ui::theme::{self, ThemeName};
 
 use crate::covers::Covers;
@@ -75,8 +75,6 @@ pub struct AppState {
     pub toast: Option<(String, Instant)>,
     /// Recording what you hear (P23.9): one recorder for the song player and the amp room.
     pub rec: crate::recording::Recording,
-    /// The lessons (P13.3): the built-in ones and those in `<data>/lessons`, by number.
-    pub lessons: Vec<Arc<Lesson>>,
     /// Checks for a newer release, and installs it (P20.1, D36).
     pub updater: crate::update::Updater,
     /// The open song's part: its tuning (offsets per string), capo and whether it's a bass part (P54.39d: the
@@ -199,7 +197,6 @@ impl AppState {
             previewer.held = Some((9.0, 30.0));
         }
         let covers = Covers::new(ctx.clone(), data.art(), keys.clone());
-        let lessons = load_lessons(&data);
         // a newer release? (in the background, at most once a day; not in the test and screenshot modes)
         let mut updater = crate::update::Updater::new(Some(ctx.clone()));
         if audio_mode == AudioMode::Devices {
@@ -255,7 +252,6 @@ impl AppState {
                     Instant::now(),
                 ))
             },
-            lessons,
             updater,
             song_tuning: None,
         }
@@ -304,7 +300,6 @@ impl AppState {
             previewer: Previewer::new(None, keys),
             toast: None,
             rec: Default::default(),
-            lessons: Vec::new(),
             updater: crate::update::Updater::new(None),
             song_tuning: None,
             data,
@@ -805,31 +800,6 @@ impl AppState {
         self.toast = Some((msg.into(), Instant::now()));
     }
 
-    /// Read the lessons again (the Lessons page's F5: a lesson file added or changed).
-    pub fn reload_lessons(&mut self) {
-        self.lessons = load_lessons(&self.data);
-        self.version += 1;
-    }
-
-    #[cfg(feature = "lessons")]
-    pub fn lesson(&self, id: &str) -> Option<Arc<Lesson>> {
-        self.lessons.iter().find(|l| l.id == id).cloned()
-    }
-
-    /// The row a riff's song is on: the row with its canonical id, else the same artist with one title inside the
-    /// other (a song named a little differently).
-    #[cfg(feature = "lessons")]
-    pub fn riff_row(&self, r: &qrs_library::Riff) -> Option<usize> {
-        let canon = r.canonical();
-        let rows = || (0..self.groups.len()).filter(|&g| self.listed(g));
-        rows().find(|&g| self.groups[g].canonical == canon).or_else(|| {
-            rows().find(|&g| {
-                let e = self.song(g);
-                r.is_song(&e.artist, &e.display_title())
-            })
-        })
-    }
-
     /// A message that's also an error worth keeping (quickrs.log).
     pub fn say_error(&mut self, msg: impl Into<String>) {
         let m = msg.into();
@@ -1058,24 +1028,6 @@ pub fn exe_dirs() -> Vec<PathBuf> {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .into_iter()
         .collect()
-}
-
-/// The built-in lessons and those in the data folder's `lessons` (a file that won't read is logged and skipped).
-/// None without the `lessons` feature (the shared build, D50): nothing then leads to a lesson.
-fn load_lessons(data: &DataDir) -> Vec<Arc<Lesson>> {
-    #[cfg(not(feature = "lessons"))]
-    {
-        let _ = data;
-        Vec::new()
-    }
-    #[cfg(feature = "lessons")]
-    {
-        let (lessons, errors) = qrs_library::lessons::load(&data.lessons());
-        for (file, why) in errors {
-            crate::applog::write(&format!("lessons/{file}: not read: {why}"));
-        }
-        lessons.into_iter().map(Arc::new).collect()
-    }
 }
 
 /// The theme the sidebar's pick switches to (Midnight, Graphite, Daylight, round again).

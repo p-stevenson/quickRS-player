@@ -6,7 +6,6 @@
 //!   quickrs-cli json song --arr lead [-o chart.json] [--indent 2]
 //!
 //!   quickrs-cli feedpak song.psarc [-o OUT.feedpak] [--song-key KEY] [--dir]
-//!   quickrs-cli lessons check [lesson.json ...] [--no-builtin] [--config C] [--dir D] [--index I]
 //!   quickrs-cli sections song --arr rhythm [--spans "a-b,c-d"] [--novel a-b] [--bars]
 //!   quickrs-cli take take.wav song --arr lead --from A --to B [--speed S] [--offset-ms N] [--json out.json]
 //!   quickrs-cli take-check song --arr lead --from A --to B [--tone dry|clean|...] [--out-dir D]
@@ -40,8 +39,6 @@ mod corpus_cmd;
 #[cfg(feature = "dev")]
 mod idle_cmd;
 mod jam_cmd;
-#[cfg(feature = "lessons")]
-mod lessons_cmd;
 mod library_cmd;
 #[cfg(feature = "dev")]
 mod listen_cmd;
@@ -176,10 +173,6 @@ enum Cmd {
     Chordname(chordname_cmd::Args),
     /// Scan the library folders like the app (psarc and feedpak), group duplicates, report
     Library(library_cmd::Args),
-    /// Lessons: check every item against the library (song, part, stretch, phrase, scale shape)
-    #[cfg(feature = "lessons")]
-    #[command(subcommand)]
-    Lessons(lessons_cmd::Cmd),
     /// Convert one .psarc song to a feedpak (spec 1.19.0): every part with its difficulty ladder, the audio
     /// rewrapped losslessly, preview, lyrics, cover. Port of `python -m rsfeedpak convert`.
     Feedpak {
@@ -701,8 +694,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Devices(args) => audio_cmds::devices(args),
         Cmd::Play(args) => audio_cmds::play(&keys, args),
         Cmd::Library(args) => library_cmd::run(&keys, args),
-        #[cfg(feature = "lessons")]
-        Cmd::Lessons(c) => lessons_cmd::run(&keys, c),
         #[cfg(feature = "dev")]
         Cmd::Board(args) => board_cmd::run(&keys, args),
         Cmd::Nam(args) => nam_cmd::run(args),

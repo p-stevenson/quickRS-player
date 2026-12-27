@@ -205,33 +205,6 @@ fn your_tab_marks_each_chart_note_by_how_it_went() {
     );
 }
 
-#[cfg(feature = "lessons")]
-#[test]
-fn a_lesson_take_passes_by_the_reports_accuracy_at_full_speed() {
-    // 9 right of 10 checked (one not checked doesn't count): 90%
-    let mut v: Vec<(f64, Status, Option<f64>)> = (0..9).map(|i| (i as f64, Status::Hit, Some(0.0))).collect();
-    v.push((9.0, Status::Wrong, Some(0.0)));
-    v.push((9.5, Status::NotChecked, None));
-    let r = report_of(&v);
-    assert!((r.accuracy() - 0.9).abs() < 1e-12);
-    let pass =
-        |speed: f64, mark: f64| super::super::practise::take_outcome(Some(r.accuracy()), speed, mark).passed;
-    assert!(pass(1.0, 0.9));
-    assert!(pass(1.0, 0.85));
-    assert!(!pass(1.0, 0.95));
-    assert!(!pass(0.85, 0.8), "a slower take never finishes it");
-    assert_eq!(
-        r.passed(0.9),
-        pass(1.0, 0.9),
-        "the report's own rule agrees at full speed"
-    );
-    // nothing that could be checked: no accuracy, never a pass
-    let none = report_of(&[(1.0, Status::NotChecked, None), (2.0, Status::NotChecked, None)]);
-    assert_eq!(none.accuracy_checked(), None);
-    assert!(!super::super::practise::take_outcome(none.accuracy_checked(), 1.0, 0.0).passed);
-    assert!(!none.passed(0.0));
-}
-
 #[test]
 fn listen_back_mixes_the_take_over_the_song() {
     // the take alone: on both sides, brought up to a useful level

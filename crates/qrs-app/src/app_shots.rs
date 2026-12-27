@@ -332,12 +332,6 @@ impl QuickRs {
                 self.lib.top = 0;
                 self.lib.refresh(&self.state);
             }
-            #[cfg(feature = "lessons")]
-            shots::Page::Lib("lessons") => {
-                self.stage_lessons();
-                self.lib.go(&mut self.state, View::Lessons);
-                self.lib.refresh(&self.state);
-            }
             shots::Page::Lib(what @ ("best" | "playlist" | "side_mid")) => {
                 // (side_mid: the playlist's page, the sidebar's groups open and scrolled midway, P54.20)
                 let what = if what == "side_mid" {
@@ -445,63 +439,6 @@ impl QuickRs {
         }
         if let Some(r) = &mut self.room {
             r.stage_shot(&mut self.state, what);
-        }
-    }
-
-    /// Screenshot mode: the first lesson's first item done and its second one under way (a theory item at its third
-    /// page), when no lesson has been started.
-    #[cfg(feature = "lessons")]
-    fn stage_lessons(&mut self) {
-        let st = &mut self.state;
-        if !st.userdata.lessons.is_empty() {
-            return;
-        }
-        let Some(l) = st.lessons.first().cloned() else {
-            return;
-        };
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
-        if let Some(r) = l.riffs.first() {
-            let mut p = qrs_library::RiffProgress {
-                step: if r.kind == qrs_library::lessons::Kind::Ear {
-                    "check"
-                } else {
-                    "done"
-                }
-                .into(),
-                done: true,
-                listens: 5,
-                found: r.phrase as u32,
-                wrong: 14,
-                hints: 1,
-                seconds: 1260.0,
-                started: now - 86400.0,
-                finished: now - 82000.0,
-                ..Default::default()
-            };
-            p.record(0.7, 0.96);
-            p.record(0.85, 0.92);
-            p.record(1.0, 0.94);
-            st.userdata.set_riff_progress(&l.id, &r.id, &p);
-        }
-        if let Some(r) = l.riffs.get(1) {
-            let p = qrs_library::RiffProgress {
-                step: match r.kind {
-                    qrs_library::lessons::Kind::Theory => "p2",
-                    qrs_library::lessons::Kind::Learn => "practise",
-                    _ => "notes",
-                }
-                .into(),
-                listens: 5,
-                found: 4,
-                wrong: 6,
-                seconds: 420.0,
-                started: now - 3600.0,
-                ..Default::default()
-            };
-            st.userdata.set_riff_progress(&l.id, &r.id, &p);
         }
     }
 

@@ -1028,15 +1028,10 @@ impl HomeView {
             .max
             .y;
         }
-        // the newcomer's way in (P37.6b, D136): the lessons when the build has them, else the easy songs
-        let lessons = cfg!(feature = "lessons") && !st.lessons.is_empty();
+        // the newcomer's way in (P37.6b, D136): the easy songs
         // (P37.6a: named for what you play)
         let noun = st.instrument().noun();
-        let (new_label, new_view) = if lessons {
-            (format!("New to {noun}? Start with Lessons"), View::Lessons)
-        } else {
-            (format!("New to {noun}? Start with easy songs"), View::Level(0))
-        };
+        let (new_label, new_view) = (format!("New to {noun}? Start with easy songs"), View::Level(0));
         // no songs at all: the main key adds a folder of them (P54.7), not easy songs there aren't
         let empty = st.songs.is_empty() && !st.scanning();
         let new_label = if empty {

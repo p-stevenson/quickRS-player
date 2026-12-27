@@ -76,11 +76,6 @@ impl DataDir {
         self.root.join("keys.json")
     }
 
-    /// Lessons beyond the built-in ones (`*.json`, P13.3).
-    pub fn lessons(&self) -> PathBuf {
-        self.root.join("lessons")
-    }
-
     /// The daily copies of the user's files and the ones made before an update or a restore (P54.39c, D594).
     pub fn backups(&self) -> PathBuf {
         self.root.join("backups")

@@ -2,7 +2,7 @@
 # this script). The source is the repo this script sits in (the public repo keeps it in share\), else the private
 # repo next to this folder (..\quickRS-rust: this folder is quickRS-public, the release kit kept outside it).
 # It differs from tools\package.ps1 (the owner's own zip) in these ways:
-#   - no default features: no Lessons, no brand names, and quickrs-cli without its developer commands (`dev`, D202);
+#   - no default features: no brand names, and quickrs-cli without its developer commands (`dev`, D202);
 #   - there are no keys, only keys.example.json;
 #   - (as the owner's zip) the psarc-to-feedpak converter is a page of quickrs.exe (quickRS-rust P54.31, D502): no
 #     Converter exe and no "Convert songs.bat" any more; `quickrs-cli convert-folder` is the console's way;

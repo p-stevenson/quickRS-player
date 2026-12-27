@@ -714,7 +714,7 @@ impl super::PlayerView {
 
     /// The note-by-note key (P54.26, D450) in its slot: "note by note" and its lens, a note cut in it; on, lit,
     /// its name lit too, and while the song waits its name says what for ("your note · Enter skips" / "not that
-    /// one", as its chip did). A click does what W does (in a lesson, Practise has it).
+    /// one", as its chip did). A click does what W does.
     fn draw_nbn_key(&mut self, ui: &egui::Ui, x: f32, w: f32, y: f32, compact: bool) {
         use super::footer_keys::{Glyph, Item, NBN_NAME, NBN_WAITS, NBN_WRONG, RowKey, row_key};
         let th = t();
@@ -735,17 +735,8 @@ impl super::PlayerView {
         };
         let resp = row_key(ui, x, w, y, compact, &key);
         self.nbn_rect = resp.rect;
-        #[cfg(feature = "lessons")]
-        let locked = self
-            .coach
-            .as_ref()
-            .is_some_and(|c| c.step != super::coach::Step::Practise);
-        #[cfg(not(feature = "lessons"))]
-        let locked = false;
         if resp.hovered() {
-            let (tip, cap) = if locked {
-                ("Note by note: in a lesson, Practise has it", "")
-            } else if self.nbn {
+            let (tip, cap) = if self.nbn {
                 (
                     "Note by note is on: the song waits for each note you play  \u{b7}  Enter skips one  \u{b7}  click: off",
                     "W",
@@ -761,7 +752,6 @@ impl super::PlayerView {
             ));
         }
         if resp.clicked()
-            && !locked
             && let Some(act) = Item::Nbn(0.0).act()
         {
             self.acts.push(act.into());

@@ -449,10 +449,6 @@ impl PlayerView {
         if self.transport.playing() {
             self.transport.pause();
         }
-        #[cfg(feature = "lessons")]
-        if let Some(c) = self.coach.as_mut() {
-            c.take = super::practise::Take::Ready;
-        }
         self.say(why, "");
     }
 
@@ -508,11 +504,7 @@ impl PlayerView {
                         } else if now >= s.b - 0.005 || ((wrapped || !playing) && s.last_now >= s.b - 0.3) {
                             stop = true;
                         } else if wrapped || !playing {
-                            abort = Some(if cfg!(feature = "lessons") {
-                                "Take stopped part way: Ctrl R (or Enter in a lesson) for another"
-                            } else {
-                                "Take stopped part way: Ctrl R for another"
-                            });
+                            abort = Some("Take stopped part way: Ctrl R for another");
                         } else if jumped(s.last_now, now, wall, s.speed) {
                             abort = Some("Take stopped: the song jumped ahead");
                         }
@@ -622,24 +614,11 @@ impl PlayerView {
                 _ => {}
             }
         }
-        #[cfg(feature = "lessons")]
-        if let Some(c) = self.coach.as_mut()
-            && self
-                .take
-                .as_ref()
-                .is_some_and(|s| s.lesson && matches!(s.phase, Phase::Starting(_) | Phase::Analysing(_)))
-        {
-            c.take = super::practise::Take::Analysing;
-        }
         if let Some(why) = failed {
             if let Some(s) = self.take.as_mut()
                 && !matches!(s.phase, Phase::Failed(_))
             {
                 s.phase = Phase::Failed("the analysis didn't finish".into());
-            }
-            #[cfg(feature = "lessons")]
-            if let Some(c) = self.coach.as_mut() {
-                c.take = super::practise::Take::Ready;
             }
             self.say(why, "try another");
         }
@@ -698,14 +677,6 @@ impl PlayerView {
         };
         s.report = Some(Arc::new(r));
         s.report_io = self.input_offset;
-        #[cfg(feature = "lessons")]
-        if lesson && self.coach.is_some() {
-            let pass = self.coach.as_ref().map(|c| c.riff.pass).unwrap_or(0.9);
-            let outcome = super::practise::take_outcome(acc, speed, pass);
-            self.take_result(st, outcome);
-            return;
-        }
-        #[cfg(not(feature = "lessons"))]
         let _ = (lesson, speed, st);
         match acc {
             Some(a) => self.say(
@@ -922,7 +893,7 @@ impl PlayerView {
 
     /// Whether the console shows the take's card (a take outside a lesson).
     pub(super) fn take_panel_up(&self) -> bool {
-        !self.in_lesson() && self.take.as_ref().is_some_and(|s| !s.lesson)
+        self.take.as_ref().is_some_and(|s| !s.lesson)
     }
 
     // -- drawing --------------------------------------------------------------------------------------------------

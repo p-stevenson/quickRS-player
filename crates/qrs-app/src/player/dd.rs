@@ -336,7 +336,6 @@ impl PlayerView {
             && dd_speed_counts(self.speed())
             && !self.nbn
             && !self.continuous
-            && !self.in_lesson()
             && !self.take.as_ref().is_some_and(take::Session::going)
             && !(self.practice.ladder_on && self.range().is_some())
     }
@@ -607,10 +606,6 @@ impl PlayerView {
         let kept = self.chart.gtimes.partition_point(|&t| t < seam);
         self.revealed.truncate(kept);
         self.revealed.resize(self.chart.glyphs.len(), false);
-        #[cfg(feature = "lessons")]
-        if let Some(c) = self.coach.as_mut() {
-            c.refit(&self.chart); // (the item's notes as the chart has them now)
-        }
         let dropped = self.scorer.rechart(&self.chart.arr, seam);
         self.relink_glyphs();
         self.judged_was = self.scorer.groups.iter().map(|g| g.state).collect();

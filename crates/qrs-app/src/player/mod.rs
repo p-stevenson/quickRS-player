@@ -2,13 +2,11 @@
 //! guitar's status strip; the tab (tab.rs); the transport, seek groove and volume knobs in the footer; the
 //! console on the right with the tiles (tiles.rs) or the controls (controls.rs); the count-in, toasts, the
 //! slow-down card, the sections list and the results card. Every key of the Python player works the same.
-//! New here: ear mode (H), for a lesson's riff the coach in the console (coach.rs), and note by note (W,
+//! New here: ear mode (H), and note by note (W,
 //! notebynote.rs: the song waits at each note until you play it).
 
 mod arcade;
 pub mod board;
-#[cfg(feature = "lessons")]
-pub mod coach;
 mod continuous;
 pub(crate) mod controls;
 pub(crate) mod dd;
@@ -28,8 +26,6 @@ mod marks;
 mod notebynote;
 mod pick;
 mod playclock;
-#[cfg(feature = "lessons")]
-mod practise;
 pub(crate) mod progress;
 mod review;
 mod rules;
@@ -45,8 +41,6 @@ mod songsynth;
 mod tab;
 mod take;
 mod teacher;
-#[cfg(feature = "lessons")]
-mod theory;
 pub mod tiles;
 pub(crate) mod transport_art;
 mod transport_room;
@@ -628,9 +622,8 @@ impl Chart {
         Some(open + qrs_formats::model::sounding_fret(self.arr.capo, f))
     }
 
-    /// The chart fret where `midi` is on string `s` (P54.14: the capo's fret is the open string under it). (The
-    /// lessons' coach reads the note waited for with it; also the tests.)
-    #[cfg_attr(not(any(test, feature = "lessons")), allow(dead_code))]
+    /// The chart fret where `midi` is on string `s` (P54.14: the capo's fret is the open string under it). (Tests only.)
+    #[cfg(test)]
     pub fn fret_for(&self, s: i32, midi: i32) -> i32 {
         let open = self.opens.get(s.max(0) as usize).copied().unwrap_or(midi);
         qrs_formats::model::chart_fret(self.arr.capo, midi - open)
@@ -711,15 +704,6 @@ pub fn tab_pdf_cli(argv: &[String]) -> anyhow::Result<()> {
 pub enum PlayerReq {
     Library,
     Settings(&'static str),
-    /// Back to the Lessons page (the coach's).
-    #[cfg(feature = "lessons")]
-    Lessons,
-    /// On to a lesson's riff (its song, with the coach).
-    #[cfg(feature = "lessons")]
-    Riff {
-        lesson: String,
-        riff: String,
-    },
     /// Another song (by its id).
     Song {
         id: String,
@@ -772,11 +756,8 @@ pub struct PlayerView {
     judged_was: Vec<Option<Judgement>>,
     /// Ear mode (H, P13.1): the tab's notes hidden until you find them.
     pub ear: bool,
-    /// For each of `chart.glyphs`: shown in ear mode (played right, or found in a lesson).
+    /// For each of `chart.glyphs`: shown in ear mode (played right).
     pub revealed: Vec<bool>,
-    /// A lesson's riff being learned (P13.5): the coach in the console.
-    #[cfg(feature = "lessons")]
-    pub coach: Option<coach::Coach>,
     /// A take of a stretch (P17.11): recording, analysing, its report and "your tab".
     take: Option<take::Session>,
     /// The last run's review (P29.1): its spots, and the one being practised.
@@ -1155,8 +1136,6 @@ impl PlayerView {
             judged_was: Vec::new(),
             ear: false,
             revealed,
-            #[cfg(feature = "lessons")]
-            coach: None,
             take: None,
             nbn: false,
             waiting: None,
@@ -1671,18 +1650,6 @@ impl PlayerView {
             self.chart.key = self.song_key;
         }
         self.revealed = vec![false; self.chart.glyphs.len()];
-        #[cfg(feature = "lessons")]
-        if let Some(c) = self.coach.as_mut() {
-            // the item's notes as this part has them; the ones found stay found
-            c.refit(&self.chart);
-            let found: Vec<(f64, i32)> = c.phrase[..c.progress.found as usize]
-                .iter()
-                .map(|n| (n.t, n.string))
-                .collect();
-            for (t_, s_) in found {
-                self.reveal_note(t_, s_);
-            }
-        }
         self.scorer = self.new_scorer();
         self.relink_glyphs();
         self.stop_synth();
@@ -1988,23 +1955,6 @@ impl PlayerView {
         }
     }
 
-    /// Show the note at chart time `t` on `string` (one found in a lesson).
-    #[cfg(feature = "lessons")]
-    pub fn reveal_note(&mut self, t: f64, string: i32) {
-        let i0 = self.chart.gtimes.partition_point(|&x| x < t - 0.002);
-        for i in i0..self.chart.glyphs.len() {
-            let gl = &self.chart.glyphs[i];
-            if gl.t > t + 0.002 {
-                break;
-            }
-            if gl.string == string
-                && let Some(shown) = self.revealed.get_mut(i)
-            {
-                *shown = true;
-            }
-        }
-    }
-
     /// Ear mode: a note judged as played (in time or not) shows from then on.
     fn reveal_played(&mut self) {
         if !self.ear {
@@ -2168,10 +2118,6 @@ impl PlayerView {
             }
             "practice" => {
                 self.show_controls = true;
-                #[cfg(feature = "lessons")]
-                if let Some(c) = self.coach.as_mut() {
-                    c.show = false; // (the console's controls, not the coach)
-                }
                 // (the header's SPEED knob: the Practise tab)
                 if controls::ctrl_tab(&st.config) != controls::CtrlTab::Practise {
                     controls::set_ctrl_tab(&mut st.config, controls::CtrlTab::Practise);
@@ -2886,11 +2832,6 @@ impl PlayerView {
     fn act_prefixed(&mut self, st: &mut AppState, name: &str) {
         if let Some(what) = name.strip_prefix("stem:") {
             self.stem_action(st, what);
-        } else if let Some(what) = name.strip_prefix("coach:") {
-            #[cfg(feature = "lessons")]
-            self.coach_act(st, what);
-            #[cfg(not(feature = "lessons"))]
-            let _ = what;
         } else if let Some(what) = name.strip_prefix("take:") {
             self.take_act(what);
         } else if let Some(what) = name.strip_prefix("rec:") {
@@ -3004,36 +2945,11 @@ impl PlayerView {
         if key == Key::Enter && !ctrl && self.waiting.is_some() {
             return Some("nbn:skip".into());
         }
-        #[cfg(feature = "lessons")]
-        if let Some(c) = self.coach.as_ref() {
-            // the coach's keys: on, hear it again, a hint, the tuner; playing along, the speed keys step through
-            // the item's speeds
-            if matches!(
-                c.step,
-                coach::Step::Play | coach::Step::Practise | coach::Step::Record
-            ) && matches!(key, Key::Equals | Key::Plus)
-            {
-                return Some(if ctrl { "coach:slower" } else { "coach:faster" }.into());
-            }
-            if !ctrl {
-                match key {
-                    Key::Enter => return Some("coach:next".into()),
-                    // (a theory page or a take: back a page, back to Practise)
-                    Key::Backspace if matches!(c.step, coach::Step::Page(_) | coach::Step::Record) => {
-                        return Some("coach:back".into());
-                    }
-                    Key::R => return Some("coach:hear".into()),
-                    Key::Slash | Key::Questionmark => return Some("coach:hint".into()),
-                    Key::U => return Some("coach:tuner".into()),
-                    _ => {}
-                }
-            }
-        }
-        if key == Key::F1 || (matches!(key, Key::Questionmark | Key::Slash) && !self.in_lesson()) {
+        if key == Key::F1 || (matches!(key, Key::Questionmark | Key::Slash)) {
             return Some("shortcuts".into());
         }
         // R: record what you hear, pause, resume (Shift R stops and saves); Ctrl R: a take of the loop, scored (D30)
-        if key == Key::R && !self.in_lesson() {
+        if key == Key::R {
             return Some(r_key(ctrl, shift).into());
         }
         if !ctrl && key == Key::B {
@@ -3146,14 +3062,6 @@ impl PlayerView {
             _ => return None,
         };
         Some(a.into())
-    }
-
-    /// Whether a lesson's coach is up (never without the `lessons` feature).
-    pub(crate) fn in_lesson(&self) -> bool {
-        #[cfg(feature = "lessons")]
-        return self.coach.is_some();
-        #[cfg(not(feature = "lessons"))]
-        false
     }
 
     /// Whether the pedalboard's big view is up.
@@ -3372,7 +3280,7 @@ impl PlayerView {
             && let Some((a, _)) = self.range()
             && self.loop_due(prev, self.now())
         {
-            self.loop_pass_done(st);
+            self.loop_pass_done();
             if self.continuous {
                 // straight on from the loop's start, as if the song went round
                 self.seek(a + self.offset);
@@ -3427,11 +3335,6 @@ impl PlayerView {
             let wall = Instant::now();
             let onsets = e.take_onsets();
             // the coach reads each pluck's note, playing or not
-            #[cfg(feature = "lessons")]
-            {
-                self.coach_plucks(&onsets, e.capture().rate());
-                self.coach_listen(e.capture());
-            }
             self.take_frame(&e, &onsets); // (a take's guitar off the ring)
             if self.transport.playing() {
                 let (av, io) = (self.offset, self.input_offset);
@@ -3477,8 +3380,6 @@ impl PlayerView {
         self.states.clone_from(&self.judged_was);
         self.arcade_notes(&before);
         self.reveal_played();
-        #[cfg(feature = "lessons")]
-        self.coach_tick(st);
         self.take_tick(st);
     }
 
@@ -3555,10 +3456,8 @@ impl PlayerView {
         }
     }
 
-    /// Riff Repeater-style: after a loop pass at 90%+ accuracy, add notes (raise difficulty 10%). In a lesson, the
-    /// coach hears about every pass.
-    #[cfg_attr(not(feature = "lessons"), allow(unused_variables))]
-    fn loop_pass_done(&mut self, st: &mut AppState) {
+    /// Riff Repeater-style: after a loop pass at 90%+ accuracy, add notes (raise difficulty 10%).
+    fn loop_pass_done(&mut self) {
         self.dd_flush(); // (the phrases played through in this pass, before the loop goes round)
         self.loop_passes += 1;
         let acc = self.loop_pass_accuracy();
@@ -3567,8 +3466,6 @@ impl PlayerView {
         if !self.take.as_ref().is_some_and(take::Session::going) {
             self.loop_pass_level(acc);
         }
-        #[cfg(feature = "lessons")]
-        self.coach_pass(st, acc);
     }
 
     /// The loop pass's accuracy (hits, and half for late or early), None without notes in it or a guitar.
@@ -3930,10 +3827,6 @@ impl PlayerView {
         self.pick_menu = None;
         self.shot_menu = None;
         self.tab.sel = None;
-        #[cfg(feature = "lessons")]
-        {
-            self.coach = None;
-        }
         self.take = None;
         // (the review page and its history menu stayed up from 36_review_history into every player shot after it:
         // 13h-13l, 18, 19, 70-72 showed the review, P37.4)
@@ -4497,23 +4390,6 @@ impl PlayerView {
                 }
                 "ear" => self.set_ear(true),
                 "nbn" | "nbn_wrong" => self.nbn_shot(what == "nbn_wrong"),
-                #[cfg(feature = "lessons")]
-                "lesson" => {
-                    // lesson 1's riff for this song, started as the Lessons page starts it
-                    let title = self.entry.display_title();
-                    let lesson = st.lessons.iter().find_map(|l| {
-                        let r = l.riffs.iter().find(|r| r.is_song(&self.entry.artist, &title))?;
-                        Some((l.clone(), r.id.clone()))
-                    });
-                    if let Some((l, r)) = lesson {
-                        self.start_lesson(st, l, &r);
-                    }
-                }
-                #[cfg(feature = "lessons")]
-                w if w.starts_with("coach_") => {
-                    self.transport.pause();
-                    self.stage_coach(st, &w["coach_".len()..]);
-                }
                 w if w.starts_with("take_") => {
                     self.transport.pause();
                     self.stage_take(w);
@@ -4885,8 +4761,6 @@ impl PlayerView {
             self.tab_act(a);
         }
         self.draw_take_overlay(ui); // (a take's "your tab")
-        #[cfg(feature = "lessons")]
-        self.draw_coach_well(ui, well); // (a theory page over the tab, or a lesson's callouts on it)
         if plate.is_some() {
             self.draw_tab_tools(ui, well); // (the highway has its own keys: back to the tab, invert, full screen)
             if !self.tab_dock_panels.is_empty() {
@@ -6844,7 +6718,7 @@ impl PlayerView {
     }
 
     /// The console: one raised panel holding the tiles (each a screen sunk into it) or the controls, with the key
-    /// that swaps them at the bottom; in a lesson, the coach too (and Lesson / Tiles / Controls at the bottom).
+    /// that swaps them at the bottom.
     fn draw_aside(&mut self, ui: &mut Ui, st: &mut AppState, aside: Rect, now: f64) {
         use qrs_ui::units::px;
         let p = ui.painter().clone();
@@ -6895,47 +6769,10 @@ impl PlayerView {
             self.acts.push("shortcuts".into());
         }
         if self.take_panel_up() {
-            // a take outside a lesson: its card (Close goes back to the tiles)
+            // a take: its card (Close goes back to the tiles)
             self.tile_rects.clear();
             let full = Rect::from_min_max(area.min, btn.max);
             self.draw_take_panel(ui, full);
-            return;
-        }
-        #[cfg(feature = "lessons")]
-        if let Some(showing) = self.coach.as_ref().map(|c| c.show) {
-            let sel = if showing {
-                0
-            } else if self.show_controls {
-                2
-            } else {
-                1
-            };
-            if showing {
-                self.tile_rects.clear();
-                self.draw_coach(ui, area);
-            } else if self.show_controls {
-                self.tile_rects.clear();
-                self.draw_controls(ui, st, area);
-            } else {
-                self.draw_tile_column(ui, st, area, now, aside);
-            }
-            let labels = ["Lesson", "Tiles", "Controls"];
-            // each option as wide as its bold label needs and the slack shared (equal thirds cut "Controls" to
-            // "Contr…", P37.4); a smaller size first if they don't fit
-            let seg = widgets::fit_segmented(ui.ctx(), btn.width(), Segmented::new(&labels, Some(sel)), None);
-            let (_, hit) = widgets::segmented(ui, btn, "aside-coach", &seg);
-            if let Some(i) = hit
-                && i != sel
-            {
-                self.acts.push(
-                    match i {
-                        0 => "coach:show:lesson",
-                        1 => "coach:show:tiles",
-                        _ => "coach:show:controls",
-                    }
-                    .into(),
-                );
-            }
             return;
         }
         if self.show_controls {

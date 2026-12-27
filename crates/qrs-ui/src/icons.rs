@@ -39,8 +39,6 @@ pub enum Icon {
     Synth,
     Track,
     Gear,
-    /// A mortarboard: the Lessons page (new in quickRS, P13.4; not in rsplay.neu).
-    Lesson,
     /// The tab's bars wider or narrower: an arrow both ways between two bar lines (new in quickRS).
     Width,
     /// The tab's strings further apart or closer: the same, upright (new in quickRS).
@@ -96,7 +94,6 @@ impl Icon {
             "synth" => Icon::Synth,
             "track" => Icon::Track,
             "gear" => Icon::Gear,
-            "lesson" => Icon::Lesson,
             "width" => Icon::Width,
             "height" => Icon::Height,
             "rows" => Icon::Rows,
@@ -349,16 +346,6 @@ pub fn icon_image(icon: Icon, size: u32, color: Color32) -> crate::raster::Image
             }
             p.circle(12.0, 12.0, 6.6, iu(2.2));
         }
-        Icon::Lesson => {
-            // the board, the cap under it, and the tassel
-            p.polygon(&[(1.5, 9.0), (12.0, 4.0), (22.5, 9.0), (12.0, 14.0)], 0);
-            p.stroke(
-                &[(6.0, 11.5), (6.0, 16.5), (12.0, 19.5), (18.0, 16.5), (18.0, 11.5)],
-                2.0,
-            );
-            p.stroke(&[(20.5, 10.0), (20.5, 16.0)], 1.6);
-            p.circle(20.5, 17.0, 1.6, 0);
-        }
         Icon::Width => {
             p.stroke(&[(3.0, 5.0), (3.0, 19.0)], 2.2);
             p.stroke(&[(21.0, 5.0), (21.0, 19.0)], 2.2);
@@ -531,14 +518,13 @@ mod tests {
             assert_eq!(Icon::from_name(name), Some(ic));
         }
         // quickRS's own (no rsplay.neu dump to compare with, so not in ALL)
-        assert_eq!(Icon::from_name("lesson"), Some(Icon::Lesson));
         for n in ["width", "height", "rows", "shrink", "eye"] {
             assert!(Icon::from_name(n).is_some());
         }
-        let img = icon_image(Icon::Lesson, 16, Color32::WHITE);
+        let img = icon_image(Icon::Eye, 16, Color32::WHITE);
         assert!(
             img.rgba.chunks(4).any(|px| px[3] > 128),
-            "the lesson icon draws something"
+            "the eye icon draws something"
         );
     }
 
