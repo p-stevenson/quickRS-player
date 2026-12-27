@@ -26,7 +26,7 @@ use std::time::Instant;
 use eframe::egui;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use qrs_audio::Engine;
-use qrs_audio::jam::{BackingSpec, ClickParams, DrumParams};
+use qrs_audio::jam::{ClickParams, DrumParams};
 use qrs_ui::paint::{self, Fill};
 use qrs_ui::text::{self, Style};
 use qrs_ui::theme::t;
@@ -55,7 +55,6 @@ struct JamSaved {
     meter: u32,
     click: ClickParams,
     drums: DrumParams,
-    backing: Option<BackingSpec>,
 }
 
 /// A run under way (the play-along's too).
@@ -90,18 +89,15 @@ impl Live {
             meter: jam.beats_per_bar,
             click: engine.click(),
             drums: engine.drums(),
-            backing: engine.backing(),
         };
         if jam.running {
             engine.jam_stop();
         }
-        engine.set_backing(None);
         engine.set_drums(DrumParams {
             on: drums,
             style: qrs_audio::jam::DrumStyle::Rock,
             volume: 0.45,
             fill_every: 0,
-            follow: false,
             ..saved.drums
         });
         engine.set_jam_meter(COUNT_IN as u32);
@@ -164,9 +160,6 @@ impl Drop for Live {
         e.set_drums(s.drums);
         e.set_jam_meter(s.meter);
         e.set_jam_tempo(s.bpm);
-        if s.backing.is_some() {
-            e.set_backing(s.backing);
-        }
     }
 }
 
@@ -1247,7 +1240,6 @@ impl Band {
             meter: engine.jam().beats_per_bar,
             click: engine.click(),
             drums: engine.drums(),
-            backing: engine.backing(),
         };
         engine.set_click(ClickParams {
             on: false,
@@ -1290,9 +1282,6 @@ impl Drop for Band {
         e.set_drums(s.drums);
         e.set_jam_meter(s.meter);
         e.set_jam_tempo(s.bpm);
-        if s.backing.is_some() {
-            e.set_backing(s.backing);
-        }
     }
 }
 

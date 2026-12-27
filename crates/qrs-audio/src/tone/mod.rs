@@ -1,21 +1,16 @@
-//! The guitar tone: a small amp sim for a dry guitar signal (docs/PLAN.md §4.4, designed fresh). "As is" passes
-//! the signal through untouched (for amp modellers like the MG-300).
+//! The synth guitar's sound: a small amp sim its strings are played through (docs/PLAN.md §4.4, designed fresh). The
+//! guitar you play is never processed: it's heard as it comes in.
 //!
 //! Chain: high-pass → noise gate → compressor → drive (pre-emphasis, 4x oversampled saturation) → tone stack
 //! (bass, mid, treble, presence) → cabinet (speaker roll-off and resonance; skipped for bass and acoustic) →
-//! chorus → delay → reverb → level. Changing a knob updates the running chain in place (coefficients and gains
-//! glide), so tails keep ringing; changing the preset builds a new chain.
+//! chorus → delay → reverb → level.
 
 pub mod dsp;
 
-use serde::{Deserialize, Serialize};
-
-use crate::rt::ToneProcessor;
 use dsp::{Biquad, Chorus, Compressor, Drive, Echo, Filter, Gate, Reverb, db_to_gain};
 
-/// The knobs. Same names and ranges as the Python app's custom tone (its saved values carry over).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+/// The knobs.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToneParams {
     /// Noise gate threshold, dB (-80 = off).
     pub gate: f32,
@@ -67,87 +62,7 @@ impl Default for ToneParams {
     }
 }
 
-/// (key, label, low, high, default, unit) for every knob, for the settings page.
-pub const KNOBS: [(&str, &str, f32, f32, f32, &str); 14] = [
-    ("gate", "Noise gate", -80.0, -30.0, -56.0, "dB"),
-    ("comp", "Compression", 0.0, 10.0, 3.0, ""),
-    ("drive", "Drive", 0.0, 40.0, 10.0, "dB"),
-    ("bass", "Bass", -12.0, 12.0, 0.0, "dB"),
-    ("mid", "Mid", -12.0, 12.0, 0.0, "dB"),
-    ("treble", "Treble", -12.0, 12.0, 0.0, "dB"),
-    ("presence", "Presence", -12.0, 12.0, 0.0, "dB"),
-    ("chorus", "Chorus", 0.0, 1.0, 0.0, "%"),
-    ("delay", "Delay", 0.0, 0.6, 0.0, "%"),
-    ("delay_time", "Delay time", 0.05, 0.8, 0.32, "s"),
-    ("feedback", "Delay repeats", 0.0, 0.8, 0.3, "%"),
-    ("reverb", "Reverb", 0.0, 0.6, 0.12, "%"),
-    ("room", "Room size", 0.0, 1.0, 0.3, "%"),
-    ("volume", "Volume", -24.0, 12.0, 0.0, "dB"),
-];
-
-impl ToneParams {
-    pub fn get(&self, key: &str) -> Option<f32> {
-        Some(match key {
-            "gate" => self.gate,
-            "comp" => self.comp,
-            "drive" => self.drive,
-            "bass" => self.bass,
-            "mid" => self.mid,
-            "treble" => self.treble,
-            "presence" => self.presence,
-            "chorus" => self.chorus,
-            "delay" => self.delay,
-            "delay_time" => self.delay_time,
-            "feedback" => self.feedback,
-            "reverb" => self.reverb,
-            "room" => self.room,
-            "volume" => self.volume,
-            _ => return None,
-        })
-    }
-
-    pub fn set(&mut self, key: &str, v: f32) {
-        let (lo, hi) = KNOBS
-            .iter()
-            .find(|k| k.0 == key)
-            .map(|k| (k.2, k.3))
-            .unwrap_or((f32::MIN, f32::MAX));
-        let v = v.clamp(lo, hi);
-        match key {
-            "gate" => self.gate = v,
-            "comp" => self.comp = v,
-            "drive" => self.drive = v,
-            "bass" => self.bass = v,
-            "mid" => self.mid = v,
-            "treble" => self.treble = v,
-            "presence" => self.presence = v,
-            "chorus" => self.chorus = v,
-            "delay" => self.delay = v,
-            "delay_time" => self.delay_time = v,
-            "feedback" => self.feedback = v,
-            "reverb" => self.reverb = v,
-            "room" => self.room = v,
-            "volume" => self.volume = v,
-            _ => {}
-        }
-    }
-
-    /// The Python app's `tone_custom` dict.
-    pub fn from_json(v: &serde_json::Value) -> ToneParams {
-        let mut p = ToneParams::default();
-        if let Some(m) = v.as_object() {
-            for (k, x) in m {
-                if let Some(f) = x.as_f64() {
-                    p.set(k, f as f32);
-                }
-            }
-        }
-        p
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
     Clean,
     Crunch,
@@ -237,43 +152,6 @@ impl Preset {
                 cab: false,
                 ..base
             },
-        }
-    }
-}
-
-/// Which tone is on.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "tone", rename_all = "lowercase")]
-pub enum ToneSpec {
-    /// No processing: the input as it is (for amp modellers).
-    #[default]
-    AsIs,
-    Preset {
-        preset: Preset,
-    },
-    Custom {
-        params: ToneParams,
-    },
-    /// The pedalboard (D26): blocks in an order, each with its knobs.
-    Board {
-        board: crate::board::Board,
-    },
-}
-
-impl ToneSpec {
-    /// The fixed chain's knobs (None for "as is" and for a board).
-    pub fn params(&self) -> Option<ToneParams> {
-        match self {
-            ToneSpec::AsIs | ToneSpec::Board { .. } => None,
-            ToneSpec::Preset { preset } => Some(preset.params()),
-            ToneSpec::Custom { params } => Some(*params),
-        }
-    }
-
-    pub fn board(&self) -> Option<&crate::board::Board> {
-        match self {
-            ToneSpec::Board { board } => Some(board),
-            _ => None,
         }
     }
 }
@@ -432,8 +310,9 @@ impl ToneChain {
     }
 }
 
-impl ToneProcessor for ToneChain {
-    fn process(&mut self, x: &mut [f32]) {
+impl ToneChain {
+    /// Process mono samples in place.
+    pub fn process(&mut self, x: &mut [f32]) {
         let n = x.len().max(1) as f32;
         let step = (self.level_target - self.level) / n;
         for s in x.iter_mut() {
@@ -465,23 +344,6 @@ impl ToneProcessor for ToneChain {
         }
         self.level = self.level_target;
     }
-
-    fn reset(&mut self) {
-        *self = ToneChain::new(self.rate as u32, self.p);
-    }
-
-    fn set_params(&mut self, p: &ToneParams) {
-        self.update(*p);
-    }
-}
-
-/// The processor for a tone at a sample rate (None for "as is"). Builds delay lines: call off the audio thread.
-pub fn make_tone(spec: &ToneSpec, rate: u32) -> Option<Box<dyn ToneProcessor>> {
-    if let ToneSpec::Board { board } = spec {
-        return Some(crate::board::make_board(board, rate));
-    }
-    spec.params()
-        .map(|p| Box::new(ToneChain::new(rate, p)) as Box<dyn ToneProcessor>)
 }
 
 #[cfg(test)]
@@ -489,8 +351,8 @@ mod tests {
     use super::dsp::{rms, sine};
     use super::*;
 
-    fn run(spec: ToneSpec, x: &[f32]) -> Vec<f32> {
-        let mut t = make_tone(&spec, 48000).unwrap();
+    fn run(preset: Preset, x: &[f32]) -> Vec<f32> {
+        let mut t = ToneChain::new(48000, preset.params());
         let mut y = x.to_vec();
         for chunk in y.chunks_mut(128) {
             t.process(chunk);
@@ -502,7 +364,7 @@ mod tests {
     fn every_preset_is_finite_bounded_and_keeps_a_sensible_level() {
         let x = sine(48000.0, 196.0, 48000, 0.3);
         for p in Preset::ALL {
-            let y = run(ToneSpec::Preset { preset: p }, &x);
+            let y = run(p, &x);
             assert!(y.iter().all(|v| v.is_finite()), "{p:?}");
             let level = rms(&y[24000..]);
             assert!((0.03..1.5).contains(&level), "{p:?}: rms {level}");
@@ -513,7 +375,7 @@ mod tests {
     fn silence_stays_silent() {
         let x = vec![0.0f32; 48000];
         for p in Preset::ALL {
-            let y = run(ToneSpec::Preset { preset: p }, &x);
+            let y = run(p, &x);
             assert!(rms(&y) < 1e-4, "{p:?}");
         }
     }
@@ -530,20 +392,8 @@ mod tests {
     }
 
     #[test]
-    fn custom_values_carry_over_and_specs_serialise() {
-        let custom =
-            serde_json::json!({"gate": -56.0, "drive": 10.0, "reverb": 0.12, "volume": 3.0, "bogus": 1});
-        assert_eq!(ToneParams::from_json(&custom).volume, 3.0);
-        let j = serde_json::to_string(&ToneSpec::Preset {
-            preset: Preset::Crunch,
-        })
-        .unwrap();
-        assert_eq!(j, r#"{"tone":"preset","preset":"crunch"}"#);
-    }
-
-    #[test]
     fn cost_per_block_is_small() {
-        let mut t = make_tone(&ToneSpec::Preset { preset: Preset::Lead }, 48000).unwrap();
+        let mut t = ToneChain::new(48000, Preset::Lead.params());
         let mut x = sine(48000.0, 196.0, 128, 0.3);
         let start = std::time::Instant::now();
         for _ in 0..375 {

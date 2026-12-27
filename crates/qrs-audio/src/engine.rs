@@ -1,4 +1,4 @@
-//! The engine the app talks to: song transport, volumes, monitoring, the tone, preview clips, the guitar capture,
+//! The engine the app talks to: song transport, volumes, monitoring, preview clips, the guitar capture,
 //! onsets and meters, and which devices it runs on.
 //!
 //! A control thread owns the device streams (some backends' streams can't move between threads). It opens a route
@@ -19,17 +19,12 @@ use parking_lot::Mutex;
 use crate::backend::{self, Backend, BufferSize, DeviceId, InputRequest, OutputRequest, Stream, StreamInfo};
 use crate::clock::now_ns;
 use crate::decode::{SongBuffer, resample};
-use crate::jam::{
-    BackingClip, BackingSpec, ClickParams, DrumKit, DrumParams, JamState, LoopAction, LoopState,
-    LooperSettings, RewindRing, RewindSettings, RewindSource,
-};
+use crate::jam::{ClickParams, DrumKit, DrumParams, JamState};
 use crate::rt::input::{InputConfig, InputSide, MonitorSink};
-use crate::rt::jam::{JamCmd, LoopStore};
+use crate::rt::jam::JamCmd;
 use crate::rt::onset::Onset;
 use crate::rt::output::{Cushion, MonitorSource, OutputSide, OutputState};
-use crate::rt::record::RecordTap;
 use crate::rt::{Clip, Duplex, InCmd, LinearResampler, OutCmd, Shared, StretchBuffer, Trash};
-use crate::tone::{ToneSpec, make_tone};
 
 /// Where the engine runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,8 +92,6 @@ pub struct Meters {
     pub channels: [f32; crate::rt::MAX_IN_CHANNELS],
     pub channel_count: usize,
     pub output_peak: f32,
-    /// The guitar's peak after the tone (the pedalboard's output).
-    pub tone_peak: f32,
     /// Input callbacks that clipped so far (the interface's gain too high); it only counts up.
     pub clips: u32,
 }
@@ -134,7 +127,6 @@ struct Persist {
     input_gain: f32,
     onset_floor: f32,
     onset_bass: bool,
-    tone: ToneSpec,
     jam: JamPersist,
     /// The click on the song's beats (P54.9).
     song_click: Option<Arc<crate::rt::click::SongClick>>,
@@ -153,7 +145,6 @@ impl Default for Persist {
             input_gain: 1.0,
             onset_floor: 0.004,
             onset_bass: false,
-            tone: ToneSpec::AsIs,
             jam: JamPersist::default(),
             song_click: None,
         }
@@ -169,17 +160,6 @@ struct JamPersist {
     click: ClickParams,
     drums: DrumParams,
     kit: Option<Arc<DrumKit>>,
-    backing: Option<BackingSpec>,
-    backing_clip: Option<Arc<BackingClip>>,
-    /// Bumped by every change the backing must be rendered again for (a render that finishes late is dropped).
-    backing_gen: u64,
-    backing_gain: f32,
-    looper: Option<LooperSettings>,
-    loop_gain: f32,
-    reamp: bool,
-    rewind: Option<(RewindSettings, Arc<RewindRing>)>,
-    /// The record tap while a recording runs (P23.9; not part of the jam, but kept and resent the same way).
-    record: Option<Arc<RecordTap>>,
 }
 
 impl Default for JamPersist {
@@ -191,23 +171,7 @@ impl Default for JamPersist {
             click: ClickParams::default(),
             drums: DrumParams::default(),
             kit: None,
-            backing: None,
-            backing_clip: None,
-            backing_gen: 0,
-            backing_gain: 0.6,
-            looper: None,
-            loop_gain: 1.0,
-            reamp: false,
-            rewind: None,
-            record: None,
         }
-    }
-}
-
-impl JamPersist {
-    /// The guitar goes to the output even unmonitored (the looper, Rewind or a recording wants it).
-    fn feed(&self) -> bool {
-        self.looper.is_some() || self.rewind.is_some() || self.record.is_some()
     }
 }
 
@@ -325,8 +289,7 @@ impl Ctl {
         }
     }
 
-    /// A new output side starts with nothing: give it the jam as it was (a loop's layers don't survive a reopen;
-    /// Rewind's ring does, unless the rate changed).
+    /// A new output side starts with nothing: give it the jam as it was.
     fn resend_jam(&mut self) {
         let rate = self.rate;
         let j = self.persist.jam.clone();
@@ -344,58 +307,11 @@ impl Ctl {
         self.jam(JamCmd::Meter(j.beats_per_bar));
         self.jam(JamCmd::Click(j.click));
         self.jam(JamCmd::Drums(j.drums));
-        self.jam(JamCmd::BackingGain(j.backing_gain));
-        if let Some(spec) = j.backing.as_ref() {
-            let clip = match j.backing_clip {
-                Some(c) if c.rate == rate => c,
-                _ => {
-                    let c = Arc::new(crate::jam::backing::render(spec, j.bpm, j.beats_per_bar, rate));
-                    self.persist.jam.backing_clip = Some(c.clone());
-                    c
-                }
-            };
-            self.jam(JamCmd::Backing(Some(clip)));
-        }
-        if let Some(s) = j.looper {
-            self.jam(JamCmd::LoopStore(Some(Box::new(LoopStore::new(rate, s)))));
-        }
-        self.jam(JamCmd::LoopGain(j.loop_gain));
-        if j.reamp {
-            let tone = make_tone(&self.persist.tone, rate);
-            self.jam(JamCmd::ReampTone(tone));
-        }
-        self.jam(JamCmd::Reamp(j.reamp));
-        if let Some((s, ring)) = j.rewind {
-            let ring = if ring.rate == rate {
-                ring
-            } else {
-                let r = Arc::new(RewindRing::new(rate, s.minutes * 60.0, s.keep));
-                self.persist.jam.rewind = Some((s, r.clone()));
-                r
-            };
-            self.jam(JamCmd::Rewind(Some(ring)));
-        }
         if j.running {
             self.jam(JamCmd::Start { count_in: 0 });
         }
-        if let Some(tap) = j.record {
-            // (a new rate: a new tap, which the recorder notices and follows)
-            let tap = if tap.rate == rate {
-                tap
-            } else {
-                let t = Arc::new(RecordTap::new(rate, RECORD_TAP_SECONDS));
-                self.persist.jam.record = Some(t.clone());
-                t
-            };
-            if let Some(tx) = self.out_tx.as_mut() {
-                let _ = tx.push(OutCmd::Record(Some(tap)));
-            }
-        }
     }
 }
-
-/// Seconds the record tap holds: how long the recorder's thread may stall before frames are lost.
-pub const RECORD_TAP_SECONDS: f64 = 20.0;
 
 struct Inner {
     shared: Arc<Shared>,
@@ -404,8 +320,6 @@ struct Inner {
     /// Routes sent to the control thread, and routes it has finished opening (`settle` waits for them to meet).
     opens_sent: AtomicU64,
     opens_done: AtomicU64,
-    /// The captures registry's generation the running board's file blocks were last built at (B11).
-    files_gen: AtomicU64,
     events: Receiver<Event>,
     last_pos: Mutex<PosGuard>,
     /// What the UI last read of `ctl` (P27.4), given back when the control thread holds `ctl` longer than
@@ -420,7 +334,6 @@ struct Seen {
     status: Option<Status>,
     rate: Option<u32>,
     speed: Option<f64>,
-    tone: Option<ToneSpec>,
 }
 
 /// How long a UI read waits for the control state before it takes the last value seen (P27.4): far longer than the
@@ -513,7 +426,6 @@ impl Engine {
             tx,
             opens_sent: AtomicU64::new(0),
             opens_done: AtomicU64::new(0),
-            files_gen: AtomicU64::new(0),
             events: ev_rx,
             last_pos: Mutex::new(PosGuard {
                 last: 0.0,
@@ -869,65 +781,6 @@ impl Engine {
         self.inp(InCmd::OnsetFloor(f));
     }
 
-    /// Switch tone. Moving a knob within the same kind of tone updates the running chain (tails keep ringing).
-    pub fn set_tone(&self, tone: ToneSpec) {
-        // (its file blocks are built now, from the registry as it is)
-        self.inner
-            .files_gen
-            .store(crate::board::nam::generation(), Ordering::Release);
-        let (rate, previous) = {
-            let mut c = self.inner.ctl.lock();
-            let prev = std::mem::replace(&mut c.persist.tone, tone.clone());
-            (c.status.input.as_ref().map(|i| i.rate).unwrap_or(c.rate), prev)
-        };
-        self.reamp_follow(&previous, &tone);
-        // a board edited in place: its blocks' changes go to the running board, so tails ring on
-        if let (Some(old), Some(new)) = (previous.board(), tone.board())
-            && let Some(cmds) = crate::board::diff(old, new, rate)
-        {
-            for c in cmds {
-                self.inp(InCmd::Board(c));
-            }
-            return;
-        }
-        let same_chain = previous.params().is_some() && tone.params().is_some();
-        match (same_chain, tone.params()) {
-            (true, Some(p)) => self.inp(InCmd::ToneParams(p)),
-            _ => self.inp(InCmd::Tone(make_tone(&tone, rate))),
-        }
-    }
-
-    /// Rebuild the running board's capture and IR blocks if captures were registered (or their trims measured)
-    /// since they were built (AUDIT B11: a saved NAM rig set before the library opened played dry until its uid,
-    /// model or asset changed). Cheap when nothing changed (an atomic load): the app calls it every frame.
-    pub fn refresh_files(&self) {
-        let generation = crate::board::nam::generation();
-        if self.inner.files_gen.swap(generation, Ordering::AcqRel) == generation {
-            return;
-        }
-        let (tone, rate) = {
-            let c = self.inner.ctl.lock();
-            (
-                c.persist.tone.clone(),
-                c.status.input.as_ref().map(|i| i.rate).unwrap_or(c.rate),
-            )
-        };
-        let Some(board) = tone.board() else { return };
-        for b in board.blocks.iter().filter(|b| b.def().file && b.asset != 0) {
-            let asset = crate::board::effective_asset(b);
-            if crate::board::nam::is_registered(asset) {
-                self.inp(InCmd::Board(crate::board::BoardCmd::Replace {
-                    block: *b,
-                    pedal: crate::board::make_pedal(b, rate),
-                }));
-            }
-        }
-    }
-
-    pub fn tone(&self) -> ToneSpec {
-        self.read(|c| c.persist.tone.clone(), |s| &mut s.tone)
-    }
-
     // -- preview clips -------------------------------------------------------------------------------------
     /// Play a clip over everything (replacing any clip playing, which fades out under it). `fade` starts it
     /// with a 250 ms fade-in. Returns the clip's id for `preview_state`.
@@ -1018,7 +871,6 @@ impl Engine {
             level: s.in_level.get(),
             channel_count: s.in_channels.load(Ordering::Relaxed) as usize,
             output_peak: s.out_peak.get(),
-            tone_peak: s.tone_peak.get(),
             clips: s.in_clips.load(Ordering::Relaxed),
             ..Default::default()
         };
@@ -1048,17 +900,16 @@ impl Engine {
         s.max_work_ns.store(0, Ordering::Relaxed);
     }
 
-    // -- the jam (P22.4): metronome, drums, backing, looper, Rewind ----------------------------------------------
+    // -- the jam (P22.4): metronome and drums ----------------------------------------------
     fn jam_cmd(&self, cmd: JamCmd) -> bool {
         self.inner.ctl.lock().jam(cmd)
     }
 
-    /// The jam's tempo (20..400 bpm), applied where it's heard next; the backing is rendered again for it.
+    /// The jam's tempo (20..400 bpm), applied where it's heard next.
     pub fn set_jam_tempo(&self, bpm: f64) {
         let bpm = bpm.clamp(20.0, 400.0);
         self.inner.ctl.lock().persist.jam.bpm = bpm;
         self.jam_cmd(JamCmd::Tempo(bpm));
-        self.render_backing();
     }
 
     pub fn jam_tempo(&self) -> f64 {
@@ -1070,10 +921,9 @@ impl Engine {
         let beats = beats.clamp(1, 16);
         self.inner.ctl.lock().persist.jam.beats_per_bar = beats;
         self.jam_cmd(JamCmd::Meter(beats));
-        self.render_backing();
     }
 
-    /// Start the click, drums and backing from bar 0 (after `count_in` bars of click).
+    /// Start the click and drums from bar 0 (after `count_in` bars of click).
     pub fn jam_play(&self, count_in: u32) {
         let mut c = self.inner.ctl.lock();
         c.ensure_kit();
@@ -1108,229 +958,20 @@ impl Engine {
         self.inner.ctl.lock().persist.jam.drums
     }
 
-    /// A drone or chord loop at the jam's tempo (None: off). It's rendered on a worker thread and fades in when
-    /// ready (`backing_ready`).
-    pub fn set_backing(&self, spec: Option<BackingSpec>) {
-        let off = spec.is_none();
-        self.inner.ctl.lock().persist.jam.backing = spec;
-        if off {
-            let mut c = self.inner.ctl.lock();
-            c.persist.jam.backing_gen += 1;
-            c.persist.jam.backing_clip = None;
-            c.jam(JamCmd::Backing(None));
-        } else {
-            self.render_backing();
-        }
-    }
-
-    pub fn backing(&self) -> Option<BackingSpec> {
-        self.inner.ctl.lock().persist.jam.backing.clone()
-    }
-
-    /// The backing set last has been rendered and handed to the audio thread.
-    pub fn backing_ready(&self) -> bool {
-        let c = self.inner.ctl.lock();
-        let j = &c.persist.jam;
-        j.backing.is_none()
-            || j.backing_clip.as_ref().is_some_and(|b| {
-                (b.bpm - j.bpm).abs() < 1e-9 && b.beats_per_bar == j.beats_per_bar && b.rate == c.rate
-            })
-    }
-
-    pub fn set_backing_gain(&self, g: f32) {
-        self.inner.ctl.lock().persist.jam.backing_gain = g;
-        self.jam_cmd(JamCmd::BackingGain(g));
-    }
-
-    fn render_backing(&self) {
-        let (spec, bpm, bpb, rate, generation) = {
-            let mut c = self.inner.ctl.lock();
-            let rate = c.rate;
-            let j = &mut c.persist.jam;
-            let Some(spec) = j.backing.clone() else { return };
-            j.backing_gen += 1;
-            (spec, j.bpm, j.beats_per_bar, rate, j.backing_gen)
-        };
-        let weak = Arc::downgrade(&self.inner);
-        let _ = std::thread::Builder::new()
-            .name("qrs-jam-backing".into())
-            .spawn(move || {
-                let clip = Arc::new(crate::jam::backing::render(&spec, bpm, bpb, rate));
-                let Some(inner) = weak.upgrade() else { return };
-                let mut c = inner.ctl.lock();
-                if c.persist.jam.backing_gen == generation && c.rate == rate {
-                    c.persist.jam.backing_clip = Some(clip.clone());
-                    c.jam(JamCmd::Backing(Some(clip)));
-                }
-            });
-    }
-
-    /// Give the looper its memory (made here, off the audio thread: 92 MB for 60 s x 8 layers at 48 kHz), or take
-    /// it away (None). A loop playing is cleared.
-    pub fn set_looper(&self, s: Option<LooperSettings>) {
-        let mut c = self.inner.ctl.lock();
-        let had_feed = c.persist.jam.feed();
-        c.persist.jam.looper = s;
-        let store = s.map(|s| Box::new(LoopStore::new(c.rate, s)));
-        c.jam(JamCmd::LoopStore(store));
-        let feed = c.persist.jam.feed();
-        drop(c);
-        if feed != had_feed {
-            self.inp(InCmd::Feed(feed));
-        }
-    }
-
-    /// A looper button (see `LoopAction`); it acts on the next block heard.
-    pub fn looper(&self, a: LoopAction) {
-        self.jam_cmd(JamCmd::Loop(a));
-    }
-
-    pub fn set_loop_gain(&self, g: f32) {
-        self.inner.ctl.lock().persist.jam.loop_gain = g;
-        self.jam_cmd(JamCmd::LoopGain(g));
-    }
-
-    /// Play the loop's dry layers through the current rig (a copy of it) instead of as they were recorded.
-    pub fn set_reamp(&self, on: bool) {
-        let mut c = self.inner.ctl.lock();
-        if on && !c.persist.jam.reamp {
-            let tone = make_tone(&c.persist.tone, c.rate);
-            c.jam(JamCmd::ReampTone(tone));
-        }
-        c.persist.jam.reamp = on;
-        c.jam(JamCmd::Reamp(on));
-    }
-
-    pub fn reamp(&self) -> bool {
-        self.inner.ctl.lock().persist.jam.reamp
-    }
-
-    /// The re-amp rig follows every tone change (a board edited in place keeps its tails).
-    fn reamp_follow(&self, previous: &ToneSpec, tone: &ToneSpec) {
-        let mut c = self.inner.ctl.lock();
-        if !c.persist.jam.reamp {
-            return;
-        }
-        let rate = c.rate;
-        if let (Some(old), Some(new)) = (previous.board(), tone.board())
-            && let Some(cmds) = crate::board::diff(old, new, rate)
-        {
-            for cmd in cmds {
-                c.jam(JamCmd::ReampBoard(cmd));
-            }
-            return;
-        }
-        match (previous.params().is_some(), tone.params()) {
-            (true, Some(p)) => c.jam(JamCmd::ReampParams(p)),
-            _ => c.jam(JamCmd::ReampTone(make_tone(tone, rate))),
-        };
-    }
-
-    /// Keep the last `minutes` of the guitar (dry, through the rig, or both: 115 MB for 10 minutes of both at
-    /// 48 kHz), or stop (None). A new setting starts an empty ring.
-    pub fn set_rewind(&self, s: Option<RewindSettings>) {
-        let mut c = self.inner.ctl.lock();
-        let had_feed = c.persist.jam.feed();
-        let ring = s.map(|s| Arc::new(RewindRing::new(c.rate, s.minutes.clamp(0.1, 60.0) * 60.0, s.keep)));
-        c.persist.jam.rewind = s.zip(ring.clone());
-        c.jam(JamCmd::Rewind(ring));
-        let feed = c.persist.jam.feed();
-        drop(c);
-        if feed != had_feed {
-            self.inp(InCmd::Feed(feed));
-        }
-    }
-
-    /// Copy what the output plays into a record tap (on), or stop (off). The tap is made here (20 s of stereo
-    /// 16-bit, 3.8 MB at 48 kHz); `crate::recorder::Recorder` drains it to a file. Turning it on while it's on
-    /// keeps the tap there is.
-    pub fn set_record(&self, on: bool) -> Option<Arc<RecordTap>> {
-        let mut c = self.inner.ctl.lock();
-        let had_feed = c.persist.jam.feed();
-        if on && let Some(t) = c.persist.jam.record.clone() {
-            return Some(t);
-        }
-        let tap = on.then(|| Arc::new(RecordTap::new(c.rate, RECORD_TAP_SECONDS)));
-        c.persist.jam.record = tap.clone();
-        if let Some(tx) = c.out_tx.as_mut() {
-            let _ = tx.push(OutCmd::Record(tap.clone()));
-        }
-        let feed = c.persist.jam.feed();
-        drop(c);
-        if feed != had_feed {
-            self.inp(InCmd::Feed(feed));
-        }
-        tap
-    }
-
-    /// The record tap while one is on (a new one after an output reopened at another rate).
-    pub fn record_tap(&self) -> Option<Arc<RecordTap>> {
-        self.inner.ctl.lock().persist.jam.record.clone()
-    }
-
-    /// The Rewind ring (frames addressed from when it was made; `RewindRing::written` is now).
-    pub fn rewind(&self) -> Option<Arc<RewindRing>> {
-        self.inner
-            .ctl
-            .lock()
-            .persist
-            .jam
-            .rewind
-            .as_ref()
-            .map(|r| r.1.clone())
-    }
-
-    /// Save what was played from `from_ago` to `to_ago` seconds ago as a mono WAV.
-    pub fn save_rewind(
-        &self,
-        path: &std::path::Path,
-        from_ago: f64,
-        to_ago: f64,
-        src: RewindSource,
-    ) -> std::io::Result<()> {
-        let ring = self
-            .rewind()
-            .ok_or_else(|| std::io::Error::other("Rewind is off"))?;
-        let now = ring.written();
-        let at = |ago: f64| now.saturating_sub((ago.max(0.0) * ring.rate as f64) as u64);
-        let (a, b) = (at(from_ago.max(to_ago)), at(from_ago.min(to_ago)));
-        ring.save_wav(path, a.max(ring.oldest()), b, src)
-    }
-
-    /// The waveform of the last `seconds` in `columns` peaks (0..1), oldest first.
-    pub fn rewind_waveform(&self, seconds: f64, columns: usize, src: RewindSource) -> Vec<f32> {
-        let Some(ring) = self.rewind() else {
-            return vec![0.0; columns];
-        };
-        let now = ring.written();
-        let from = now.saturating_sub((seconds.max(0.0) * ring.rate as f64) as u64);
-        ring.waveform(from, now, columns, src)
-    }
-
     /// The jam's beat clock: `at(wall_ns)` is the beat heard at that wall time (negative in the count-in). An onset's
     /// `wall_ns` is when it was played, so `at` of it is the beat it was played on (the timing tool, P36.2).
     pub fn jam_clock(&self) -> crate::clock::SongClock {
         self.inner.shared.jam.clock.load()
     }
 
-    /// The jam as heard now: the beat (for the beat light), the looper, Rewind.
+    /// The jam as heard now: the beat (for the beat light).
     pub fn jam(&self) -> JamState {
         let sh = &self.inner.shared.jam;
         let clock = sh.clock.load();
         let beat = clock.at(now_ns());
         let bpb = sh.beats_per_bar.load(Ordering::Relaxed).max(1);
-        let rate = sh.rate.load(Ordering::Relaxed).max(1) as f64;
         let bar = (beat / bpb as f64).floor();
         let in_bar = beat - bar * bpb as f64;
-        let (rewind_seconds, rewind_capacity) = match self.rewind() {
-            Some(r) => ((r.written() as f64 / r.rate as f64).min(r.seconds()), r.seconds()),
-            None => (0.0, 0.0),
-        };
-        let looper = if self.inner.ctl.lock().persist.jam.looper.is_some() {
-            LoopState::from_u32(sh.loop_state.load(Ordering::Relaxed))
-        } else {
-            LoopState::Off
-        };
         JamState {
             running: clock.playing,
             bpm: f64::from_bits(sh.bpm.load(Ordering::Relaxed)),
@@ -1339,15 +980,6 @@ impl Engine {
             bar: bar as i64,
             beat_in_bar: (in_bar.floor() as u32).min(bpb - 1),
             phase: in_bar.fract(),
-            intensity: sh.intensity.get(),
-            looper,
-            loop_pos: sh.loop_pos.load(Ordering::Relaxed) as f64 / rate,
-            loop_len: sh.loop_len.load(Ordering::Relaxed) as f64 / rate,
-            layers: sh.layers.load(Ordering::Relaxed),
-            redo: sh.redo.load(Ordering::Relaxed),
-            loop_latency: sh.loop_delay.load(Ordering::Relaxed) as f64 / rate,
-            rewind_seconds,
-            rewind_capacity,
         }
     }
 }
@@ -1378,8 +1010,8 @@ fn resample_song(song: &SongBuffer, rate: u32) -> SongBuffer {
 
 // -- the control thread ------------------------------------------------------------------------------------
 const CMD_QUEUE: usize = 512;
-/// Samples in the guitar's queue between two devices: (toned, dry) pairs.
-const MONITOR_QUEUE: usize = 1 << 16;
+/// Samples in the guitar's queue between two devices.
+const MONITOR_QUEUE: usize = 1 << 15;
 /// Extra samples held in the guitar cushion between two clocks (measured clean at 128 on the owner's setup).
 const CUSHION_MARGIN: usize = 128;
 const RETRY: Duration = Duration::from_millis(1500);
@@ -1468,14 +1100,11 @@ fn input_side(
     persist: &Persist,
     info: &StreamInfo,
     sink: MonitorSink,
-    trash: &mut Vec<rtrb::Consumer<Trash>>,
     in_tx: &mut Option<rtrb::Producer<InCmd>>,
     onsets_rx: &mut Option<rtrb::Consumer<Onset>>,
 ) -> InputSide {
     let (ctx, crx) = rtrb::RingBuffer::new(CMD_QUEUE);
-    let (ttx, trx) = rtrb::RingBuffer::new(CMD_QUEUE);
     let (otx, orx) = rtrb::RingBuffer::new(4096);
-    trash.push(trx);
     *in_tx = Some(ctx);
     *onsets_rx = Some(orx);
     let mut side = InputSide::new(
@@ -1483,7 +1112,6 @@ fn input_side(
             rate: info.rate,
             channel: persist.channel,
             monitor: persist.monitor,
-            feed: persist.jam.feed(),
             input_gain: persist.input_gain,
             onset_floor: persist.onset_floor,
             onset_bass: persist.onset_bass,
@@ -1491,10 +1119,8 @@ fn input_side(
         },
         inner.shared.clone(),
         crx,
-        ttx,
         otx,
         sink,
-        make_tone(&persist.tone, info.rate),
     );
     side.extra_latency = info.latency;
     side
@@ -1582,7 +1208,6 @@ fn open_route(inner: &Arc<Inner>, run: &mut Running, events: &Sender<Event>) {
                     &c.persist,
                     iinfo,
                     MonitorSink::Duplex,
-                    &mut trash,
                     &mut in_tx,
                     &mut onsets_rx,
                 );
@@ -1730,7 +1355,6 @@ fn open_input(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
     let out_rate = inner.ctl.lock().rate;
     let out_block = st.output.as_ref().map(|o| o.block).unwrap_or(256);
     let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(MONITOR_QUEUE);
-    let mut trash = Vec::new();
     let mut in_block = 0usize;
     let req = InputRequest {
         device: inp.device.clone(),
@@ -1746,20 +1370,11 @@ fn open_input(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
             let sink = MonitorSink::Queue {
                 tx: mon_tx.take().expect("one input side"),
                 resampler: LinearResampler::new(info.rate, out_rate),
-                resampler_dry: LinearResampler::new(info.rate, out_rate),
             };
             let mut guard = inner.ctl.lock();
             let c = &mut *guard;
             let (mut in_tx, mut onsets_rx) = (None, None);
-            let side = input_side(
-                inner,
-                &c.persist,
-                info,
-                sink,
-                &mut trash,
-                &mut in_tx,
-                &mut onsets_rx,
-            );
+            let side = input_side(inner, &c.persist, info, sink, &mut in_tx, &mut onsets_rx);
             // from here on the app's changes go to this side
             c.in_tx = in_tx;
             c.onsets_rx = onsets_rx;
@@ -1783,7 +1398,6 @@ fn open_input(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
             }
             st.input = Some(stream.info().clone());
             st.input_error = None;
-            run.trash.extend(trash);
             run.input = Some(stream);
         }
         Err(e) => {

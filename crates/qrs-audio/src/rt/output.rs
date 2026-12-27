@@ -28,14 +28,11 @@ pub enum MonitorSource {
 /// sample more or less is taken per block (and stretched to the block, inaudibly) instead of leaving gaps. After a
 /// stall it skips ahead; when it runs dry it goes quiet for a block and refills.
 pub struct Cushion {
-    /// Frames of (toned, dry) pairs.
     pub rx: rtrb::Consumer<f32>,
     /// Frames.
     pub target: usize,
     primed: bool,
     fill: f64,
-    /// Frames waiting before the last pull (the looper's round trip counts them).
-    pub last_fill: usize,
     scratch: Vec<f32>,
 }
 
@@ -46,24 +43,22 @@ impl Cushion {
             target,
             primed: false,
             fill: 0.0,
-            last_fill: 0,
-            scratch: vec![0.0; (max_block + 8) * 2],
+            scratch: vec![0.0; max_block + 8],
         }
     }
 
     /// Fill `out` (mono, `frames` samples); false when there's nothing to play this block.
-    fn pull(&mut self, out: &mut [f32], dry: &mut [f32], gaps: &std::sync::atomic::AtomicU32) -> bool {
-        let frames = out.len().min(dry.len());
+    fn pull(&mut self, out: &mut [f32], gaps: &std::sync::atomic::AtomicU32) -> bool {
+        let frames = out.len();
         let target = self.target;
-        let mut avail = self.rx.slots() / 2;
+        let mut avail = self.rx.slots();
         if avail > target + 8 * frames {
             // long stall on the output side: skip ahead to the target fill
-            if let Ok(c) = self.rx.read_chunk((avail - target) * 2) {
+            if let Ok(c) = self.rx.read_chunk(avail - target) {
                 c.commit_all();
             }
             avail = target;
         }
-        self.last_fill = avail;
         if !self.primed {
             if avail < target {
                 return false; // still filling
@@ -83,8 +78,8 @@ impl Cushion {
         } else if self.fill < target as f64 - 48.0 && frames > 1 {
             take = frames - 1;
         }
-        let take = take.min(self.scratch.len() / 2);
-        let Ok(chunk) = self.rx.read_chunk(take * 2) else {
+        let take = take.min(self.scratch.len());
+        let Ok(chunk) = self.rx.read_chunk(take) else {
             return false;
         };
         let (a, b) = chunk.as_slices();
@@ -93,10 +88,7 @@ impl Cushion {
         chunk.commit_all();
         let s = &self.scratch;
         if take == frames {
-            for i in 0..frames {
-                out[i] = s[2 * i];
-                dry[i] = s[2 * i + 1];
-            }
+            out.copy_from_slice(&s[..frames]);
         } else {
             let scale = (take - 1) as f32 / (frames - 1).max(1) as f32;
             for i in 0..frames {
@@ -104,8 +96,7 @@ impl Cushion {
                 let k = (p as usize).min(take - 1);
                 let frac = p - k as f32;
                 let k1 = (k + 1).min(take - 1);
-                out[i] = s[2 * k] + (s[2 * k1] - s[2 * k]) * frac;
-                dry[i] = s[2 * k + 1] + (s[2 * k1 + 1] - s[2 * k + 1]) * frac;
+                out[i] = s[k] + (s[k1] - s[k]) * frac;
             }
         }
         true
@@ -214,19 +205,12 @@ pub struct OutputSide {
     pub base_channel: usize,
     /// Output latency beyond what the backend's timestamps include (seconds).
     pub extra_latency: f64,
-    /// The guitar's round trip in frames (played to heard), for the looper: set by the duplex callback, or
-    /// measured here through the cushion.
-    pub guitar_delay: u64,
-    /// The metronome, drums, backing, looper and Rewind.
+    /// The metronome and drums.
     jam: Jam,
-    /// The record tap (P23.9): what's heard, written after the limiter.
-    record: Option<Arc<super::record::RecordTap>>,
     /// The click on the song's beats (P54.9).
     click: super::click::ClickPlayer,
-    rec: Vec<f32>,
     mix: Vec<f32>,
     guitar: Vec<f32>,
-    guitar_dry: Vec<f32>,
 }
 
 impl OutputSide {
@@ -261,14 +245,10 @@ impl OutputSide {
             mark: None,
             base_channel: 0,
             extra_latency: 0.0,
-            guitar_delay: 0,
-            jam: Jam::new(rate, max_block.max(64)),
-            record: None,
+            jam: Jam::new(rate),
             click: Default::default(),
-            rec: vec![0.0; max_block.max(64) * 2],
             mix: vec![0.0; max_block.max(64) * 2],
             guitar: vec![0.0; max_block.max(64)],
-            guitar_dry: vec![0.0; max_block.max(64)],
         };
         o.frame = o.frame_for(state.position);
         o.publish(now_ns(), 0);
@@ -390,11 +370,6 @@ impl OutputSide {
                 }
                 OutCmd::Jam(c) => self.jam.command(c, &mut self.trash),
                 OutCmd::SongClick(c) => self.click.set(c, &mut self.trash),
-                OutCmd::Record(t) => {
-                    if let Some(old) = std::mem::replace(&mut self.record, t) {
-                        discard(&mut self.trash, Trash::Record(old));
-                    }
-                }
                 OutCmd::StopPreview { now } => {
                     if now {
                         for old in [self.preview.take(), self.preview_old.take()]
@@ -561,7 +536,7 @@ impl OutputSide {
 
     /// A callback that began at `t0` and made `frames` frames: counted late if it took longer than they last
     /// (longer to make than to play: a glitch, D638). Two clock reads, no allocation. Duplex callbacks count here
-    /// too, the board's work in them included (P54.41, D651).
+    /// too (P54.41, D651).
     pub fn note_if_late(&self, t0: u64, frames: usize) {
         if now_ns().saturating_sub(t0) > frames as u64 * 1_000_000_000 / self.rate.max(1) as u64 {
             self.shared.late.fetch_add(1, Ordering::Relaxed);
@@ -575,7 +550,7 @@ impl OutputSide {
         out: &mut [f32],
         channels: usize,
         play_ns: u64,
-        duplex_guitar: Option<(&[f32], &[f32])>,
+        duplex_guitar: Option<&[f32]>,
     ) {
         let t0 = now_ns();
         self.apply_commands();
@@ -606,55 +581,23 @@ impl OutputSide {
         );
         self.mix_preview(frames);
 
-        // the guitar (toned, and dry for the looper and Rewind)
+        // the guitar
         let mut have_guitar = false;
         match (&mut self.monitor, duplex_guitar) {
-            (MonitorSource::Duplex, Some((g, d))) if !g.is_empty() => {
-                let n = g.len().min(d.len()).min(frames);
+            (MonitorSource::Duplex, Some(g)) if !g.is_empty() => {
+                let n = g.len().min(frames);
                 self.guitar[..n].copy_from_slice(&g[..n]);
-                self.guitar_dry[..n].copy_from_slice(&d[..n]);
                 self.guitar[n..frames].fill(0.0);
-                self.guitar_dry[n..frames].fill(0.0);
                 have_guitar = true;
             }
             (MonitorSource::Cushion(c), _) => {
-                have_guitar = c.pull(
-                    &mut self.guitar[..frames],
-                    &mut self.guitar_dry[..frames],
-                    &sh.mon_gaps,
-                );
-                if have_guitar {
-                    // played (the newest sample, less what's waiting) to heard
-                    let heard = play_ns as f64 + self.extra_latency * 1e9;
-                    let played = sh.in_newest_ns.load(Ordering::Relaxed) as f64
-                        - c.last_fill as f64 / self.rate as f64 * 1e9;
-                    let d = ((heard - played).max(0.0) * 1e-9 * self.rate as f64) as u64;
-                    // smoothed: the input's blocks arrive in bursts
-                    self.guitar_delay = if self.guitar_delay == 0 {
-                        d
-                    } else {
-                        (self.guitar_delay * 15 + d) / 16
-                    };
-                }
+                have_guitar = c.pull(&mut self.guitar[..frames], &sh.mon_gaps);
             }
             _ => {}
         }
-        if !have_guitar {
-            self.guitar[..frames].fill(0.0);
-            self.guitar_dry[..frames].fill(0.0);
-        }
-        // the jam plays with the song, and takes the guitar as heard (whether it's monitored or not)
-        self.jam.delay = self.guitar_delay;
         let wall = (play_ns as f64 + self.extra_latency * 1e9).max(0.0) as u64;
-        self.jam.process(
-            &mut self.mix[..2 * frames],
-            &self.guitar[..frames],
-            &self.guitar_dry[..frames],
-            frames,
-            wall,
-            &sh.jam,
-            &mut self.trash,
-        );
+        self.jam
+            .process(&mut self.mix[..2 * frames], frames, wall, &sh.jam);
         let (gg0, gstep) = self.guitar_gain.block(frames);
         if have_guitar && self.monitor_on {
             for i in 0..frames {
@@ -664,24 +607,12 @@ impl OutputSide {
             }
         }
 
-        // limit and write out; a recording takes the same, plus the guitar when it isn't heard from here (it's
-        // monitored by the interface or an amp modeller: what you hear is still your guitar)
+        // limit and write out
         let mut peak = 0.0f32;
         out.fill(0.0);
-        let unheard = have_guitar && !self.monitor_on;
         for i in 0..frames {
             let l = soft_clip(self.mix[2 * i]);
             let r = soft_clip(self.mix[2 * i + 1]);
-            if self.record.is_some() {
-                let (a, b) = if unheard {
-                    let g = self.guitar[i] * (gg0 + gstep * i as f32);
-                    (soft_clip(self.mix[2 * i] + g), soft_clip(self.mix[2 * i + 1] + g))
-                } else {
-                    (l, r)
-                };
-                self.rec[2 * i] = a;
-                self.rec[2 * i + 1] = b;
-            }
             peak = peak.max(l.abs()).max(r.abs());
             let f = &mut out[i * channels..i * channels + channels];
             if channels == 1 {
@@ -691,9 +622,6 @@ impl OutputSide {
                 f[b] = l;
                 f[b + 1] = r;
             }
-        }
-        if let Some(tap) = &self.record {
-            tap.write(&self.rec[..2 * frames]);
         }
         sh.out_peak.set(peak.max(sh.out_peak.get() * 0.95));
         self.publish(play_ns, frames);
@@ -873,66 +801,6 @@ mod tests {
         assert_eq!(shared.frame.load(Relaxed), before + 256);
         assert!((out[510] - 8000.0 / 32768.0).abs() < 0.01, "{}", out[510]);
         assert!(matches!(trash_rx.pop(), Ok(Trash::Song(_))));
-    }
-
-    /// The record tap (P23.9) gets exactly what's played, with no allocator call on the audio thread; a tap
-    /// replaced or stopped leaves through the trash.
-    #[test]
-    fn the_record_tap_gets_what_is_heard_without_allocating() {
-        use super::super::record::RecordTap;
-        let shared = Arc::new(Shared::new(12));
-        let (mut tx, rx) = rtrb::RingBuffer::<OutCmd>::new(16);
-        let (trash, mut trash_rx) = rtrb::RingBuffer::<Trash>::new(16);
-        let song = SongBuffer {
-            rate: 48000,
-            samples: Arc::new(
-                (0..48000 * 2)
-                    .map(|i| if (i / 2) % 3 == 0 { 16384 } else { -8000 })
-                    .collect(),
-            ),
-        };
-        let mut o = OutputSide::new(
-            48000,
-            OutputState {
-                song: Some(Arc::new(song)),
-                song_gain: 1.0,
-                ..OutputState::default()
-            },
-            shared,
-            rx,
-            trash,
-            MonitorSource::None,
-            256,
-        );
-        let tap = Arc::new(RecordTap::new(48000, 1.0));
-        assert!(tx.push(OutCmd::Play(None)).is_ok());
-        assert!(tx.push(OutCmd::Record(Some(tap.clone()))).is_ok());
-        let mut out = vec![0.0f32; 2 * 300];
-        let mut heard: Vec<f32> = Vec::new();
-        crate::alloc_count::watch();
-        for _ in 0..20 {
-            o.process(&mut out, 2, 0);
-            // (the first blocks only: `heard` grows, which the counter would see)
-            if heard.len() < 2 * 300 {
-                crate::alloc_count::calls();
-                heard.extend_from_slice(&out);
-                crate::alloc_count::watch();
-            }
-        }
-        let calls = crate::alloc_count::calls();
-        assert_eq!(calls, 0, "allocator calls on the audio thread");
-        assert_eq!(tap.written(), 20 * 300);
-        let mut got = Vec::new();
-        assert!(tap.read_into(0, 300, &mut got));
-        for (k, (g, h)) in got.iter().zip(&heard).enumerate() {
-            let want = (h * 32767.0).round() as i16;
-            assert!((g - want).abs() <= 1, "{k}: {g} vs {want}");
-        }
-        assert!(heard.iter().any(|v| v.abs() > 0.1), "the song played");
-        assert!(tx.push(OutCmd::Record(None)).is_ok());
-        o.process(&mut out, 2, 0);
-        assert_eq!(tap.written(), 20 * 300, "nothing more once stopped");
-        assert!(matches!(trash_rx.pop(), Ok(Trash::Record(_))));
     }
 
     /// The song click (P54.9) set, played over the song's beats, replaced and turned off: no allocator call on the

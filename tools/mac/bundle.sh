@@ -40,7 +40,6 @@ export LIBCLANG_PATH
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [ -n "$version" ] || { echo "no version in Cargo.toml" >&2; exit 1; }
-# NAM and TONE3000 are in the shared build (D179); FEATURES= (empty) builds without them
 features="${FEATURES-}"
 echo "quickRS $version for macOS (features: ${features:-none}, macOS $MACOSX_DEPLOYMENT_TARGET+)"
 

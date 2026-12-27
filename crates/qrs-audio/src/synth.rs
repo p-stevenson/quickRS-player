@@ -17,7 +17,6 @@ use parking_lot::Mutex;
 use qrs_formats::model::Techs;
 
 use crate::rt::Clip;
-use crate::rt::ToneProcessor;
 use crate::tone::{Preset, ToneChain, ToneParams};
 
 /// Seconds between strings when a chord is strummed (low string first).
@@ -504,12 +503,9 @@ fn pluck_notes(
     true
 }
 
-/// The tone the synth plays through: your monitoring tone, or Clean when that is "as is" (and for bass).
-pub fn synth_tone(spec: &crate::tone::ToneSpec, bass: bool) -> ToneParams {
-    match spec.params() {
-        Some(p) if !bass => p,
-        _ => Preset::Clean.params(),
-    }
+/// The tone the synth plays through.
+pub fn synth_tone() -> ToneParams {
+    Preset::Clean.params()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
