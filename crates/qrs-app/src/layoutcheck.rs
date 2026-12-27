@@ -97,20 +97,6 @@ pub fn short_cut(shown: &str, whole: &str) -> bool {
     kept < 4 || n <= 14 || (words <= 2 && n <= 20)
 }
 
-/// `r` is a picture whose print isn't meant to be read at every size (a unit's face, a miniature, the VU dial's
-/// numbers): its text isn't held to the floor. Nothing is kept outside screenshot mode.
-pub fn art(ctx: &egui::Context, r: Rect) {
-    if !ON.load(Ordering::Relaxed) {
-        return;
-    }
-    let pass = ctx.cumulative_pass_nr();
-    let mut a = ART.lock().unwrap_or_else(|e| e.into_inner());
-    if a.last().is_some_and(|x| x.0 != pass) {
-        a.clear();
-    }
-    a.push((pass, r));
-}
-
 struct Text {
     layer: usize,
     seq: usize,

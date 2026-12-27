@@ -228,18 +228,15 @@ fn kind_rows(guess: Kind) -> [(String, String); 4] {
         ),
         (
             "Instrument straight in (guitar or bass DI)".into(),
-            "A guitar or bass cable into an audio interface, a Real Tone Cable, or a bass's DI out. The rig (amps \
-             and pedals) gives it its tone."
-                .into(),
+            "A guitar or bass cable into an audio interface, a Real Tone Cable, or a bass's DI out.".into(),
         ),
         (
             "Amp modeller or processed".into(),
-            "A modeller, multi-effects or an amp's line out. Heard as it comes in, no rig.".into(),
+            "A modeller, multi-effects or an amp's line out.".into(),
         ),
         (
             "Microphone".into(),
-            "A mic in front of an acoustic instrument or an amp. Heard as it is; notes count over the room's noise."
-                .into(),
+            "A mic in front of an acoustic instrument or an amp. Notes count over the room's noise.".into(),
         ),
     ]
 }
@@ -265,11 +262,11 @@ fn trim_words(c: &InputCal) -> String {
     };
     match c.peak_db {
         Some(pk) => format!(
-            "{rec}Your hardest playing goes into the amps at {:.0} dB; they're voiced for {:.0}.",
+            "{rec}Your hardest playing comes in at {:.0} dB; {:.0} is the aim.",
             pk + c.trim_db,
             calibrate::TARGET_DB
         ),
-        None => format!("{rec}How loud your instrument goes into the amps. Calibrate sets it for you."),
+        None => format!("{rec}How loud your instrument comes in. Calibrate sets it for you."),
     }
 }
 
@@ -305,7 +302,7 @@ fn intro(step: Step, only_cal: bool) -> &'static str {
         }
         Step::Level => "Play your guitar and watch the meter: it says what to change, if anything.",
         Step::Kind => {
-            "This decides whether quickRS gives your guitar its tone (the rig: amps and pedals) or plays it as it comes in."
+            "This tells quickRS what to expect from the input: how loud it is, and how much noise is around the notes."
         }
         Step::Calibrate => {
             "quickRS listens to your loudest playing and sets the level from it, so nothing clips and soft notes \

@@ -227,14 +227,10 @@ pub struct QuickRs {
     pub player: Option<PlayerView>,
     /// The settings panel, floating over the page it was opened from.
     pub settings: Option<SettingsView>,
-    /// The amp room (P22.2), over Home.
-    pub room: Option<crate::room::RoomView>,
     backdrop: Backdrop,
     /// The library page under its dialogs, for glass dialogs (dark themes, round 3 look).
     dlg_backdrop: Backdrop,
     devstatus: DevStatus,
-    /// The guitar input last seen and its tone (each input keeps its own tone, D26).
-    board_input: Option<(String, String)>,
     notewidget: NoteWidget,
     #[cfg(feature = "shots")]
     shot_applied: Option<usize>,
@@ -280,8 +276,6 @@ pub struct QuickRs {
     /// The first-time setup over the page (P23.14), and whether the first-run check has been made.
     pub setup: Option<crate::settings::FirstSetup>,
     setup_checked: bool,
-    /// Captures dropped on the window being added on a thread (P54.13): its report when done.
-    cap_drop: Option<std::sync::mpsc::Receiver<crate::captures::AddReport>>,
 }
 
 impl QuickRs {
@@ -352,7 +346,6 @@ impl QuickRs {
             AudioMode::Devices
         };
         let mut state = AppState::new(&cc.egui_ctx, mode);
-        crate::captures::init(&state.data.root, &state.config);
         crate::applog::write(&format!(
             "startup: window and GPU ready at {t_new} ms, state at {} ms",
             crate::applog::since_start_ms()
@@ -368,7 +361,6 @@ impl QuickRs {
             qrs_ui::knobs::set_style(qrs_ui::knobs::KnobStyle::parse(k));
         }
         QuickRs {
-            cap_drop: None,
             hwnd,
             dlg_gave_up: false,
             open_paused: false,
@@ -394,13 +386,11 @@ impl QuickRs {
             loading: None,
             player: None,
             settings: None,
-            room: None,
             backdrop: Backdrop::default(),
             dlg_backdrop: Backdrop::default(),
             devstatus: DevStatus::default(),
             awake: Default::default(),
             lag_jumps_logged: (0, std::time::Instant::now()),
-            board_input: None,
             notewidget: NoteWidget::default(),
             #[cfg(feature = "shots")]
             shot_applied: None,
@@ -554,87 +544,6 @@ impl QuickRs {
                     }
                 }
                 Req::Setup => self.open_setup(),
-                Req::Room => self.open_room(),
-            }
-        }
-    }
-
-    /// What the downloads card asked for: Open in the amp room shows the room's catalogue on the new capture.
-    fn download_act(&mut self, act: crate::downloads::Act) {
-        let crate::downloads::Act::OpenRoom(it) = act;
-        if self.settings.is_some() {
-            self.close_settings();
-        }
-        if self.room.is_none() {
-            if self.player.is_some() {
-                self.open_room_song();
-            } else {
-                self.open_room();
-            }
-        }
-        if let Some(r) = &mut self.room {
-            r.show_capture(&mut self.state, &it.name);
-        }
-    }
-
-    /// The amp room (from Home's AMP ROOM button or A).
-    fn open_room(&mut self) {
-        if self.room.is_none() && self.player.is_none() && self.loading.is_none() {
-            self.state.previewer.stop();
-            self.room = Some(crate::room::RoomView::open(&mut self.state));
-        }
-    }
-
-    /// The amp room over the player, in the song's context (its Pedalboard tile's expand key, D102): the song
-    /// pauses; leaving goes back to it with the tone the room left playing.
-    fn open_room_song(&mut self) {
-        if self.room.is_some() || self.loading.is_some() {
-            return;
-        }
-        let Some(p) = &mut self.player else { return };
-        p.hold();
-        let song = p.rack.song.clone();
-        let (pick, tone) = (p.rack.board.pick, p.rack.board.song_tone);
-        self.room = Some(crate::room::RoomView::open_song(
-            &mut self.state,
-            song,
-            pick,
-            tone,
-        ));
-    }
-
-    fn close_room(&mut self) {
-        crate::recording::leaving(&mut self.state, crate::recording::Page::Room);
-        if let Some(mut r) = self.room.take() {
-            r.leave(&mut self.state);
-            if r.song
-                && let Some(p) = &mut self.player
-            {
-                p.rack.reload_song(&self.state, r.rack.board.pick);
-                return;
-            }
-        }
-        self.lib.view = View::Home;
-    }
-
-    /// A frame of the room: its keys, then it; Esc or Home leaves it.
-    fn room_frame(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
-        let ctx = ui.ctx().clone();
-        let events = ctx.input(|i| i.events.clone());
-        if let Some(r) = &mut self.room {
-            for ev in &events {
-                r.handle(&mut self.state, ev);
-            }
-            r.ui(ui, &mut self.state, rect);
-            let want = r.want_settings.take();
-            if let Some(sec) = want {
-                self.open_settings(sec);
-                return;
-            }
-            let Some(r) = &mut self.room else { return };
-            if r.closed {
-                self.close_room();
-                ctx.request_repaint();
             }
         }
     }
@@ -647,9 +556,6 @@ impl QuickRs {
             .unwrap_or_default();
         if self.player.is_some() {
             self.close_player();
-        }
-        if self.room.is_some() {
-            self.close_room();
         }
         if self.settings.is_some() {
             self.close_settings();
@@ -788,7 +694,6 @@ impl QuickRs {
     fn close_player(&mut self) {
         crate::recording::leaving(&mut self.state, crate::recording::Page::Player);
         if let Some(mut p) = self.player.take() {
-            p.board_leave(&mut self.state);
             p.close();
             // back on the library with the song you played selected (its row now: the library may have been
             // read again while it played)
@@ -813,7 +718,6 @@ impl QuickRs {
             match r {
                 PlayerReq::Library => self.close_player(),
                 PlayerReq::Settings(section) => self.open_settings(section),
-                PlayerReq::Room => self.open_room_song(),
                 PlayerReq::Song { id } => {
                     // (a song from the pedalboard editor's "in your library")
                     let row = self
@@ -897,16 +801,7 @@ impl QuickRs {
             if s.closed {
                 let setup = s.first_setup;
                 let at = s.first_setup_at.take();
-                let room = s.open_room;
                 self.close_settings();
-                if room {
-                    // (Settings › Tone's "Edit in the amp room": over the song when one is open)
-                    if self.player.is_some() {
-                        self.open_room_song();
-                    } else {
-                        self.open_room();
-                    }
-                }
                 if setup {
                     self.open_setup();
                     if let Some(page) = at
@@ -966,17 +861,11 @@ impl QuickRs {
     }
 
     fn close_setup(&mut self) {
-        let room = self.setup.take().is_some_and(|s| s.room);
+        self.setup = None;
         self.backdrop.clear();
         self.state.save_config();
         if let Some(p) = &mut self.player {
             p.reload_settings(&self.state);
-        }
-        if room {
-            if self.player.is_some() {
-                self.close_player();
-            }
-            self.open_room();
         }
     }
 
@@ -1150,12 +1039,6 @@ impl eframe::App for QuickRs {
         let ctx = ui.ctx().clone();
         let _timer = FrameTimer::new(&ctx);
         crate::repaint::begin_frame(&ctx);
-        // a board set before the captures library opened gets its NAM blocks once it has (P37.2, AUDIT B11)
-        if crate::captures::is_ready()
-            && let Some(a) = self.state.audio.as_ref()
-        {
-            a.engine.refresh_files();
-        }
         if !self.timed.0 {
             self.timed.0 = true;
             crate::gpu::drawn();
@@ -1221,24 +1104,6 @@ impl eframe::App for QuickRs {
         // a new dev build swapped in (D67): the song that was open, at the time it was at
         #[cfg(feature = "shots")]
         self.resume_step();
-        // captures dropped earlier, added on their thread: what happened
-        if let Some(rx) = &self.cap_drop {
-            match rx.try_recv() {
-                Ok(rep) => {
-                    self.cap_drop = None;
-                    if rep.added.is_empty() && !rep.failed.is_empty() {
-                        self.state.say_error(rep.words());
-                    } else {
-                        self.state
-                            .say(format!("{} (Settings › Tone › NAM captures)", rep.words()));
-                    }
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.cap_drop = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(200))
-                }
-            }
-        }
         // a song file dropped on the window opens its part picker
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw
@@ -1257,25 +1122,6 @@ impl eframe::App for QuickRs {
                 }
             }
         } else if !self.shooting() && self.loading.is_none() {
-            // NAM captures and IRs dropped (files, or a folder of them with no songs): into your captures (P54.16,
-            // D314)
-            let (caps, dropped): (Vec<_>, Vec<_>) = dropped
-                .into_iter()
-                .partition(|p| crate::captures::ON && crate::captures::is_capture_drop(p));
-            if !caps.is_empty() {
-                // (read, hashed and checked on a thread: a folder of big files mustn't freeze the window, P54.13)
-                if self.cap_drop.is_some() {
-                    self.state
-                        .say("Still adding the captures dropped before: drop these again after");
-                } else {
-                    self.state.say("Adding the dropped captures\u{2026}");
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(crate::captures::add_files(&caps, None));
-                    });
-                    self.cap_drop = Some(rx);
-                }
-            }
             for path in dropped {
                 let ext = path
                     .extension()
@@ -1294,12 +1140,7 @@ impl eframe::App for QuickRs {
         }
         // F2: the settings panel, over whatever page is showing (not while a song is loading, nor the first-time
         // setup)
-        if ctx.input(|i| i.key_pressed(Key::F2))
-            && self.loading.is_none()
-            && self.screen == Screen::Pages
-            && self.room.is_none()
-            && self.setup.is_none()
-        {
+        if ctx.input(|i| i.key_pressed(Key::F2)) && self.loading.is_none() && self.screen == Screen::Pages {
             if self.settings.is_some() {
                 self.close_settings();
             } else {
@@ -1334,15 +1175,6 @@ impl eframe::App for QuickRs {
                     "Updated; couldn't start it again ({e}): please open quickRS"
                 )),
             }
-        }
-        // each guitar input with its own tone: the pedalboard on a dry interface, "as is" on an amp modeller
-        if let Some(t) = crate::pedalboard::follow_input(&mut self.state, &mut self.board_input)
-            && let Some(p) = &mut self.player
-        {
-            p.say(
-                format!("Tone: {}", crate::tones::label(&t)),
-                "  \u{b7}  this input's tone",
-            );
         }
         // the sound devices: lost, back, switched, the channel found (told where you are)
         for (msg, tail) in self.devstatus.poll(&self.state) {
@@ -1429,9 +1261,6 @@ impl eframe::App for QuickRs {
                     self.setup_frame(ui, rect);
                 } else if self.settings.is_some() {
                     self.settings_frame(ui, rect);
-                } else if self.room.as_ref().is_some_and(|r| r.song) {
-                    // (the room over the song that opened it)
-                    self.room_frame(ui, rect);
                 } else if let Some(p) = &mut self.player {
                     #[cfg(feature = "shots")]
                     if let Some(t) = crate::shotclock::shot_now() {
@@ -1439,30 +1268,11 @@ impl eframe::App for QuickRs {
                     }
                     p.ui(ui, &mut self.state, rect);
                     self.player_requests();
-                } else if self.room.is_some() {
-                    self.room_frame(ui, rect);
                 } else {
                     self.pages(ui, rect, true);
                 }
                 if self.loading.is_none() && self.setup.is_none() {
                     self.devstatus.ui(ui, &mut self.state, rect);
-                }
-                // TONE3000 downloads (P38.3): a card over every page, a badge over a song and in the room
-                if self.loading.is_none() {
-                    let room = self.room.is_some();
-                    let song = self.player.is_some() && self.settings.is_none() && self.setup.is_none();
-                    let compact = (room || song) && self.settings.is_none() && self.setup.is_none();
-                    let gap = if song && !room { 150.0 } else { 110.0 };
-                    // (in the room, its drawer's header when it's shown)
-                    let at = self
-                        .room
-                        .as_ref()
-                        .and_then(|r| r.t3k_at)
-                        .filter(|_| room && compact);
-                    if let Some(act) = crate::downloads::ui(ui, rect, compact, self.setup.is_none(), gap, at)
-                    {
-                        self.download_act(act);
-                    }
                 }
                 // a recording that stopped by itself; the "Saved" notice over whatever page is up (P23.9)
                 if let Some((a, b)) = crate::recording::poll(&mut self.state) {
@@ -1471,7 +1281,7 @@ impl eframe::App for QuickRs {
                         None => self.state.say(format!("{a}{b}")),
                     }
                 }
-                // (above the player's transport, or the room's strip)
+                // (above the player's transport)
                 let gap = if self.player.is_some() { 150.0 } else { 110.0 };
                 // (over the song, centred on the tab and no wider: centred on the window it ran over the console)
                 let area = match self.player.as_ref().and_then(|p| p.well_rect()) {
@@ -1539,9 +1349,6 @@ impl eframe::App for QuickRs {
         let _ = crate::recording::stop(&mut self.state); // (a recording running: saved)
         if let Some(p) = &mut self.player {
             p.log_practice(None); // (the time played, into practice.jsonl)
-        }
-        if let Some(mut r) = self.room.take() {
-            r.leave(&mut self.state); // the room's rig and scenes kept
         }
         self.state.save_config();
         // progress.json's writes still queued (a run, dd levels: they're written off the frame, round-3 E8)

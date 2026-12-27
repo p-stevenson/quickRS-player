@@ -35,9 +35,6 @@ pub enum Page {
     Settings(&'static str),
     /// Home with a device notice and the "Use this guitar?" offer.
     DeviceOffer,
-    /// The player with the Pedalboard tile first (on the pedalboard tone), and with its big view open (P14).
-    PlayerBoard,
-    BoardView,
     /// Home with the quickRS Widget drawn on it (its own window otherwise), staged (`notewidget::Stage::from_name`):
     /// "neck", "all" (naming Am7, P24.3), "hold_one", "hold_four" (P52.4), "note", "first", "short", "large",
     /// "agree", "whole" (P54.25).
@@ -54,11 +51,6 @@ pub enum Page {
     HomeNew,
     /// Home with something standing in the way of playing (no guitar input: the hero's warning, P54.13).
     HomeWarning,
-    /// Home with the AMP ROOM button staged: "play" (a level and a note), "hot" (clipping), "hover" (P22.1).
-    HomeAmp(&'static str),
-    /// The amp room (P22.2-P22.3): "rig", "sounds", "save", "editor", "jam"; recording (P23.9): "rec",
-    /// "rec_paused", "rec_saved".
-    Room(&'static str),
 }
 
 impl Page {
@@ -70,8 +62,6 @@ impl Page {
                 | Page::PlayerSelection
                 | Page::Results
                 | Page::Settings(_)
-                | Page::PlayerBoard
-                | Page::BoardView
                 | Page::PlayerAt(_)
         )
     }
@@ -138,7 +128,7 @@ impl Shots {
         }
         // the Python app's shots (tools/parity/py_shots.py), in its order and with its names, then quickRS's own
         let mid = ThemeName::Midnight;
-        let py: [(&str, Page); 35] = [
+        let py: [(&str, Page); 34] = [
             ("00_home", Page::Home),
             ("01_library", Page::Library),
             ("02_library_selected", Page::LibrarySelected),
@@ -167,7 +157,6 @@ impl Shots {
             ("16_toast", Page::PlayerAt("toast")),
             ("17_slowing_down", Page::PlayerAt("slowing")),
             ("20_settings_audio", Page::Settings("audio")),
-            ("20_settings_tone", Page::Settings("tone")),
             ("20_settings_display", Page::Settings("display")),
             ("20_settings_practice", Page::Settings("practice")),
             ("20_settings_library", Page::Settings("library")),
@@ -281,11 +270,6 @@ impl Shots {
                 ThemeName::Daylight,
             ),
             (
-                "20_settings_tone-daylight",
-                Page::Settings("tone"),
-                ThemeName::Daylight,
-            ),
-            (
                 "20_settings_display-daylight",
                 Page::Settings("display"),
                 ThemeName::Daylight,
@@ -351,12 +335,6 @@ impl Shots {
             ),
             ("13m_tab_even_both", Page::PlayerAt("tab_even_both"), mid),
             ("12e_tuner_edit", Page::PlayerAt("tuner_edit"), mid),
-            ("70_board_tile", Page::PlayerBoard, mid),
-            ("70b_board_tile-daylight", Page::PlayerBoard, ThemeName::Daylight),
-            ("70c_board_tile-graphite", Page::PlayerBoard, ThemeName::Graphite),
-            ("71_board_view", Page::BoardView, mid),
-            ("72_board_add", Page::PlayerAt("board_add"), mid),
-            ("72b_board_sounds", Page::PlayerAt("board_sounds"), mid),
             ("04_search", Page::Search, mid),
             ("42_saved_licks", Page::Lib("licks"), mid),
             // the rank badges and the Random keys (P37.10)
@@ -424,40 +402,7 @@ impl Shots {
                 ThemeName::Graphite,
             ),
             ("10_player-daylight", Page::Player, ThemeName::Daylight),
-            ("93_home_amp", Page::HomeAmp("play"), ThemeName::Graphite),
-            ("93b_home_amp_hot", Page::HomeAmp("hot"), ThemeName::Graphite),
-            ("93c_home_amp_hover", Page::HomeAmp("hover"), ThemeName::Graphite),
-            ("94_room", Page::Room("rig"), ThemeName::Graphite),
-            ("94b_room_sounds", Page::Room("sounds"), ThemeName::Graphite),
-            ("94c_room_save", Page::Room("save"), ThemeName::Graphite),
-            ("94d_room_editor", Page::Room("editor"), ThemeName::Graphite),
             // recording what you hear (P23.9): the room and the player while recording, paused, saved; the folders
-            ("95_room_recording", Page::Room("rec"), ThemeName::Graphite),
-            (
-                "95b_room_rec_paused",
-                Page::Room("rec_paused"),
-                ThemeName::Graphite,
-            ),
-            ("95c_room_rec_saved", Page::Room("rec_saved"), ThemeName::Graphite),
-            // the room as one screen (P37.1): a capture as the silver unit, an empty one, the gear drawer, a bass
-            // input, a modeller input, the room in a song's context, song tone explained; Daylight
-            ("94ra_room_unit_silver", Page::Room("silver"), ThemeName::Graphite),
-            (
-                "94rb_room_no_capture",
-                Page::Room("silver_empty"),
-                ThemeName::Graphite,
-            ),
-            ("94rc_room_gear", Page::Room("gear"), ThemeName::Graphite),
-            ("94rd_room_bass", Page::Room("bass"), ThemeName::Graphite),
-            ("94re_room_modeller", Page::Room("modeller"), ThemeName::Graphite),
-            ("94rf_room_song", Page::PlayerAt("room_song"), mid),
-            ("94rg_room_song_explained", Page::PlayerAt("room_explain"), mid),
-            ("94rh_room-daylight", Page::Room("rig"), ThemeName::Daylight),
-            (
-                "94ri_room_silver-daylight",
-                Page::Room("silver"),
-                ThemeName::Daylight,
-            ),
             ("96_player_recording", Page::PlayerAt("recording"), mid),
             ("96b_player_rec_paused", Page::PlayerAt("rec_paused"), mid),
             ("96c_player_rec_saved", Page::PlayerAt("rec_saved"), mid),
@@ -536,61 +481,6 @@ impl Shots {
                     page,
                     pointer: None,
                 });
-            }
-        }
-        // Settings > Tone > NAM captures (P37.15, P54.16): not set up (its setup, each step), set up (the management
-        // page); every theme
-        if crate::captures::ON {
-            let nam: [(&str, Page); 8] = [
-                ("20n_settings_nam", Page::Settings("nam_about")),
-                ("20n_settings_nam_get", Page::Settings("nam_get")),
-                ("20n_settings_nam_songs", Page::Settings("nam_songs")),
-                ("20n_settings_nam_songs_yes", Page::Settings("nam_songs_yes")),
-                ("20n_settings_nam_done", Page::Settings("nam_done")),
-                ("20n_settings_nam_manage", Page::Settings("nam_manage")),
-                ("20n_settings_nam_manage_open", Page::Settings("nam_manage_open")),
-                ("20n_settings_nam_manage_low", Page::Settings("nam_manage_low")),
-            ];
-            for th in [mid, ThemeName::Daylight, ThemeName::Graphite] {
-                for (name, page) in nam {
-                    plan.push(Shot {
-                        name: if th == mid {
-                            name.to_string()
-                        } else {
-                            format!("{name}-{}", th.key())
-                        },
-                        theme: th,
-                        page,
-                        pointer: None,
-                    });
-                }
-            }
-        }
-        // TONE3000 downloads you can see (P38.3): waiting, coming in (a queue), measuring and done, failed; the
-        // room's badge, folded and opened
-        if crate::captures::ON {
-            let dl: [(&str, Page); 7] = [
-                ("20t_downloads_waiting", Page::Settings("nam_manage")),
-                ("20t_downloads_rows", Page::Settings("nam_manage_low")),
-                ("20t_downloads_progress", Page::Settings("nam_manage")),
-                ("20t_downloads_done", Page::Home),
-                ("20t_downloads_failed", Page::Settings("nam_manage")),
-                ("20t_downloads_room", Page::Room("rig")),
-                ("20t_downloads_room_open", Page::Room("rig")),
-            ];
-            for th in [mid, ThemeName::Daylight] {
-                for (name, page) in dl {
-                    plan.push(Shot {
-                        name: if th == mid {
-                            name.to_string()
-                        } else {
-                            format!("{name}-{}", th.key())
-                        },
-                        theme: th,
-                        page,
-                        pointer: None,
-                    });
-                }
             }
         }
         // P54.33: the full screens' dock: the score, the Shapes panel and the Teacher (P54.28); open, folded, the tab
@@ -786,15 +676,10 @@ impl Shots {
                 ("90d", "guitar_calibrate"),
                 ("90e1", "guitar_timing"),
                 ("90e", "guitar_done"),
-                ("90e3", "nam"),
-                ("90e4", "nam_yes"),
                 ("90f", "latency"),
                 ("90g", "widget"),
                 ("90i", "done"),
             ] {
-                if what.starts_with("nam") && !crate::captures::ON {
-                    continue;
-                }
                 if what == "latency" && !cfg!(windows) {
                     continue;
                 }
@@ -829,70 +714,6 @@ impl Shots {
                     page,
                     pointer: None,
                 });
-            }
-        }
-        // the amp room polish (P37.13): its states in every theme; QUICKRS_ROOM_UNITS=1 adds the open unit of every
-        // model (64 shots a theme, so not by default)
-        for th in [mid, ThemeName::Graphite, ThemeName::Daylight] {
-            let tail = format!("-{}", th.key());
-            for what in [
-                "rig",
-                "scenes",
-                "empty",
-                "ab",
-                "gate",
-                "silver",
-                "gear",
-                "bass",
-                "cab",
-                "sounds",
-                "catalogue",
-                "catalogue_amps",
-                "catalogue_search",
-                "catalogue_captures",
-                "info",
-                "info_capture",
-                // P54.24: the redesign's states: the knob panel's tabs and pages, the browser's add mode, folded,
-                // a first visit, the tutorial's steps and menu
-                "whole",
-                "editor",
-                "unit_info",
-                "unit_starts",
-                "slot",
-                "swap",
-                "folded",
-                "first",
-                "tutorial_menu",
-                "tutorial_1",
-                "tutorial_2",
-                "tutorial_3",
-                "tutorial_4",
-                "tutorial_5",
-                "tutorial_5b",
-                "tutorial_6",
-                "tutorial_7",
-                "tutorial_8",
-                "tour_1",
-                "tour_3",
-                "tour_5",
-            ] {
-                plan.push(Shot {
-                    name: format!("38_room_{what}{tail}"),
-                    theme: th,
-                    page: Page::Room(what),
-                    pointer: None,
-                });
-            }
-            if std::env::var("QUICKRS_ROOM_UNITS").is_ok() {
-                for m in qrs_audio::board::catalog::MODELS {
-                    let what: &'static str = Box::leak(format!("unit:{}", m.id).into_boxed_str());
-                    plan.push(Shot {
-                        name: format!("38_unit_{}{tail}", m.id),
-                        theme: th,
-                        page: Page::Room(what),
-                        pointer: None,
-                    });
-                }
             }
         }
         // the score tile on a streak (P37.7): each tier, in every theme

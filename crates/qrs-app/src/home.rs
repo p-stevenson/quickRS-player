@@ -255,7 +255,6 @@ impl HomeView {
                     }
                     Key::Enter => lv.go(st, View::All),
                     Key::F if modifiers.command => lv.go(st, View::All),
-                    Key::A if !modifiers.command => self.reqs.push(Req::Room),
                     Key::P if !recent.is_empty() => lv.open_picker(st, recent[0]),
                     Key::R if modifiers.command => self.random(lv, st),
                     _ => return false,

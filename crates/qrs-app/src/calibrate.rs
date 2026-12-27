@@ -1,10 +1,10 @@
 //! Input calibration (owner request, D33; reworked the way RS2014 does it in P23.10): each guitar input
-//! gets its own trim, pluck sensitivity and kind, so the pedalboard works on anyone's interface. The boards are
-//! voiced for a guitar peaking near -12 dBFS (the owner's Scarlett). Calibrate asks for the guitar's volume and tone
+//! gets its own trim, pluck sensitivity and kind, so note detection works on anyone's interface. The levels are
+//! set for a guitar peaking near -12 dBFS (the owner's Scarlett). Calibrate asks for the guitar's volume and tone
 //! knobs all the way up, listens to two seconds with the hands off the strings (the noise floor, and any mains
 //! hum), counts down, then listens to the hardest strumming you can do until its bar fills (the loudest peaks, how
 //! often the interface clips, how loud the playing is). From that it recommends the trim that brings the loudest
-//! playing to the boards' level with headroom left, and a pluck threshold between the noise and soft playing; it
+//! playing to that level with headroom left, and a pluck threshold between the noise and soft playing; it
 //! says what to change on the interface when the trim can't fix it (clipping, or very quiet). The user can move
 //! both afterwards; the recommendation is kept so "Back to recommended" can restore it.
 //!
@@ -25,7 +25,7 @@ use serde_json::{Map, Value, json};
 
 use crate::state::AppState;
 
-/// Where calibration puts a hard strum's peaks (dBFS): what the boards are voiced for.
+/// Where calibration puts a hard strum's peaks (dBFS).
 pub const TARGET_DB: f32 = -12.0;
 /// The loudest single hit, after the trim, stays under this (dBFS): headroom for a harder hit than the test's.
 pub const HEADROOM_DB: f32 = -3.0;
@@ -263,14 +263,27 @@ pub fn save(cfg: &mut Config, id: &str, c: &InputCal) {
     cfg.set("input_cal", Value::Object(all));
 }
 
-/// Whether an input has its own amp and effects (heard as is, no pedalboard): as you set it (an amp modeller, or a
-/// microphone hearing the guitar or its amp), else by its name.
-pub fn is_modeller_input(cfg: &Config, id: &str, name: &str) -> bool {
-    match load(cfg, id).kind {
-        Kind::Dry => false,
-        Kind::Modeller | Kind::Mic => true,
-        Kind::Auto => crate::pedalboard::is_modeller(name),
-    }
+/// Words that mark an input as an amp modeller (its own amps and effects).
+const MODELLERS: [&str; 14] = [
+    "nux",
+    "mg-300",
+    "mg300",
+    "helix",
+    "pod",
+    "headrush",
+    "quad cortex",
+    "katana",
+    "spark",
+    "gt-1",
+    "gt-100",
+    "boss gt",
+    "kemper",
+    "fractal",
+];
+
+pub fn is_modeller(name: &str) -> bool {
+    let n = name.to_lowercase();
+    MODELLERS.iter().any(|w| n.contains(w))
 }
 
 /// What Auto takes an input for: a microphone by the device's kind, an amp modeller by its name, else a dry guitar.
@@ -282,7 +295,7 @@ pub fn auto_kind(st: &AppState, name: &str) -> Kind {
         .is_some_and(|i| i.kind == qrs_audio::devices::rank::InputKind::Microphone);
     if mic {
         Kind::Mic
-    } else if crate::pedalboard::is_modeller(name) {
+    } else if is_modeller(name) {
         Kind::Modeller
     } else {
         Kind::Dry
@@ -317,45 +330,6 @@ pub fn apply(st: &AppState) {
     a.engine.set_input_gain_db(cal.trim_db);
     a.engine.set_onset_floor(cal.onset_or_default(mic));
     a.engine.set_onset_bass(st.instrument().is_bass());
-    // (P41.1, D163: the gates' threshold from this input's measured noise, after the input boost)
-    qrs_audio::board::set_noise_floor(cal.floor_db.map(|f| f + cal.trim_db));
-}
-
-/// Learn the input's noise (P41.1, D163; the room's "Learn noise"): `levels` are the input's level (dBFS, after the
-/// input boost) over a couple of seconds with the hands off the strings. Its median, less the boost, is kept as the
-/// input's noise floor (`floor_db`, as Calibrate measures it), and the gates take their threshold from it. Returns the
-/// floor after the boost, or None when nothing was heard or the input isn't known.
-pub fn learn_noise(st: &mut AppState, levels: &[f32]) -> Option<f32> {
-    let mut v: Vec<f32> = levels
-        .iter()
-        .copied()
-        .filter(|l| l.is_finite() && *l > -140.0)
-        .collect();
-    if v.len() < 5 {
-        return None;
-    }
-    let (id, _) = current_input(st)?;
-    let median = percentile(&mut v, 50);
-    let mut cal = load(&st.config, &id);
-    cal.floor_db = Some(((median - cal.trim_db) * 10.0).round() / 10.0);
-    save(&mut st.config, &id, &cal);
-    st.save_config();
-    apply(st);
-    Some(median)
-}
-
-/// Whether the pedalboard tile belongs on screen: not on an amp modeller (the MG-300 has its own tone), unless you
-/// put the board on it anyway.
-pub fn board_tile_wanted(st: &AppState) -> bool {
-    let Some((id, name)) = current_input(st) else {
-        return true;
-    };
-    if !is_modeller_input(&st.config, &id, &name) {
-        return true;
-    }
-    st.audio
-        .as_ref()
-        .is_some_and(|a| crate::tones::name_of(&a.engine.tone()) == "board")
 }
 
 /// Amplitude to dB (silence floors at -140 dB): the app's one `db` (P54.3).
@@ -1007,31 +981,32 @@ mod tests {
     }
 
     #[test]
-    fn calibrations_are_kept_per_input_and_kind_overrides_the_name() {
+    fn calibrations_are_kept_per_input() {
         let mut cfg = Config::default();
-        assert!(is_modeller_input(&cfg, "Asio:NUX Audio", "NUX Audio"));
         let mut c = load(&cfg, "Asio:NUX Audio");
         c.kind = Kind::Dry;
         c.trim_db = 6.0;
         save(&mut cfg, "Asio:NUX Audio", &c);
-        assert!(!is_modeller_input(&cfg, "Asio:NUX Audio", "NUX Audio"));
         assert_eq!(load(&cfg, "Asio:NUX Audio").trim_db, 6.0);
         assert_eq!(load(&cfg, "Wasapi:other"), InputCal::default());
         let mut m = load(&cfg, "Wasapi:Line (Scarlett Solo)");
         m.kind = Kind::Modeller;
         save(&mut cfg, "Wasapi:Line (Scarlett Solo)", &m);
-        assert!(is_modeller_input(
-            &cfg,
-            "Wasapi:Line (Scarlett Solo)",
-            "Line (Scarlett Solo)"
-        ));
-        // a microphone is heard as is too, and its kind is kept
+        assert_eq!(load(&cfg, "Wasapi:Line (Scarlett Solo)").kind, Kind::Modeller);
+        // a microphone's kind is kept too
         let mut c = load(&cfg, "Wasapi:Mic");
         c.kind = Kind::Mic;
         save(&mut cfg, "Wasapi:Mic", &c);
         assert_eq!(load(&cfg, "Wasapi:Mic").kind, Kind::Mic);
-        assert!(is_modeller_input(&cfg, "Wasapi:Mic", "Mic"));
         assert_eq!(Kind::parse(Kind::Mic.key()), Kind::Mic);
+    }
+
+    #[test]
+    fn modellers_are_told_by_their_names() {
+        assert!(is_modeller("NUX Audio"));
+        assert!(is_modeller("Line (NUX MG-300)"));
+        assert!(!is_modeller("Focusrite USB ASIO"));
+        assert!(!is_modeller("Analogue 1 + 2 (Focusrite USB Audio)"));
     }
 
     /// A strum: windows of playing at `loud` dB (every fifth a bit softer), the level 9 dB under the peaks.

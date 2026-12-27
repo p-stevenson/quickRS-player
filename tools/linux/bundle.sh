@@ -9,11 +9,8 @@
 # build-essential, pkg-config, libasound2-dev, clang/libclang-dev, curl and file. The AppImage is made by
 # appimagetool (downloaded once into target/, pinned); with no FUSE it runs extracted (APPIMAGE_EXTRACT_AND_RUN).
 #
-#   tools/linux/bundle.sh                 the public build (no default features: no dev commands, no
-#                                         brand names), with NAM captures and TONE3000 as the Windows and Mac builds
-#                                         have (P54.43, D671; after mikebyte00's public PR #17)
-#   FEATURES= tools/linux/bundle.sh       without NAM;  FEATURES="qrs-app/nam qrs-app/shots": with the screenshot /
-#                                         drive harness (a test build only)
+#   tools/linux/bundle.sh                 the public build (no dev commands)
+#   FEATURES=qrs-app/shots tools/linux/bundle.sh  with the screenshot / drive harness (a test build only)
 #   LABEL=preview1 tools/linux/bundle.sh  the files named quickRS-preview1-linux-x86_64.* (a test build between
 #                                         releases; the app still says its Cargo version)
 set -euo pipefail
@@ -33,7 +30,7 @@ export LIBCLANG_PATH
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [ -n "$version" ] || { echo "no version in Cargo.toml" >&2; exit 1; }
 glibc=$(ldd --version 2>&1 | sed -n '1s/.* //p')
-features="${FEATURES-qrs-app/nam}"
+features="${FEATURES-}"
 echo "quickRS $version for Linux x86_64 (features: ${features:-none}, glibc $glibc)"
 
 bins=(quickrs quickrs-cli)

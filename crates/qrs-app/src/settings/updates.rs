@@ -244,9 +244,9 @@ impl SettingsView {
         // the first-time setup again (P23.14; at the panel's top before P35.3) and Reset all (P35.7), side by side
         let top = card3.max.y + gap;
         let setup_words = "The welcome's steps again: your songs and RS's keys, your guitar, and the extras (the \
-                           look, the note widget, low latency, NAM captures). Nothing changes until you change it.";
-        let reset_words = "Every page but your tone back to its defaults. Kept: your song folders, RS's keys, \
-                           scores, your tones and each input's level check. It asks first.";
+                           look, the note widget, low latency). Nothing changes until you change it.";
+        let reset_words = "Every page back to its defaults. Kept: your song folders, RS's keys, \
+                           scores and each input's level check. It asks first.";
         let sl = text::wrap(&ctx, setup_words, cap, wd);
         let rl = text::wrap(&ctx, reset_words, cap, wd);
         let h = 2.0 * pad + hh + sl.len().max(rl.len()) as f32 * px(19.0) + px(14.0) + bh;
@@ -483,6 +483,6 @@ impl SettingsView {
 /// Backups shown on About (the folder holds more: the last 7 days and the last few before updates and restores).
 const SHOWN: usize = 6;
 
-const BACKUPS: &str = "quickRS copies your settings, scores, bests, reviews and captures list once a day (the \
+const BACKUPS: &str = "quickRS copies your settings, scores, bests and reviews once a day (the \
     last 7 days are kept) and before each update. If something goes wrong (a damaged file, a bad update, a mistake) \
     restore one: quickRS starts again with it. Your songs, keys, takes and recordings aren't touched.";

@@ -34,9 +34,6 @@ impl QuickRs {
         let Some(sh) = &self.shots else { return };
         let Some(i) = sh.index() else {
             // the shots are done: settings they changed go back before the config is saved
-            if self.room.is_some() {
-                self.close_room();
-            }
             for (k, v) in std::mem::take(&mut self.shot_saved) {
                 match v {
                     Some(v) => self.state.config.set(k, v),
@@ -63,14 +60,6 @@ impl QuickRs {
             return;
         }
         self.shot_applied = Some(i);
-        if let Some(name) = self
-            .shots
-            .as_ref()
-            .and_then(|s| s.current())
-            .map(|s| s.name.clone())
-        {
-            crate::downloads::stage_shot(&name);
-        }
         theme::set_theme(shot_theme);
         self.setup = match page {
             shots::Page::Setup(what) => Some(crate::settings::FirstSetup::staged(what)),
@@ -124,42 +113,19 @@ impl QuickRs {
             ["tuner", true],
             ["lyrics", false]
         ]);
-        let board_tiles = serde_json::json!([
-            ["board", true],
-            ["note", true],
-            ["score", true],
-            ["tuner", false],
-            ["lyrics", false]
-        ]);
         let staged: Vec<(&'static str, serde_json::Value)> = match page {
-            shots::Page::PlayerBoard
-            | shots::Page::BoardView
-            | shots::Page::PlayerAt("board_add")
-            | shots::Page::PlayerAt("board_sounds") => {
-                vec![("tiles", board_tiles), ("tone_v2", "board".into())]
-            }
             shots::Page::PlayerAt("tiles_scrolled") | shots::Page::PlayerAt("tile_hover") => {
                 vec![("tiles", column_tiles)]
             }
-            shots::Page::PlayerControls => vec![
-                ("controls_tab", "practise".into()),
-                ("tiles", serde_json::json!([["board", false]])),
-            ],
-            shots::Page::PlayerAt("controls_sound") => vec![
-                ("controls_tab", "sound".into()),
-                ("tiles", serde_json::json!([["board", false]])),
-            ],
-            shots::Page::PlayerAt("controls_view") => vec![
-                ("controls_tab", "view".into()),
-                ("tiles", serde_json::json!([["board", false]])),
-            ],
+            shots::Page::PlayerControls => vec![("controls_tab", "practise".into())],
+            shots::Page::PlayerAt("controls_sound") => vec![("controls_tab", "sound".into())],
+            shots::Page::PlayerAt("controls_view") => vec![("controls_tab", "view".into())],
             shots::Page::PlayerAt("neck") => vec![("note_view", "guitar".into())],
             // the Shapes tile open under the note tile (P54.30), on RS's shapes or quickRS's
             shots::Page::PlayerAt(w) if w.starts_with("shapes_") => vec![
                 (
                     "tiles",
                     serde_json::json!([
-                        ["board", false],
                         ["shapes", true],
                         ["note", true],
                         ["score", true],
@@ -186,23 +152,11 @@ impl QuickRs {
                 )]
             }
 
-            // (the Python app's player shots: its tiles, the pedalboard's off)
-            p if p.is_player() => vec![("tiles", serde_json::json!([["board", false]]))],
             _ => Vec::new(),
         };
         for (k, v) in staged {
             self.shot_saved.push((k, self.state.config.get(k).cloned()));
             self.state.config.set(k, v);
-        }
-        if page == shots::Page::PlayerAt("board_sounds") {
-            // your sounds on the tile: the room's (made up when there are none); your board and the room's state
-            // go back when the shots move on
-            for k in ["tone_board", "room", "instrument", "input_cal"] {
-                if !self.shot_saved.iter().any(|(s, _)| *s == k) {
-                    self.shot_saved.push((k, self.state.config.get(k).cloned()));
-                }
-            }
-            crate::room::stage_data(&mut self.state);
         }
         self.lib.shot_empty = page == shots::Page::Lib("empty");
         if page != shots::Page::Lib("loading") && self.loading.as_ref().is_some_and(|l| l.is_stub()) {
@@ -233,26 +187,6 @@ impl QuickRs {
                     .unwrap_or_default();
                 self.open_song(g, &part);
             }
-            // the room in the song's context (P37.1)
-            let room_page = matches!(
-                page,
-                shots::Page::PlayerAt("room_song") | shots::Page::PlayerAt("room_explain")
-            );
-            if room_page && self.player.is_some() {
-                if self.room.as_ref().is_some_and(|r| !r.song) {
-                    self.close_room();
-                }
-                if self.room.is_none() {
-                    self.open_room_song();
-                }
-                if let Some(r) = &mut self.room {
-                    r.shot = true;
-                    r.listen.stage(-16.0, 45.04, false);
-                    r.rig_ui.explain = (page == shots::Page::PlayerAt("room_explain")).then_some(0);
-                }
-            } else if self.room.as_ref().is_some_and(|r| r.song) {
-                self.close_room();
-            }
             return;
         }
         if self.player.is_some() {
@@ -262,26 +196,10 @@ impl QuickRs {
         self.lib.menu = None;
         self.lib.text_box = None;
         self.lib.query.clear();
-        // the AMP ROOM button staged on its shots only; the room on its own
-        self.lib.amp.listen = Default::default();
-        self.lib.amp.shot_hover = false;
-        if !matches!(page, shots::Page::Room(_)) && self.room.is_some() {
-            self.close_room();
-        }
         match page {
             shots::Page::Gallery => {}
             shots::Page::Home => self.lib.view = View::Home,
             shots::Page::HomeNew | shots::Page::HomeWarning => self.lib.view = View::Home,
-            shots::Page::HomeAmp(what) => {
-                self.lib.view = View::Home;
-                // E2 three cents sharp at a good level (or clipping)
-                self.lib.amp.listen.stage(-19.0, 40.03, what == "hot");
-                self.lib.amp.shot_hover = what == "hover";
-            }
-            shots::Page::Room(what) => {
-                self.lib.view = View::Home;
-                self.stage_room(what);
-            }
             shots::Page::Setup(_) => self.lib.view = View::Home,
             shots::Page::NoteWidget(_) => self.lib.view = View::Home,
             shots::Page::DeviceOffer => {
@@ -424,24 +342,6 @@ impl QuickRs {
         }
     }
 
-    /// Screenshot mode: the amp room in a state, with sounds saved and songs' tones to find (made up when there are
-    /// none).
-    fn stage_room(&mut self, what: &'static str) {
-        // (your board and the room's state go back when the shots move on)
-        for k in ["tone_board", "room"] {
-            if !self.shot_saved.iter().any(|(s, _)| *s == k) {
-                self.shot_saved.push((k, self.state.config.get(k).cloned()));
-            }
-        }
-        if self.room.is_none() {
-            crate::room::stage_data(&mut self.state);
-            self.room = Some(crate::room::RoomView::open(&mut self.state));
-        }
-        if let Some(r) = &mut self.room {
-            r.stage_shot(&mut self.state, what);
-        }
-    }
-
     /// Screenshot mode: three saved licks (from the first playable songs) when the user data has none.
     fn stage_licks(&mut self) {
         if !self.state.userdata.licks.is_empty() {
@@ -565,26 +465,9 @@ impl QuickRs {
         );
     }
 
-    /// Screenshot mode, after the frame: the room over the song for its shots, drive mode's step, and the shots'
+    /// Screenshot mode, after the frame: drive mode's step, and the shots'
     /// own (the next shot once the page is ready).
     pub(super) fn shots_after_frame(&mut self, ctx: &egui::Context) {
-        // (the room in a song's context, once the song has loaded: P37.1)
-        let cur = self.shots.as_ref().and_then(|s| s.current().map(|s| s.page));
-        if let Some(pg @ (shots::Page::PlayerAt("room_song") | shots::Page::PlayerAt("room_explain"))) = cur
-            && self.player.is_some()
-            && self.loading.is_none()
-            && self.room.as_ref().is_none_or(|r| !r.song)
-        {
-            if self.room.is_some() {
-                self.close_room(); // (the room on its own, from the shots before)
-            }
-            self.open_room_song();
-            if let Some(r) = &mut self.room {
-                r.shot = true;
-                r.listen.stage(-16.0, 45.04, false);
-                r.rig_ui.explain = (pg == shots::Page::PlayerAt("room_explain")).then_some(0);
-            }
-        }
         if let Some(d) = &self.driver {
             d.after(ctx);
         }

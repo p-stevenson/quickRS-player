@@ -18,13 +18,11 @@
 // was started from (see `attach_console`)
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod ampbutton;
 mod app;
 mod applog;
 mod awake;
 mod backdrop;
 mod calibrate;
-mod captures;
 mod chrome;
 mod convert;
 mod covers;
@@ -33,12 +31,10 @@ mod devstatus;
 #[cfg(feature = "shots")]
 mod devswap;
 mod dialogs;
-mod downloads;
 #[cfg(feature = "shots")]
 mod drive;
 #[cfg(feature = "shots")]
 mod gallery;
-mod gearindex;
 mod gpu;
 mod guitar_setup;
 mod home;
@@ -49,18 +45,14 @@ mod layoutcheck;
 mod library;
 mod listen;
 mod loading;
-mod namcheck;
 mod notewidget;
 mod pdf;
-mod pedalboard;
-mod pedalfaces;
 mod picks;
 mod playcheck;
 mod player;
 mod preview;
 mod recording;
 mod repaint;
-mod room;
 mod settings;
 mod setup;
 mod shortcut;
@@ -68,11 +60,8 @@ mod shortcut;
 mod shotclock;
 #[cfg(feature = "shots")]
 mod shots;
-#[cfg(feature = "shots")]
-mod songtones;
 mod state;
 mod timing_cal;
-mod tones;
 mod transport;
 mod update;
 mod whatsnew;
@@ -140,32 +129,6 @@ fn attach_console() {
     }
 }
 
-/// The dev-only commands that run with no window (builds with the `shots` feature): `--nam-check DIR [N]`,
-/// `--song-tones DIR`, `--nam-calibrate`. None when the arguments ask for none of them.
-#[cfg(feature = "shots")]
-fn dev_command() -> Option<anyhow::Result<()>> {
-    // (P33.7: the NAM picker checked on the library, no window)
-    let argv: Vec<String> = std::env::args().collect();
-    if let Some(i) = argv.iter().position(|a| a == "--nam-check") {
-        let out = argv.get(i + 1).map(String::as_str).unwrap_or("nam-check");
-        let n = argv.get(i + 2).and_then(|s| s.parse().ok()).unwrap_or(60);
-        return Some(namcheck::run(std::path::Path::new(out), n));
-    }
-    // (P38.2: every song tone in the library on our models and with NAM, no window)
-    if let Some(i) = argv.iter().position(|a| a == "--song-tones") {
-        let out = argv.get(i + 1).map(String::as_str).unwrap_or("song-tones");
-        return Some(songtones::run(std::path::Path::new(out)));
-    }
-    if argv.iter().any(|a| a == "--nam-calibrate") {
-        let data = qrs_library::paths::DataDir::locate();
-        captures::init_quiet(&data.root, &qrs_library::Config::load(data.config()));
-        let n = namcheck::calibrate(true);
-        println!("nam-calibrate: {n} trims measured");
-        return Some(Ok(()));
-    }
-    None
-}
-
 fn main() -> anyhow::Result<()> {
     // (the ASIO helper, run by quickRS itself, exits here; issue #1, D186)
     qrs_audio::backend::asio_helper();
@@ -182,10 +145,6 @@ fn main() -> anyhow::Result<()> {
     applog::init(qrs_library::paths::DataDir::locate().cache());
     if std::env::args().len() > 1 {
         attach_console();
-    }
-    #[cfg(feature = "shots")]
-    if let Some(r) = dev_command() {
-        return r;
     }
     // (P54.22: a song's part as a PDF of its tab, no window)
     let argv: Vec<String> = std::env::args().collect();

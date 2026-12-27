@@ -1266,7 +1266,7 @@ impl SettingsView {
         let live = match &input {
             Some(_) if raw > 1e-6 => {
                 if cal.trim_db.abs() >= 0.5 {
-                    format!("now {raw_db:.0} dB  ·  {after_db:.0} dB into the tone")
+                    format!("now {raw_db:.0} dB  ·  {after_db:.0} dB after the trim")
                 } else {
                     format!("now {raw_db:.0} dB")
                 }
@@ -1343,7 +1343,7 @@ impl SettingsView {
         let hx = seg.max.x + px(16.0);
         caption_lines(
             &p,
-            "Dry: quickRS's tone plays it. Amp / modeller: heard as it is (the tone As is).",
+            "Dry: a guitar straight in. Amp / modeller: it makes its own tone. Both are heard as they come in.",
             hx,
             yy + px(2.0),
             x + wd - hx,
@@ -1375,16 +1375,14 @@ impl SettingsView {
         } else if cal.instrument.is_bass() {
             (
                 "Calibrate: turn the bass's volume all the way up, keep still for 2 seconds, then pluck the open \
-                 strings as hard as you can until the bar fills. A dry input gets the rig; an amp or \
-                 modeller is heard as it is."
+                 strings as hard as you can until the bar fills."
                     .into(),
                 th.caption,
             )
         } else {
             (
                 "Check level: turn the guitar's volume and tone all the way up, keep still for 2 seconds, then strum \
-                 as hard as you can until the bar fills. A dry input gets the rig; an amp or modeller is \
-                 heard as it is."
+                 as hard as you can until the bar fills."
                     .into(),
                 th.caption,
             )
@@ -1545,7 +1543,7 @@ impl SettingsView {
             ("calkind", k) => {
                 cal.kind = Kind::parse(k);
                 self.say(match cal.kind {
-                    Kind::Dry => format!("{name}: straight in, the rig shapes it"),
+                    Kind::Dry => format!("{name}: a guitar straight in"),
                     Kind::Modeller => format!("{name}: an amp or modeller, heard as it is"),
                     Kind::Mic => format!("{name}: a microphone, heard as it is"),
                     Kind::Auto => format!("{name}: told apart by its name"),

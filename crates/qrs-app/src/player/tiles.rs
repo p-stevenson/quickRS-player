@@ -27,7 +27,6 @@ use crate::state::AppState;
 use qrs_library::Config;
 
 pub const TILES: &[(&str, &str)] = &[
-    ("board", "Rig"),
     ("note", "Note & chord"),
     ("teacher", "Teacher"),
     (super::shapes_tile::KEY, "Shapes"),
@@ -207,7 +206,7 @@ fn order_in(cfg: &Config) -> Vec<(&'static str, bool)> {
 /// Tiles that come in open even in a column arranged before they existed: the ones that did so before P54.39c
 /// (kept, so no one's column changes). Every tile added from now on comes folded in an arranged column by itself
 /// (D601; it was a list of the folded ones, D490, which each new tile had to remember to join).
-const OPEN_WHEN_NEW: &[&str] = &["board", "note", "teacher", "lyrics", "score", "tuner"];
+const OPEN_WHEN_NEW: &[&str] = &["note", "teacher", "lyrics", "score", "tuner"];
 
 fn bit_in(cfg: &Config, key: &str) -> bool {
     order_in(cfg).iter().any(|(k, on)| *k == key && *on)
@@ -654,13 +653,7 @@ impl PlayerView {
         let ctx = ui.ctx().clone();
         let p = ui.painter().clone();
         let th = t();
-        // (the pedalboard steps aside on an amp modeller: it has its own tone)
-        let board = crate::calibrate::board_tile_wanted(st);
-        let order: Vec<&'static str> = tile_order(st)
-            .into_iter()
-            .filter(|(k, _)| board || *k != "board")
-            .map(|(k, _)| k)
-            .collect();
+        let order: Vec<&'static str> = tile_order(st).into_iter().map(|(k, _)| k).collect();
         let gap = px(TILE_GAP);
         let mut slots = std::collections::HashMap::new();
         let mut cursor = y;
@@ -835,7 +828,6 @@ impl PlayerView {
         lifting: bool,
     ) -> f32 {
         match key {
-            "board" => self.draw_board_tile(ui, st, x, y, w, lifting),
             "note" => self.draw_note_tile(ui, st, x, y, w, now, lifting),
             "teacher" => self.draw_teacher_tile(ui, x, y, w, lifting),
             super::shapes_tile::KEY => self.draw_shapes_tile(ui, st, x, y, w, now, lifting),

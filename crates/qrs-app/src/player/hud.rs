@@ -229,7 +229,6 @@ pub(super) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("M", "Hear your instrument, or mute it"),
             ("G", "Synth or real guitar in the song"),
-            ("T", "Next tone"),
             ("7 8", "Your instrument quieter, louder"),
             ("9 0", "Song quieter, louder"),
             ("R", "Record, pause, resume"),
@@ -269,7 +268,6 @@ pub(super) const MORE: &[(&str, &str)] = &[
     ("Enter", "Skip the note it waits for"),
     ("Shift C", "Count-in (3, 2, 1) on or off"),
     ("Shift M", "Click on the song's beats"),
-    ("Shift T", "Your sounds (on the Rig)"),
     ("Shift ↑ ↓", "Transpose the song"),
     (", .", "Sync offset"),
     ("Ctrl , .", "Instrument delay: shorter, longer"),

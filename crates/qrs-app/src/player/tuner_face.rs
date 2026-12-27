@@ -1,6 +1,6 @@
 //! The tuner's faces (P48.3, new in quickRS; the owner picked all four mockups of
 //! research/tuner-mockups, "Realistic Tuner Mockups"): Digital (the flat arc it always had), a Needle meter (a backlit
-//! cream dial behind glass in a chrome bezel, the amp room VU's materials), a Strobe drum, a Pedal (a 7-segment note
+//! cream dial behind glass in a chrome bezel), a Strobe drum, a Pedal (a 7-segment note
 //! over a row of LEDs in a hammertone box) and Rack arc lamps (lamps behind smoked plexiglass, the default).
 //!
 //! Each face's body (plate, bezel, print, unlit lamps, screws) is drawn once with the pedal faces' kit into a cached
@@ -15,7 +15,7 @@ use eframe::egui::{Align2, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, po
 use qrs_ui::paint::{self, Store};
 use qrs_ui::text::{self, Style};
 
-use crate::pedalfaces::kit::{self, C, Cv, Fit};
+use super::facekit::{self as kit, C, Cv, Fit};
 
 /// A tuner face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

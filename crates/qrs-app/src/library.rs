@@ -334,8 +334,6 @@ pub enum Req {
     /// The first-time setup (P23.14; the getting-started welcome's place, P20.2).
     Setup,
     Fullscreen,
-    /// The amp room (P22.2).
-    Room,
 }
 
 /// Which of the library's layers `Library::ui_part` draws.
@@ -667,8 +665,6 @@ pub struct LibView {
     /// The Saved licks page: indices into `userdata.licks` (newest first, searched), and each one's row.
     pub lick_items: Vec<usize>,
     lick_rows: Vec<Option<usize>>,
-    /// The AMP ROOM button pinned at the sidebar's foot (P22.1).
-    pub amp: crate::ampbutton::Amp,
     pub reqs: Vec<Req>,
 }
 
@@ -734,7 +730,6 @@ impl Default for LibView {
             tunings: None,
             lick_items: Vec::new(),
             lick_rows: Vec::new(),
-            amp: Default::default(),
             reqs: Vec::new(),
         }
     }
@@ -2951,11 +2946,7 @@ impl LibView {
         let p = ui.painter().clone();
         let th = t();
         self.side_rect = rect;
-        // the AMP ROOM button at the foot, on the page itself; the sidebar's well (the list, which scrolls) ends above
-        // it (owner request, 2026-11-03: two separate things)
-        let amp_h = px(62.0);
-        let amp = Rect::from_min_size(pos2(rect.min.x, rect.max.y - amp_h), vec2(rect.width(), amp_h));
-        let list = Rect::from_min_max(rect.min, pos2(rect.max.x, snap(amp.min.y - px(16.0))));
+        let list = rect;
         paint::well(&p, list, 26.0);
         let counts = self.counts(st);
         let tc = self.tuning_counts(st);
@@ -3354,27 +3345,6 @@ impl LibView {
                 Rect::from_min_size(pos2(track.min.x, ty), vec2(track.width(), th_h)),
                 th.tick,
             );
-        }
-        if self.amp.ui(ui, st, amp, self.view == View::Home) {
-            self.reqs.push(Req::Room);
-        }
-        if pick_resp.clicked() {
-            st.toggle_theme();
-        }
-        if let Some(key) = toggle {
-            let open = !self.side_open.get(key).copied().unwrap_or(false);
-            self.side_open.insert(key, open);
-            st.config.set(key, open);
-            st.save_config();
-        }
-        if let Some(v) = go {
-            self.go(st, v);
-        }
-        if new_pl {
-            if self.view == View::Home {
-                self.view = View::All; // the name box is drawn by the library page
-            }
-            self.new_playlist(None, None);
         }
     }
 

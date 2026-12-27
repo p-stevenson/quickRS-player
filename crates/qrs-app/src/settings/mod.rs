@@ -1,5 +1,5 @@
 //! Settings (F2, or the Settings strip on the home page): every setting of the app in one panel floating over the
-//! page you were on, in six pages (port of rsplay/settingsview.py, rebuilt in P35.3 on the settings review, D92;
+//! page you were on, in five pages (port of rsplay/settingsview.py, rebuilt in P35.3 on the settings review, D92;
 //! the Sound page's devices are new, on `qrs_audio::devices`). Common things first, rare ones in "›" folds:
 //!
 //!     Sound     the guided setup's status, [the instrument on this input], the guitar input and the output (the
@@ -8,23 +8,21 @@
 //!               trim by hand, the RS2014 setup, all devices
 //!     Timing    [Calibrate timing…], Reduce delay (low-latency output, the buffer, the latency chip); folds:
 //!               fine-tune by hand (the delay `input_offset`, the screen), chart sync (`av_offset`)
-//!     Tone      the tone choice, Edit in the amp room (the one editor, D142), other tones; folds: what As is
-//!               means, NAM captures (NAM builds: everything NAM)
-//!     Display   theme, string colours, notation's fine-tuning, the highway's background, the tiles'
+//!     Display   theme, string colours, notation's fine-tuning, the tiles'
 //!               order, the quickRS Widget card; fold: more looks (knobs, note colours and boxes, the lyrics' line)
 //!     Library   song folders (add, remove, RS's dlc folder or not), rescan, the song list, RS's keys
 //!               (folded once found); fold: the recordings folders
 //!     About     this version and its updates, report a bug, the first-time setup again, Reset all settings…
 //!
-//! P54.5 (D208): eight pages became six (quickRS Widget is Display's card, Neural Amp Modeler Tone's fold), and a
+//! P54.5 (D208): quickRS Widget became Display's card, and a
 //! setting has one home: count-in, Hear guitar and the volumes are the song's Controls', notation on or off too;
 //! the note tile's view and the tuner's face their tiles'.
 //!
-//! Old ids still open their page (audio, practice, updates, widget, nam: `nav::resolve`). Each page ends in "Reset
+//! Old ids still open their page (audio, practice, updates, widget: `nav::resolve`). Each page ends in "Reset
 //! <page> to defaults" (`reset.rs`).
 //!
 //! Everything is stored in config.json straight away; an open song picks the changes up
-//! (`PlayerView::reload_settings`). The keys shown in the panel work here too (T, N, Y, 7 8 9 0, M, the sync keys,
+//! (`PlayerView::reload_settings`). The keys shown in the panel work here too (N, Y, 7 8 9 0, M, the sync keys,
 //! F5). Esc, Done or a click outside the panel closes it; Up / Down scroll, Tab and Ctrl+Up / Down switch pages.
 //!
 //! The layout is the Python app's in its whole pixels (`qrs_ui::units`): `px(n)` where it has `int(n * s)`, `snap`
@@ -36,8 +34,6 @@ mod convert;
 pub mod fastout;
 mod guide;
 mod library;
-mod nam;
-mod namintro;
 pub mod nav;
 mod pages;
 mod play_along;
@@ -45,7 +41,6 @@ pub mod reset;
 mod setup;
 mod timing;
 mod timing_tool;
-mod tone;
 mod updates;
 mod widget;
 
@@ -146,13 +141,11 @@ struct TileDrag {
 
 pub struct SettingsView {
     pub section: &'static str,
-    /// Tone's other tones open under the main row (its "▾" key, P54.39a, D568).
-    tone_others: bool,
     /// The next `switch_row`'s hint in this colour (a highlighted row: Low-latency output), then cleared.
     hint_color: Option<egui::Color32>,
     /// A song is open (Display's quickRS Widget card says what the HOLD strip is doing).
     song_open: bool,
-    /// A part of a page to scroll to once it's drawn ("widget": Display's widget card, "nam": Tone's amp captures;
+    /// A part of a page to scroll to once it's drawn ("widget": Display's widget card;
     /// their old pages' ids open them, P54.5).
     scroll_to: Option<&'static str>,
     /// Set when the panel should close (the app drops it).
@@ -188,11 +181,9 @@ pub struct SettingsView {
     mac_in: String,
     key_note: Option<(String, bool)>,
     dlc_found: Option<Vec<std::path::PathBuf>>,
-    /// Set with `closed`: open the first-time setup (P23.14), on this page if set (Tone's Suggested captures: "nam").
+    /// Set with `closed`: open the first-time setup (P23.14), on this page if set.
     pub first_setup: bool,
     pub first_setup_at: Option<String>,
-    /// Closed to open the amp room (Settings › Tone's "Edit in the amp room", D138).
-    pub open_room: bool,
     /// The folds open (P35.5).
     folds: nav::Folds,
     /// A reset waiting for its Reset (P35.7).
@@ -200,8 +191,6 @@ pub struct SettingsView {
     /// Sound's All devices fold: every input and output (the `input:a<i>` / `output:a<i>` acts index them).
     inputs_all: Vec<Choice>,
     outputs_all: Vec<Choice>,
-    /// The Neural Amp Modeler page's state (its guided setup's step, a TONE3000 pick, the key being typed).
-    nam: nam::NamPage,
     /// About's backups as last listed, and when (listed again every few seconds while the page is up: P54.39c).
     backups: Option<(std::time::Instant, Vec<qrs_library::backup::Backup>)>,
 }
@@ -247,7 +236,6 @@ fn page_header(ui: &Ui, section: &str, body: Rect) -> f32 {
 impl SettingsView {
     pub fn new(section: &str) -> SettingsView {
         let mut v = SettingsView {
-            tone_others: false,
             hint_color: None,
             song_open: false,
             scroll_to: None,
@@ -277,12 +265,10 @@ impl SettingsView {
             dlc_found: None,
             first_setup: false,
             first_setup_at: None,
-            open_room: false,
             folds: nav::Folds::default(),
             confirm: None,
             inputs_all: Vec::new(),
             outputs_all: Vec::new(),
-            nam: nam::NamPage::default(),
             backups: None,
         };
         v.show(section);
@@ -424,20 +410,6 @@ impl SettingsView {
             self.scroll = 2000.0;
             return;
         }
-        // Tone's amp captures, NAM ("nam"; "nam_<state>": a screenshot of its setup's step or its management part;
-        // its other old ids too: it was a page of its own until P54.5)
-        if crate::captures::ON {
-            if let Some(rest) = section.strip_prefix("nam")
-                && (rest.is_empty() || rest.starts_with('_'))
-            {
-                self.show_nam(rest.trim_start_matches('_'));
-                return;
-            }
-            if matches!(section, "captures" | "tone3000") {
-                self.show_nam("");
-                return;
-            }
-        }
         // Display's quickRS Widget card (its own page until P54.5)
         if matches!(section, "widget" | "notewidget" | "note_widget") {
             self.section = "display";
@@ -525,7 +497,6 @@ impl SettingsView {
                     Key::Num7 => Some("gvol:-0.1".into()),
                     Key::Num8 => Some("gvol:0.1".into()),
                     Key::M => Some("monitor".into()),
-                    Key::T => Some("tonecycle".into()),
                     Key::N => Some("nota:show".into()),
                     Key::Y => Some("tile:lyrics".into()),
                     Key::F5 => Some("rescan".into()),
@@ -601,7 +572,6 @@ impl SettingsView {
             "update" => crate::update::act(st, arg),
             "whatsnew" => self.show_whats_new(&st.config),
             "backups" => self.backups_act(st, arg),
-            "nam" => self.nam_act(st, arg),
             "textsize" => {
                 if let Ok(pct) = arg.parse::<u32>() {
                     st.config.set("text_size", pct);
@@ -712,10 +682,6 @@ impl SettingsView {
                 }
                 Err(e) => self.say(format!("Couldn't make the shortcut: {e}")),
             },
-            "amproom" => {
-                self.open_room = true;
-                self.closed = true;
-            }
             "firstsetup" => {
                 self.first_setup = true;
                 self.first_setup_at = (!arg.is_empty()).then(|| arg.to_string());
@@ -769,16 +735,6 @@ impl SettingsView {
                     self.changed(st, player);
                 }
             }
-            "tone" | "tonecycle" => {
-                if verb == "tone"
-                    && matches!(arg, "song" | "mine")
-                    && let Some(p) = player.as_deref_mut()
-                {
-                    p.rack.set_follow(st, arg == "song"); // (a tone picked by hand on the Rig tile gives way)
-                }
-                self.tone_act(st, verb, arg);
-                self.changed(st, player);
-            }
             _ => {}
         }
     }
@@ -793,10 +749,9 @@ impl SettingsView {
         let (title, text) = match page {
             "all" => (
                 "Reset all settings?".to_string(),
-                "Every page but your tone goes back to its defaults: the devices (Automatic again), volumes, \
-                 timing, low-latency output and the buffer, the display, the note widget, the song list, updates \
-                 and NAM's reference level. Kept: your song folders, RS's keys, scores, saved licks, your tone and \
-                 saved tones, your NAM captures, each input's level check and the theme.",
+                "Every page goes back to its defaults: the devices (Automatic again), volumes, \
+                 timing, low-latency output and the buffer, the display, the note widget, the song list, and updates. \
+                 Kept: your song folders, RS's keys, scores, saved licks, each input's level check and the theme.",
             ),
             "sound" | "audio" => (
                 format!("Reset {name} to defaults?"),
@@ -807,15 +762,6 @@ impl SettingsView {
                 format!("Reset {name} to defaults?"),
                 "The delay, Screen and Song sync back to 0 ms, Count-in on, Low-latency output off and the buffer \
                  on Auto.",
-            ),
-            "tone" if crate::captures::ON => (
-                format!("Reset {name} to defaults?"),
-                "The tone back to As is, and NAM's interface reference level back to +12 dBu. Kept: your saved \
-                 tones, your rig, your captures, your TONE3000 key and NAM for songs on or off.",
-            ),
-            "tone" => (
-                format!("Reset {name} to defaults?"),
-                "The tone back to As is. Your saved tones and your rig are kept.",
             ),
             "display" => (
                 format!("Reset {name} to defaults?"),
@@ -831,11 +777,6 @@ impl SettingsView {
                 format!("Reset {name} to defaults?"),
                 "Expand & preview, which copy of a song in both formats plays, and the recordings folders. Your \
                  song folders and keys are kept.",
-            ),
-            "nam" => (
-                format!("Reset {name} to defaults?"),
-                "The interface reference level back to +12 dBu. Kept: your captures, your TONE3000 key and NAM for \
-                 songs on or off.",
             ),
             _ => (
                 format!("Reset {name} to defaults?"),
@@ -868,16 +809,10 @@ impl SettingsView {
             a.engine.set_song_gain(st.config.f64("volume", 0.8) as f32);
             a.engine
                 .set_guitar_gain(st.config.f64("guitar_volume", 0.8) as f32);
-            if page == "tone" {
-                a.engine.set_tone(crate::tones::current(&st.config));
-            }
-        }
-        if matches!(page, "nam" | "tone" | "all") {
-            qrs_audio::board::nam::set_input_dbu(nam::input_dbu(&st.config));
         }
         knobs::set_style(KnobStyle::parse(&st.config.str("knobs", "amp")));
         self.say(if page == "all" {
-            "Every setting is back to its default (your folders, keys, scores and tones kept)".to_string()
+            "Every setting is back to its default (your folders, keys and scores kept)".to_string()
         } else {
             let name = sections()
                 .iter()
@@ -1081,7 +1016,6 @@ impl SettingsView {
                 }
                 "sound" if guide => self.draw_guide(&mut child, st, body),
                 "timing" => self.draw_timing(&mut child, st, body),
-                "tone" => self.draw_tone(&mut child, st, body),
                 // (every page opens with its title and a line saying what it's for, as Timing and Tone do: P54.39a,
                 // D570; four pages opened straight into cards, so the pages jumped as you moved through the list)
                 sec => {

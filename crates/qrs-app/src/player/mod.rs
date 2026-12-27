@@ -6,13 +6,11 @@
 //! notebynote.rs: the song waits at each note until you play it).
 
 mod arcade;
-pub mod board;
 mod continuous;
 pub(crate) mod controls;
 pub(crate) mod dd;
 mod dock;
 mod footer_keys;
-pub(crate) mod gearinfo;
 pub mod hints;
 pub(crate) mod history;
 mod hud;
@@ -29,6 +27,7 @@ mod scenarios;
 mod shapes_tile;
 #[cfg(feature = "shots")]
 pub use shapes_tile::SOURCE as SHAPES_SOURCE;
+mod facekit;
 mod sizepop;
 mod songaudio;
 mod songsynth;
@@ -696,8 +695,6 @@ pub enum PlayerReq {
     Song {
         id: String,
     },
-    /// The amp room in this song's context (the Pedalboard tile's expand key, P37.1).
-    Room,
 }
 
 #[derive(Clone, Debug)]
@@ -970,8 +967,6 @@ pub struct PlayerView {
     acts: Vec<String>,
     /// The blurred player under the results card.
     backdrop: crate::backdrop::Backdrop,
-    /// The Pedalboard tile and its big view (P14.3-P14.4).
-    pub rack: board::Rack,
 }
 
 /// A bass part on a guitar, or a guitar part on a bass, says so once (P32.1; config.json `instrument_hints` keeps
@@ -1257,7 +1252,6 @@ impl PlayerView {
             reqs: Vec::new(),
             acts: Vec::new(),
             backdrop: Default::default(),
-            rack: board::Rack::new(None),
         };
         p.relink_glyphs();
         if let Some(e) = p.transport.engine() {
@@ -2601,35 +2595,6 @@ impl PlayerView {
                     );
                 }
             }
-            "tone" => {
-                // the T key: As is -> Clean -> Crunch -> Lead -> Custom (stored as the Python app's tone_v2)
-                let now = match self.engine() {
-                    Some(e) => crate::tones::name_of(&e.tone()),
-                    None => crate::tones::name_of(&crate::tones::current(&st.config)),
-                };
-                let next = crate::tones::next(now);
-                let spec = crate::tones::spec_for(&st.config, next);
-                crate::tones::store(&mut st.config, &spec);
-                if let Some(e) = self.engine() {
-                    e.set_tone(spec);
-                }
-                self.say(format!("Tone: {}", crate::tones::label(next)), "");
-            }
-            "sounds" => {
-                // your saved sounds on the Pedalboard tile (it steps aside on an amp modeller, D33)
-                if !crate::calibrate::board_tile_wanted(st) {
-                    self.say(
-                        "Your amp modeller makes the tone",
-                        "  \u{b7}  your sounds play on the rig",
-                    );
-                } else {
-                    if tiles::tile_collapsed(st, "board") {
-                        tiles::set_tile_collapsed(st, "board", false);
-                    }
-                    self.show_controls = false;
-                    self.rack.sounds_toggle();
-                }
-            }
             "gvol-" | "gvol+" => {
                 if let Some(e) = self.engine().cloned() {
                     let v = (e.guitar_gain() + if name == "gvol+" { 0.1 } else { -0.1 }).clamp(0.0, 2.0);
@@ -2885,7 +2850,6 @@ impl PlayerView {
             Key::M if shift && !ctrl => "song_click",
             Key::M => "monitor",
             Key::G if !ctrl => "song_synth",
-            Key::T => "tone",
             Key::Num7 => "gvol-",
             Key::Num8 => "gvol+",
             Key::Num9 => "vol-",
@@ -2895,51 +2859,8 @@ impl PlayerView {
         Some(a.into())
     }
 
-    /// Whether the pedalboard's big view is up.
-    fn pedal_view_open(&self) -> bool {
-        self.rack.board.open
-    }
-
     /// Keys and the wheel.
     pub fn handle(&mut self, st: &mut AppState, ev: &Event) {
-        if self.board_key(st, ev) {
-            return;
-        }
-        if let Event::MouseWheel {
-            unit,
-            delta,
-            modifiers,
-            ..
-        } = ev
-        {
-            let notches = crate::library::wheel_notches(*unit, delta.y);
-            let pos = st.ctx.input(|i| i.pointer.hover_pos()).unwrap_or_default();
-            if self.board_wheel(st, pos, notches, modifiers.shift) || self.rack.board.open {
-                return;
-            }
-        }
-        if self.rack.board.open {
-            // the big view is modal: Esc closes it; Space still plays and pauses
-            match ev {
-                Event::Key {
-                    key: Key::Escape,
-                    pressed: true,
-                    ..
-                } => {
-                    self.rack.board.open = false;
-                    self.rack.board.picker = None;
-                }
-                Event::Key {
-                    key: Key::Space,
-                    pressed: true,
-                    ..
-                } => {}
-                _ => return,
-            }
-            if !matches!(ev, Event::Key { key: Key::Space, .. }) {
-                return;
-            }
-        }
         if self.sec_menu.is_some() && self.section_menu_event(ev) {
             return;
         }
@@ -3072,7 +2993,6 @@ impl PlayerView {
 
     pub fn update(&mut self, st: &mut AppState) {
         self.clock.tick(self.transport.playing());
-        self.board_update(st);
         self.poll_recording(st);
         self.poll_pdf(st);
         self.sync_click();
@@ -3730,16 +3650,6 @@ impl PlayerView {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0.0);
-        let board_page = matches!(
-            page,
-            Some(Page::PlayerBoard | Page::BoardView | Page::PlayerAt("board_add" | "board_sounds"))
-        );
-        self.rack.board.open = page == Some(Page::BoardView);
-        self.rack.board.picker =
-            (page == Some(Page::PlayerAt("board_add"))).then_some(board::Picker::Kinds { at: 2 });
-        if board_page {
-            self.board_use(st);
-        }
         self.tab.sel = None;
         self.tab.follow = true;
         self.tab.jump = true;
@@ -3789,27 +3699,6 @@ impl PlayerView {
         // (the judgements above were set from outside the scorer: its streak and best streak follow them, or the results
         // card read "best streak 0" with 27 hits, P37.6d)
         self.scorer.recount_streak();
-        if board_page {
-            // (after that frame, which takes up the song's tone at 61 s: QUICKRS_BOARD, a starting board on "mine";
-            // QUICKRS_BOARD_SEL, the block shown, by model id)
-            self.rack.board.picker =
-                (page == Some(Page::PlayerAt("board_add"))).then_some(board::Picker::Kinds { at: 2 });
-            if let Ok(name) = std::env::var("QUICKRS_BOARD") {
-                self.board_shot(
-                    st,
-                    Some(&name),
-                    std::env::var("QUICKRS_BOARD_SEL").ok().as_deref(),
-                );
-            } else if std::env::var("QUICKRS_BOARD_SEL").is_ok()
-                || std::env::var("QUICKRS_BOARD_CHAIN").is_ok()
-            {
-                // (QUICKRS_BOARD_CHAIN: a board of exactly these models, see `board_shot`)
-                let sel = std::env::var("QUICKRS_BOARD_SEL").ok();
-                self.board_shot(st, None, sel.as_deref());
-            }
-        }
-        // (your sounds listed on the tile, one of them on: P23.3)
-        self.board_sounds_shot(st, page == Some(Page::PlayerAt("board_sounds")));
         let now = at - self.offset;
         // the bar at now + dt: the tab's, else from the chart's bar lines (the tab lays its bars out when it's first
         // drawn, so a player shot taken first had none and lost its selection)
@@ -4414,20 +4303,17 @@ impl PlayerView {
             self.draw_arcade(ui, r.max.x + px(10.0), r.max.y, area);
         }
         if self.sec_menu.is_some() {
-            if self.pedal_view_open() || self.overlay_up() {
-                self.sec_menu = None; // (it closes under the pedal's view and the results, as in the Python app)
+            if self.overlay_up() {
+                self.sec_menu = None; // (it closes under the results, as in the Python app)
             } else {
                 self.draw_section_menu(ui);
             }
-        }
-        if self.rack.board.open {
-            self.draw_board_view(ui, st, area);
         }
         if self.tab_full || self.overlay_up() {
             self.review_rect = Rect::NOTHING;
         }
         self.draw_review_menu(ui);
-        if self.overlay_up() || self.rack.board.open {
+        if self.overlay_up() {
             self.size_pop = false;
         }
         self.draw_size_pop(ui, area);
@@ -4455,7 +4341,7 @@ impl PlayerView {
     /// The right-click menu (P54.18, pick.rs) over everything, while it's up; and the hint's state into config when
     /// it changed (shown in one more song, or no longer needed).
     fn draw_pick_menu(&mut self, ui: &Ui, st: &mut AppState, area: Rect) {
-        if self.overlay_up() || self.rack.board.open || self.shortcuts {
+        if self.overlay_up() || self.shortcuts {
             self.pick_menu = None;
         }
         #[cfg(feature = "shots")]
@@ -5388,33 +5274,12 @@ impl PlayerView {
                             items.push(It::You);
                         }
                         if e.monitor() {
-                            // T's tones are chips; as is and the pedalboard are the usual sound
-                            let tone = e.tone();
-                            let picked = matches!(
-                                tone,
-                                qrs_audio::tone::ToneSpec::Preset { .. }
-                                    | qrs_audio::tone::ToneSpec::Custom { .. }
-                            );
-                            if picked {
-                                hearing = Some(items.len());
-                                items.push(It::Text(
-                                    format!("hearing {}", st.instrument().noun()),
-                                    th.caption,
-                                    500,
-                                ));
-                                items.push(It::Chip(format!("tone: {}", tone_label(&tone)), hud::Lit::Amber));
-                            } else {
-                                hearing = Some(items.len());
-                                items.push(It::Text(
-                                    format!(
-                                        "hearing {}  ·  {}",
-                                        st.instrument().noun(),
-                                        tone_label(&tone).to_lowercase()
-                                    ),
-                                    th.caption,
-                                    500,
-                                ));
-                            }
+                            hearing = Some(items.len());
+                            items.push(It::Text(
+                                format!("hearing {}", st.instrument().noun()),
+                                th.caption,
+                                500,
+                            ));
                         } else {
                             items.push(It::Chip(
                                 format!("{} muted  ·  M", st.instrument().noun()),
@@ -7282,15 +7147,6 @@ impl PlayerView {
                 area,
             );
         }
-    }
-}
-
-pub fn tone_label(t: &qrs_audio::tone::ToneSpec) -> String {
-    match t {
-        qrs_audio::tone::ToneSpec::AsIs => "As is".into(),
-        qrs_audio::tone::ToneSpec::Preset { preset } => preset.label().into(),
-        qrs_audio::tone::ToneSpec::Custom { .. } => "Custom".into(),
-        qrs_audio::tone::ToneSpec::Board { .. } => "Rig".into(),
     }
 }
 

@@ -21,7 +21,7 @@ if (-not (Test-Path (Join-Path $root 'Cargo.toml'))) {
 Push-Location $root
 try {
     # (no default features: no brand names, D58, and no screenshot / test harness, the `shots` feature, D445)
-    cargo build --profile dist --target-dir target\share -p qrs-app --no-default-features --features qrs-app/nam -p qrs-cli
+    cargo build --profile dist --target-dir target\share -p qrs-app --no-default-features -p qrs-cli
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     $bin = Join-Path $root 'target\share\dist'
     $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
@@ -45,7 +45,6 @@ try {
     Copy-Item LICENSE (Join-Path $out 'licences\quickRS.txt')
     Copy-Item assets\fonts\OFL.txt (Join-Path $out 'licences\Manrope-OFL.txt')
     Copy-Item assets\fonts\Bravura-OFL.txt (Join-Path $out 'licences\Bravura-OFL.txt')
-    Copy-Item assets\fonts\pedal-fonts-OFL.txt (Join-Path $out 'licences\pedal-fonts-OFL.txt')
     Copy-Item assets\wem\LICENSE-ww2ogg.txt (Join-Path $out 'licences\ww2ogg.txt')
     # nothing private: no keys, no songs
     foreach ($bad in 'keys.json', 'assets', 'config.json', 'userdata.json') {

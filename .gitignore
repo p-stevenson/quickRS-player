@@ -25,8 +25,6 @@ userdata.json
 # Python bytecode (tools/)
 __pycache__/
 
-# P55.1 amp-face generation scratch (textures, renders: rebuilt from tools/ampface)
-/tools/ampface/work/
 
 # the built programs: the release zip, not git (D333)
 /quickRS/

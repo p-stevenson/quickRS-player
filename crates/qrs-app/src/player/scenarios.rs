@@ -1575,10 +1575,7 @@ fn the_teacher_tile_and_its_full_screen_panel() {
         );
     });
     let order: Vec<&str> = super::tiles::tile_order(&h.st).into_iter().map(|o| o.0).collect();
-    assert_eq!(
-        order,
-        ["board", "note", "teacher", "shapes", "lyrics", "score", "tuner"]
-    );
+    assert_eq!(order, ["note", "teacher", "shapes", "lyrics", "score", "tuner"]);
     assert!(super::tiles::tile_open(&h.st, "teacher"));
     assert_eq!(super::tiles::tile_label("teacher"), "Teacher");
     qrs_ui::text::install(&h.st.ctx);

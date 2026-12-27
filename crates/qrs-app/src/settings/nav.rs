@@ -3,34 +3,18 @@
 
 use eframe::egui::{Key, Modifiers};
 
-/// The pages, in the side list's order: (id, name, the one-line hint under it). Six since P54.5 (D208): the note
-/// widget's page is a card on Display (was its own page, P52.3/D188) and NAM a section of Tone (was its own page,
-/// P37.15/D146).
-pub const PAGES: [(&str, &str, &str); 6] = [
+/// The pages, in the side list's order: (id, name, the one-line hint under it). The note
+/// widget's page is a card on Display (was its own page, P52.3/D188).
+pub const PAGES: [(&str, &str, &str); 5] = [
     ("sound", "Sound", "instrument, devices, levels"),
     ("timing", "Timing", "sync, TURBO low latency"),
-    ("tone", "Tone", "what you hear"),
     ("display", "Display", "look, widget"),
     ("library", "Library", "folders, keys, recordings"),
     ("about", "About", "updates, bugs, setup"),
 ];
 
-/// A NAM build's pages: the same six, Tone's hint naming its amp captures.
-pub const PAGES_NAM: [(&str, &str, &str); 6] = [
-    PAGES[0],
-    PAGES[1],
-    ("tone", "Tone", "what you hear, NAM captures"),
-    PAGES[3],
-    PAGES[4],
-    PAGES[5],
-];
-
 pub fn pages() -> &'static [(&'static str, &'static str, &'static str)] {
-    pages_for(crate::captures::ON)
-}
-
-pub fn pages_for(nam: bool) -> &'static [(&'static str, &'static str, &'static str)] {
-    if nam { &PAGES_NAM } else { &PAGES }
+    &PAGES
 }
 
 /// The page an id opens: the page itself, or the page an old id now lives on (audio is Sound, practice is Timing,
@@ -40,9 +24,8 @@ pub fn resolve(id: &str) -> Option<&'static str> {
         "audio" => "sound",
         "practice" => "timing",
         "updates" => "about",
-        // (the note widget's page and NAM's are parts of Display and Tone since P54.5, D208)
+        // (the note widget's page is a part of Display since P54.5, D208)
         "widget" | "notewidget" | "note_widget" => "display",
-        "nam" | "captures" | "tone3000" | "nam_setup" => "tone",
         x => x,
     };
     pages().iter().find(|p| p.0 == id).map(|p| p.0)
@@ -126,14 +109,9 @@ mod tests {
             assert_eq!(resolve(id), Some(id));
         }
         assert_eq!(resolve("nope"), None);
-        assert_eq!(pages_for(false).len(), 6);
-        // the widget's and NAM's old pages open the pages they're on now
+        // the widget's old pages open the page it's on now
         assert_eq!(resolve("notewidget"), Some("display"));
         assert_eq!(resolve("widget"), Some("display"));
-        assert_eq!(resolve("nam"), Some("tone"));
-        assert_eq!(resolve("captures"), Some("tone"));
-        assert_eq!(resolve("tone3000"), Some("tone"));
-        assert_eq!(pages_for(true).len(), 6);
         assert!(PAGES.iter().all(|p| !p.2.is_empty()));
         assert_eq!(resolve(SOUND), Some("sound"));
     }

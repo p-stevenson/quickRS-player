@@ -1,7 +1,6 @@
 //! What a build without the `shots` feature (the shared builds: tools/package.ps1, the public kit, the Mac and Linux
 //! bundles) keeps of the screenshot and test harness: the few calls ordinary code makes into it, as nothing at all
-//! (P54.13, D445). The harness itself (`shots`, `shotclock`, `layoutcheck`, `gallery`, `drive`, `songtones`, the NAM
-//! check) is compiled only with the feature, which dev builds have on by default.
+//! (P54.13, D445). The harness itself (`shots`, `shotclock`, `layoutcheck`, `gallery`, `drive`) is compiled only with the feature, which dev builds have on by default.
 
 /// The song clock a screenshot sets (`crate::shotclock` in a build with shots): never set here.
 pub mod shotclock {

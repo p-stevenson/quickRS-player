@@ -47,33 +47,6 @@ pub fn pick_folder_titled(title: &str, from: Option<&Path>) -> Option<PathBuf> {
     noted(|| d.pick_folder())
 }
 
-/// Captures to add, as many as you like (P54.16): .nam files (amps, pedals) and .wav files (cab IRs). `only`: just one
-/// kind's extension (the captures dialog's tab). Empty: none picked.
-pub fn pick_capture_files_of(title: &str, only: Option<(&str, &str)>) -> Vec<PathBuf> {
-    if let Some(got) = crate::drive::pick(title) {
-        return got.into_iter().collect();
-    }
-    let d = match only {
-        Some((what, ext)) => rfd::FileDialog::new().set_title(title).add_filter(what, &[ext]),
-        None => rfd::FileDialog::new()
-            .set_title(title)
-            .add_filter("NAM captures and IRs", &["nam", "wav"]),
-    }
-    .add_filter("All files", &["*"]);
-    let t = Instant::now();
-    let got = d.pick_files().unwrap_or_default();
-    UNAVAILABLE.store(
-        cfg!(target_os = "linux") && got.is_empty() && t.elapsed() < Duration::from_millis(300),
-        Ordering::Relaxed,
-    );
-    got
-}
-
-/// `pick_capture_files_of` for any capture.
-pub fn pick_capture_files() -> Vec<PathBuf> {
-    pick_capture_files_of("Add NAM captures and IRs", None)
-}
-
 /// A keys file (keys.json, or Notepad's keys.json.txt), or an RS tool's file to find the keys in (D198).
 pub fn pick_keys_file() -> Option<PathBuf> {
     if let Some(got) = crate::drive::pick("Load a keys file") {

@@ -79,18 +79,6 @@ impl Loading {
                             others.iter().filter_map(|i| pkg.load_info(i, 1.0).ok()).collect()
                         })
                         .ok();
-                    // the song's tone boards made and measured (their loudness: a few board renders, ~150 ms that froze
-                    // the player's first frame) on another thread too, so the player's own `SongRig::new` finds them
-                    // measured (D634)
-                    let mut tones = Arrangement::default();
-                    (tones.rig, tones.artist, tones.title) =
-                        (arr.rig.clone(), arr.artist.clone(), arr.title.clone());
-                    let rig = std::thread::Builder::new()
-                        .name("qrs-song-rig".into())
-                        .spawn(move || {
-                            crate::pedalboard::SongRig::new(&tones, "", "", &Default::default());
-                        })
-                        .ok();
                     // lyrics are a nice-to-have: never block the song on them
                     let lyrics = pkg.load_lyrics().unwrap_or_default();
                     let mut audio_error = String::new();
@@ -127,9 +115,6 @@ impl Loading {
                         },
                     };
                     let others = guess.and_then(|h| h.join().ok()).unwrap_or_default();
-                    if let Some(h) = rig {
-                        let _ = h.join();
-                    }
                     let key = qrs_analysis::keyguess::parts_key(std::iter::once(&arr).chain(others.iter()));
                     Ok(Loaded {
                         g,

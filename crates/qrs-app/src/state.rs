@@ -189,7 +189,7 @@ impl AppState {
             a.engine.set_song_gain(config.f64("volume", 0.8) as f32);
             a.engine.set_guitar_gain(config.f64("guitar_volume", 0.8) as f32);
             a.engine.set_monitor(config.bool("monitor", true));
-            a.engine.set_tone(crate::tones::current(&config));
+            a.engine.set_tone(qrs_audio::tone::ToneSpec::AsIs);
             a
         });
         let mut previewer = Previewer::new(audio.as_ref().map(|a| a.engine.clone()), keys.clone());

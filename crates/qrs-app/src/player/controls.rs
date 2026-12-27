@@ -4,14 +4,13 @@
 //! - Practise: speed (a stepper and presets 50 / 70 / 100), difficulty (a notched slider) with level-up, the
 //!   loop and Save as a lick, the practice modes (note by note, continuous, ear, count-in: its one home) with a line
 //!   each, the take, the review.
-//! - Sound: your guitar (hear it: its one home, the tone, recorded or synth guitar in the song), pitch, the stems one
+//! - Sound: your guitar (hear it: its one home, recorded or synth guitar in the song), pitch, the stems one
 //!   row each, and TIMING: the low-latency (FAST) switch (P54.20, D341: the same switch as the note widget's pill
 //!   and Settings › Timing's, through `fastout::apply`) and a link to Settings › Timing (the buffer, the sync).
-//! - View: what the tab shows (notation on or off: its one home), the highway's strings.
+//! - View: what the tab shows (notation on or off: its one home).
 //!
 //! P54.5 (D208) took out what had a home elsewhere: the Reduce delay card (Settings › Timing; D174 had put it
-//! first here), "Go to" (the transport), "Your sounds on the Rig" (Shift T, the Rig tile), Tab or highway (the
-//! toolbar's pill, V) and the two tile switches (each tile folds on its own header, Y for the lyrics).
+//! first here), "Go to" (the transport) and the two tile switches (each tile folds on its own header, Y for the lyrics).
 //!
 //! One on/off style throughout (`widgets::switch`), no knobs (the header's SPEED knob opens Practise). The panel
 //! remembers its tab (config `controls_tab`). Every control here is also a key; the keys are drawn beside them.
@@ -27,7 +26,7 @@ use qrs_ui::theme::{fmt_time, t};
 use qrs_ui::units::{px, snap};
 use qrs_ui::widgets::{self, ButtonStyle, Segmented, interact};
 
-use super::{PlayerView, SPEEDS, tone_label};
+use super::{PlayerView, SPEEDS};
 use crate::settings::fastout;
 use crate::state::{AppState, AudioMode};
 
@@ -868,7 +867,7 @@ impl PlayerView {
         self.draw_timing_card(ui, st, x, y, w)
     }
 
-    /// YOUR GUITAR: hear it, the tone, recorded or synth guitar in the song. Returns its bottom.
+    /// YOUR GUITAR: hear it, recorded or synth guitar in the song. Returns its bottom.
     fn draw_guitar_card(&mut self, ui: &Ui, st: &AppState, x: f32, y: f32, w: f32) -> f32 {
         let p = ui.painter().clone();
         let row_h = px(36.0);
@@ -897,7 +896,7 @@ impl PlayerView {
             );
             return r.max.y;
         };
-        let h = px(PAD) * 2.0 + px(26.0) + 3.0 * row_h;
+        let h = px(PAD) * 2.0 + px(26.0) + 2.0 * row_h;
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         card(&p, r);
         let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
@@ -921,32 +920,6 @@ impl PlayerView {
             "monitor",
             true,
         );
-        yy += row_h;
-        let cy = yy + row_h / 2.0;
-        let nr = self.row_name(&p, "Tone", "T", lx, cy);
-        let tw_ = (rx - lx) * 0.6;
-        let tr = Rect::from_min_size(
-            pos2(rx - tw_.max(rx - nr.max.x - px(12.0)).min(tw_), cy - px(15.0)),
-            vec2(tw_.min(rx - nr.max.x - px(12.0)), px(30.0)),
-        );
-        let style = ButtonStyle {
-            size: 12.5,
-            r: Some(12.0),
-            ..Default::default()
-        };
-        let label = tone_label(&e.tone());
-        let resp = widgets::button(ui, tr, "ctrl-tone", &label, "", style);
-        if resp.hovered() {
-            self.tip = Some((
-                "The next tone".into(),
-                "T".into(),
-                pos2(tr.center().x, tr.min.y - px(6.0)),
-                Align2::CENTER_BOTTOM,
-            ));
-        }
-        if resp.clicked() {
-            self.acts.push("tone".into());
-        }
         yy += row_h;
         let cy = yy + row_h / 2.0;
         let nr = self.row_name(&p, "In the song", "G", lx, cy);

@@ -1,5 +1,4 @@
-//! What the guitar input is doing, for the home screen's AMP ROOM button and the amp room's strip (PLAN.md P22.1,
-//! P22.2): its level on a VU needle with real ballistics, the peak lamp, and the note played (the tuner's pitch
+//! What the guitar input is doing, for the guitar setup: its level on a VU needle with real ballistics, the peak lamp, and the note played (the tuner's pitch
 //! reading, as the player's). New code (no Python source).
 
 use crate::calibrate::db;
@@ -84,15 +83,6 @@ impl Listen {
         self.midi = Some(midi);
     }
 
-    /// The instrument the input plays (a guitar unless set).
-    pub fn set_instrument(&mut self, inst: qrs_analysis::instrument::Instrument) {
-        if inst != self.instrument {
-            self.instrument = inst;
-            self.buf = vec![0.0; inst.pitch_window(48000)];
-            self.hist.clear();
-        }
-    }
-
     /// Read the input (once a frame it's drawn). Returns whether it's live: sound coming in or the needle still
     /// moving (the caller repaints soon); otherwise it's still and only needs a slow look for sound starting.
     pub fn update(&mut self, e: Option<&Engine>) -> bool {
@@ -169,22 +159,6 @@ impl Listen {
     pub fn lamp(&self) -> bool {
         self.lamp_until.is_some_and(|t| Instant::now() < t)
     }
-
-    /// Too loud: the lamp lit by a clip or a peak near full scale.
-    pub fn hot(&self) -> bool {
-        self.lamp()
-    }
-
-    /// The note heard: (name, octave, cents), e.g. ("E", 2, 3).
-    pub fn note(&self) -> Option<(String, i32, i32)> {
-        let m = self.midi?;
-        let r = m.round() as i32;
-        Some((
-            qrs_formats::model::note_name(r).to_string(),
-            r.div_euclid(12) - 1,
-            ((m - m.round()) * 100.0).round() as i32,
-        ))
-    }
 }
 
 #[cfg(test)]
@@ -215,8 +189,5 @@ mod tests {
     fn no_input_is_still() {
         let mut l = Listen::default();
         assert!(!l.update(None));
-        assert!(l.note().is_none());
-        l.stage(-20.0, 40.03, false);
-        assert_eq!(l.note(), Some(("E".to_string(), 2, 3)));
     }
 }

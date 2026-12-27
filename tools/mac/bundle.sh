@@ -10,7 +10,6 @@
 # Based on the port that ran on the owner's Mac (2026-10-15, tools/package-mac.sh there).
 #
 #   tools/mac/bundle.sh                                     the public build
-#   FEATURES="qrs-app/nam qrs-app/brands" tools/mac/bundle.sh  other features
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$(pwd)"
@@ -42,7 +41,7 @@ export LIBCLANG_PATH
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [ -n "$version" ] || { echo "no version in Cargo.toml" >&2; exit 1; }
 # NAM and TONE3000 are in the shared build (D179); FEATURES= (empty) builds without them
-features="${FEATURES-qrs-app/nam}"
+features="${FEATURES-}"
 echo "quickRS $version for macOS (features: ${features:-none}, macOS $MACOSX_DEPLOYMENT_TARGET+)"
 
 # both architectures, then one universal binary per program
@@ -93,7 +92,6 @@ mkdir -p "$lic"
 cp LICENSE "$lic/quickRS.txt"
 cp assets/fonts/OFL.txt "$lic/Manrope-OFL.txt"
 cp assets/fonts/Bravura-OFL.txt "$lic/Bravura-OFL.txt"
-cp assets/fonts/pedal-fonts-OFL.txt "$lic/pedal-fonts-OFL.txt"
 cp assets/wem/LICENSE-ww2ogg.txt "$lic/ww2ogg.txt"
 
 cat > "$app/Contents/Info.plist" <<EOF
