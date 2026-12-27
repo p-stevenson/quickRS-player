@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use qrs_library::paths::{DataDir, PORTABLE_DIR};
-use session::{AudioView, Session, SongRow, Update};
+use session::{AudioView, LeadIn, Session, SongRow, Update};
 use steady::{Frames, Summary};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewUrl, WebviewWindowBuilder};
@@ -52,6 +52,26 @@ fn seek(s: S, t: f64) {
 #[tauri::command(async)]
 fn set_loop(s: S, range: Option<(f64, f64)>) {
     s.set_loop(range);
+}
+
+#[tauri::command(async)]
+fn lead_in(s: S) -> LeadIn {
+    s.lead_in()
+}
+
+#[tauri::command(async)]
+fn set_lead_in(s: S, lead: LeadIn) -> Result<(), String> {
+    s.set_lead_in(lead)
+}
+
+#[tauri::command(async)]
+fn picture(s: S) -> f64 {
+    s.picture()
+}
+
+#[tauri::command(async)]
+fn set_picture(s: S, ms: f64) -> Result<(), String> {
+    s.set_picture(ms)
 }
 
 #[tauri::command(async)]
@@ -127,6 +147,10 @@ fn main() {
             toggle_play,
             seek,
             set_loop,
+            lead_in,
+            set_lead_in,
+            picture,
+            set_picture,
             set_speed,
             set_volume,
             audio,

@@ -40,11 +40,11 @@ impl Track {
         Some(a.t + (b.t - a.t) * (ns - a.ns) as f64 / (b.ns - a.ns) as f64)
     }
 
-    /// When jump number `jump` was made.
+    /// When jump number `jump` was made, if the song was moving (one made while paused shows when it plays on).
     fn jumped_at(&self, jump: u64) -> Option<u64> {
         let i = self.0.iter().position(|p| p.jump == jump)?;
         // (its first point: only if the one before the jump is still here)
-        (i > 0).then(|| self.0[i].ns)
+        (i > 0 && self.0[i - 1].moving).then(|| self.0[i].ns)
     }
 }
 

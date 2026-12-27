@@ -15,14 +15,46 @@ use qrs_audio::{Audio, AudioPrefs, Choice, DevicePref, Engine};
 use qrs_formats::{Keys, Package};
 use qrs_library::paths::DataDir;
 use qrs_library::{Config, Library, Prefer, group};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 
 use crate::chart::{self, ChartView};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
 
-/// Seconds played before the loop's start on each turn, as in quickRS.
-pub const LOOP_LEAD_IN: f64 = 1.5;
+/// What's played before the loop's start on each turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LeadIn {
+    /// Straight back to the loop's start.
+    None,
+    Beat,
+    Bar,
+    /// A second and a half, as in quickRS.
+    #[default]
+    Seconds,
+}
+
+impl LeadIn {
+    /// Where a turn starts, for a loop from `a`.
+    fn start(self, a: f64, beats: &[f64], bars: &[f64]) -> f64 {
+        let before = |times: &[f64], or: f64| {
+            times[..times.partition_point(|&t| t < a - 0.02)]
+                .last()
+                .copied()
+                .unwrap_or(a - or)
+        };
+        let t = match self {
+            LeadIn::None => a,
+            LeadIn::Beat => before(beats, 0.5),
+            LeadIn::Bar => before(bars, 2.0),
+            LeadIn::Seconds => a - 1.5,
+        };
+        t.max(a - 6.0)
+    }
+}
+
+/// config.json: the lead-in.
+const LEAD_IN: &str = "webui_lead_in";
 /// How often the thread looks at the song.
 const TICK: Duration = Duration::from_millis(4);
 /// How often the page hears the clock while the song moves, and while it's still.
@@ -77,6 +109,9 @@ pub struct AudioView {
 #[derive(Default)]
 struct Play {
     range: Option<(f64, f64)>,
+    lead: LeadIn,
+    beats: Vec<f64>,
+    bars: Vec<f64>,
     /// The chart time at the last tick (to see the loop's end go by).
     prev: Option<f64>,
     jump: u64,
@@ -99,7 +134,8 @@ pub struct Session {
     log: PathBuf,
     /// Seconds the chart runs behind the sound (quickRS's sync setting) and the picture ahead of it (its Screen one).
     offset: f64,
-    display_offset: f64,
+    /// `config.json`'s, as quickRS's timing tool sets it; the page can change it.
+    display_offset: Mutex<f64>,
 }
 
 fn load_keys(data: &DataDir) -> Keys {
@@ -109,14 +145,23 @@ fn load_keys(data: &DataDir) -> Keys {
     qrs_formats::load_keys(file.as_deref(), &[]).unwrap_or_default()
 }
 
-/// Played out of the loop's end since the last look (a seek past it plays on), as quickRS's own rule.
-fn loop_due(range: Option<(f64, f64)>, prev: Option<f64>, now: f64) -> bool {
-    range.is_some_and(|(a, b)| now >= b && prev.is_some_and(|p| p < b && p >= a - LOOP_LEAD_IN - 1.0))
+/// Played out of the loop's end since the last look (a seek past it plays on), as quickRS's own rule. `start` is
+/// where the loop's turns start.
+fn loop_due(end: f64, start: f64, prev: Option<f64>, now: f64) -> bool {
+    now >= end && prev.is_some_and(|p| p < end && p >= start - 1.0)
 }
 
 /// Neither in the loop nor in its lead-in (the little before that is for a jump to the lead-in landing a hair early).
-fn outside((a, b): (f64, f64), now: f64) -> bool {
-    now < a - LOOP_LEAD_IN - 0.05 || now >= b
+fn outside(start: f64, end: f64, now: f64) -> bool {
+    now < start - 0.05 || now >= end
+}
+
+impl Play {
+    /// Where the loop's turns start, and its end.
+    fn turn(&self) -> Option<(f64, f64)> {
+        self.range
+            .map(|(a, b)| (self.lead.start(a, &self.beats, &self.bars), b))
+    }
 }
 
 impl Session {
@@ -139,17 +184,22 @@ impl Session {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
+        let lead = config
+            .get(LEAD_IN)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
         let s = Arc::new(Session {
             audio,
             engine,
             offset: config.f64("av_offset", 0.0),
-            display_offset: config.f64("display_offset", 0.0),
+            display_offset: Mutex::new(config.f64("display_offset", 0.0)),
             data,
             config: Mutex::new(config),
             keys,
             library,
             play: Mutex::new(Play {
                 speed: 1.0,
+                lead,
                 ..Default::default()
             }),
             steady: Default::default(),
@@ -240,6 +290,8 @@ impl Session {
         }
         p.range = None;
         p.speed = 1.0;
+        p.beats.clone_from(&view.beats);
+        p.bars = view.bars.iter().map(|b| b.start).collect();
         self.engine.unload();
         self.engine.set_speed(1.0, None);
         self.engine.load_song(song);
@@ -249,7 +301,7 @@ impl Session {
 
     /// Song time to the chart time the page shows, and back.
     fn shown(&self, song: f64) -> f64 {
-        song - self.offset + self.display_offset
+        song - self.offset + *self.display_offset.lock()
     }
 
     /// To chart time `t`.
@@ -267,7 +319,9 @@ impl Session {
             e.pause();
             return;
         }
-        if !self.go_to_loop(&mut p) && e.finished() {
+        // (`finished` lags a jump by a block: the position has the last word)
+        let ended = e.finished() && e.position() >= e.duration() - 0.05;
+        if !self.go_to_loop(&mut p) && ended {
             self.jump_to(&mut p, 0.0);
         }
         e.play(None);
@@ -289,11 +343,45 @@ impl Session {
     /// elsewhere while the song plays still plays on from there.) Whether it jumped.
     fn go_to_loop(&self, p: &mut Play) -> bool {
         let now = self.engine.position() - self.offset;
-        let Some((a, _)) = p.range.filter(|&r| outside(r, now)) else {
+        let Some((start, _)) = p.turn().filter(|&(start, end)| outside(start, end, now)) else {
             return false;
         };
-        self.jump_to(p, (a - LOOP_LEAD_IN).max(-self.offset));
+        self.jump_to(p, start);
         true
+    }
+
+    /// How far the picture runs ahead of the sound (ms; less than 0: behind it).
+    pub fn picture(&self) -> f64 {
+        *self.display_offset.lock() * 1000.0
+    }
+
+    pub fn set_picture(&self, ms: f64) -> Result<(), String> {
+        let s = if ms.is_finite() {
+            ms.clamp(-150.0, 150.0)
+        } else {
+            0.0
+        } / 1000.0;
+        // (as a jump, so the page takes the new place at once and the measurements don't compare across it)
+        {
+            let mut p = self.play.lock();
+            *self.display_offset.lock() = s;
+            p.jump += 1;
+        }
+        let mut c = self.config.lock();
+        c.set("display_offset", s);
+        c.save().map_err(|e| format!("the choice couldn't be saved: {e}"))
+    }
+
+    pub fn lead_in(&self) -> LeadIn {
+        self.play.lock().lead
+    }
+
+    /// From the loop's next turn on; kept in config.json.
+    pub fn set_lead_in(&self, lead: LeadIn) -> Result<(), String> {
+        self.play.lock().lead = lead;
+        let mut c = self.config.lock();
+        c.set(LEAD_IN, serde_json::to_value(lead).map_err(|e| e.to_string())?);
+        c.save().map_err(|e| format!("the choice couldn't be saved: {e}"))
     }
 
     pub fn set_speed(&self, speed: f64) {
@@ -361,9 +449,9 @@ impl Session {
         let says = match (&st.output, st.silent_output, &st.output_error) {
             (_, _, Some(e)) => format!("No sound: {e}"),
             (Some(o), false, _) => format!(
-                "{} Hz, {:.1} ms to be heard{}",
+                "{} Hz, {} frames a block{}",
                 self.engine.rate(),
-                o.latency * 1000.0,
+                o.block,
                 if st.duplex { ", one device for both" } else { "" }
             ),
             _ if prefs.output == Choice::Unset => "Pick an output to hear the song".into(),
@@ -450,10 +538,20 @@ impl Session {
         let e = &self.engine;
         let mut p = self.play.lock();
         let playing = e.playing();
-        let now = e.position() - self.offset;
-        if playing && loop_due(p.range, p.prev, now) {
-            let (a, _) = p.range.unwrap_or_default();
-            self.jump_to(&mut p, (a - LOOP_LEAD_IN).max(-self.offset));
+        let clock = e.clock();
+        let heard = e.position();
+        // The loop turns by the sound already handed to the device, a tick early, so a turn is heard on the beat:
+        // waiting for the end to be heard would play the device's delay past it. (Just after a jump that is still
+        // the old place, far from what `position` says: then it isn't used.)
+        let made = clock.limit + clock.rate * TICK.as_secs_f64();
+        let now = if clock.rate > 0.0 && (made - heard).abs() < 0.1 {
+            made.max(heard)
+        } else {
+            heard
+        } - self.offset;
+        let turn = p.turn().filter(|&(start, end)| loop_due(end, start, p.prev, now));
+        if let Some((start, _)) = turn.filter(|_| playing) {
+            self.jump_to(&mut p, start);
         } else {
             p.prev = playing.then_some(now);
         }
@@ -462,7 +560,6 @@ impl Session {
             let speed = p.speed;
             self.restretch(&mut p, speed);
         }
-        let clock = e.clock();
         let (t, ns) = (self.shown(e.position()), now_ns());
         let rate = if clock.playing { clock.rate } else { 0.0 };
         let jump = p.jump;
@@ -651,11 +748,66 @@ mod tests {
 
     #[test]
     fn a_jump_past_the_loop_plays_on() {
-        let r = Some((4.0, 8.0));
-        assert!(loop_due(r, Some(7.99), 8.0));
-        assert!(!loop_due(r, None, 9.0));
-        assert!(!loop_due(r, Some(8.5), 8.6));
-        assert!(!loop_due(None, Some(7.9), 8.0));
+        assert!(loop_due(8.0, 2.5, Some(7.99), 8.0));
+        assert!(!loop_due(8.0, 2.5, None, 9.0));
+        assert!(!loop_due(8.0, 2.5, Some(8.5), 8.6));
+    }
+
+    #[test]
+    fn the_lead_in_goes_by_the_songs_own_beats() {
+        let (beats, bars) = ([0.0, 0.6, 1.2, 1.8, 2.4, 3.0], [0.0, 2.4]);
+        let at = |l: LeadIn, a: f64| l.start(a, &beats, &bars);
+        assert_eq!(at(LeadIn::None, 2.4), 2.4);
+        assert_eq!(at(LeadIn::Beat, 2.4), 1.8);
+        assert_eq!(at(LeadIn::Bar, 2.4), 0.0);
+        assert_eq!(at(LeadIn::Bar, 3.0), 2.4);
+        assert!((at(LeadIn::Seconds, 2.4) - 0.9).abs() < 1e-9);
+    }
+
+    #[test]
+    fn with_no_lead_in_each_turn_takes_the_loops_length() {
+        let (s, root) = session("no-lead");
+        s.set_lead_in(LeadIn::None).unwrap();
+        s.set_loop(Some((4.0, 5.0)));
+        let first = s.play.lock().jump;
+        s.toggle();
+        let mut turns = Vec::new();
+        for k in 1..=4 {
+            until("a turn", || s.play.lock().jump >= first + k);
+            turns.push(Instant::now());
+            let t = s.engine.position();
+            assert!((3.99..4.2).contains(&t), "turned to {t}");
+        }
+        let took = (turns[3] - turns[0]).as_secs_f64();
+        assert!((took - 3.0).abs() < 0.09, "three turns of a second took {took}");
+        s.engine.pause();
+        // and it's remembered
+        assert!(
+            std::fs::read_to_string(root.join("config.json"))
+                .unwrap()
+                .contains("\"none\"")
+        );
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_click_past_the_loop_while_playing_isnt_pulled_back() {
+        let (s, root) = session("click-past");
+        s.set_loop(Some((4.0, 8.0)));
+        s.toggle();
+        until("playing in the loop", || s.engine.position() > 3.0);
+        for _ in 0..20 {
+            s.seek(6.0);
+            std::thread::sleep(Duration::from_millis(23));
+            s.seek(20.0);
+            std::thread::sleep(Duration::from_millis(37));
+            let t = s.engine.position();
+            assert!(t > 19.9, "pulled back to {t}");
+        }
+        s.engine.pause();
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -15,6 +15,9 @@
         <summary>Sound</summary>
         <label>Output <select id="output"></select></label>
         <label>Input <select id="input"></select></label>
+        <label>Play head <output id="picture-says">0 ms</output>
+          <input id="picture" type="range" min="-150" max="150" step="5" value="0" /></label>
+        <small>Left: later, right: earlier. Set it by the timing test.</small>
         <p id="audio-says"></p>
       </details>
     </aside>
@@ -43,6 +46,14 @@
           <button id="loop-a" title="Loop from here ( [ )">[ Loop from</button>
           <button id="loop-b" title="Loop to here ( ] )">to ]</button>
           <button id="loop-off" title="No loop ( \ )" disabled>Clear</button>
+          <label>Lead-in
+            <select id="lead" title="What plays before the loop each time round">
+              <option value="none">None</option>
+              <option value="beat">1 beat</option>
+              <option value="bar">1 bar</option>
+              <option value="seconds">1.5 seconds</option>
+            </select>
+          </label>
         </span>
         <label class="group">Speed <input id="speed" type="range" min="25" max="150" step="5" value="100" />
           <output id="speed-says">100%</output></label>

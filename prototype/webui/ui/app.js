@@ -350,6 +350,13 @@ el["loop-a"].addEventListener("click", loopFrom);
 el["loop-b"].addEventListener("click", loopTo);
 el["loop-off"].addEventListener("click", loopOff);
 el.speed.addEventListener("input", () => setSpeed(Number(el.speed.value)));
+const showPicture = (ms) => ($("picture-says").textContent = `${ms > 0 ? "+" : ""}${ms} ms`);
+$("picture").addEventListener("input", (e) => showPicture(Number(e.target.value)));
+$("picture").addEventListener("change", (e) => send("set_picture", { ms: Number(e.target.value) }));
+$("lead").addEventListener("change", (e) => {
+  send("set_lead_in", { lead: e.target.value });
+  e.target.blur();
+});
 el.volume.addEventListener("input", () => send("set_volume", { volume: el.volume.value / 100 }));
 el.search.addEventListener("input", showSongs);
 el.part.addEventListener("change", () => void openSong(current, el.part.value).catch(() => {}));
@@ -463,6 +470,9 @@ async function start() {
   await showAudio();
   // (the slider where quickRS's saved volume is, so touching it doesn't jump)
   el.volume.value = Math.round((await invoke("audio")).volume * 100);
+  $("lead").value = await invoke("lead_in");
+  $("picture").value = await invoke("picture");
+  showPicture(Number($("picture").value));
   await loadSongs();
   const seconds = await invoke("selftest_seconds");
   if (seconds !== null) {
