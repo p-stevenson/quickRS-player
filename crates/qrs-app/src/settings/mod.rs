@@ -5,7 +5,7 @@
 //!     Sound     the guided setup's status, [the instrument on this input], the guitar input and the output (the
 //!               chosen device, Change… for the list), the channel with a meter each, a line on hearing yourself
 //!               (the song's Controls hold it), the input level (Check level, what kind of input it is); folds:
-//!               trim by hand, the RS2014 setup, all devices
+//!               trim by hand, all devices
 //!     Timing    [Calibrate timing…], Reduce delay (low-latency output, the buffer, the latency chip); folds:
 //!               fine-tune by hand (the delay `input_offset`, the screen), chart sync (`av_offset`)
 //!     Display   theme, string colours, notation's fine-tuning, the tiles'
@@ -22,7 +22,7 @@
 //! <page> to defaults" (`reset.rs`).
 //!
 //! Everything is stored in config.json straight away; an open song picks the changes up
-//! (`PlayerView::reload_settings`). The keys shown in the panel work here too (N, Y, 7 8 9 0, M, the sync keys,
+//! (`PlayerView::reload_settings`). The keys shown in the panel work here too (N, Y, 9 0, M, the sync keys,
 //! F5). Esc, Done or a click outside the panel closes it; Up / Down scroll, Tab and Ctrl+Up / Down switch pages.
 //!
 //! The layout is the Python app's in its whole pixels (`qrs_ui::units`): `px(n)` where it has `int(n * s)`, `snap`
@@ -47,6 +47,7 @@ mod widget;
 pub use setup::FirstSetup;
 pub use timing::{NUDGE_MS, delay_label};
 
+pub use reset::prefs_of as audio_prefs;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -151,7 +152,7 @@ pub struct SettingsView {
     /// Set when the panel should close (the app drops it).
     pub closed: bool,
     message: Option<(String, Instant)>,
-    /// The volume slider being dragged ("vol" / "gvol").
+    /// The slider being dragged ("vol").
     slider: Option<&'static str>,
     tile_drag: Option<TileDrag>,
     scroll: f32,
@@ -487,8 +488,6 @@ impl SettingsView {
                     }
                     Key::Num9 => Some("vol:-0.1".into()),
                     Key::Num0 => Some("vol:0.1".into()),
-                    Key::Num7 => Some("gvol:-0.1".into()),
-                    Key::Num8 => Some("gvol:0.1".into()),
                     Key::M => Some("monitor".into()),
                     Key::N => Some("nota:show".into()),
                     Key::Y => Some("tile:lyrics".into()),
@@ -544,9 +543,7 @@ impl SettingsView {
                 knobs::set_style(KnobStyle::parse(arg));
                 st.save_config();
             }
-            "input" | "output" | "ch" | "buffer" | "exclusive" | "rs_setup" | "devrescan" => {
-                self.audio_act(st, verb, arg)
-            }
+            "input" | "output" | "ch" | "buffer" | "exclusive" | "devrescan" => self.audio_act(st, verb, arg),
             "cal" | "settrim" | "setpluck" | "trimstep" | "pluckstep" | "calrec" | "calkind" => {
                 self.cal_act(st, verb, arg)
             }
@@ -695,32 +692,23 @@ impl SettingsView {
                 st.config.set(key, on);
                 self.changed(st, player);
             }
-            "vol" | "gvol" | "setvol" | "setgvol" => {
+            "vol" | "setvol" => {
                 let step: f32 = arg.parse().unwrap_or(0.0);
                 let set = verb.starts_with("set");
-                if verb.ends_with("gvol") {
-                    let now = engine
-                        .as_ref()
-                        .map(|e| e.guitar_gain())
-                        .unwrap_or(st.config.f64("guitar_volume", 0.8) as f32);
-                    let v = (((if set { step } else { now + step }).clamp(0.0, 2.0)) * 100.0).round() / 100.0;
-                    if let Some(e) = &engine {
-                        e.set_guitar_gain(v);
-                    }
-                    st.config.set("guitar_volume", v as f64);
-                } else {
-                    let now = match (&engine, player.as_deref()) {
-                        (Some(e), _) => e.song_gain(),
-                        (None, Some(p)) => p.transport.volume(),
-                        _ => st.config.f64("volume", 0.8) as f32,
-                    };
-                    let v = (((if set { step } else { now + step }).clamp(0.0, 1.0)) * 100.0).round() / 100.0;
-                    match (&engine, player.as_deref_mut()) {
-                        (Some(e), _) => e.set_song_gain(v),
-                        (None, Some(p)) => p.transport.set_volume(v),
-                        _ => {}
-                    }
-                    st.config.set("volume", v as f64);
+                let now = match (&engine, player.as_deref()) {
+                    (Some(e), _) => e.song_gain(),
+                    (None, Some(p)) => p.transport.volume(),
+                    _ => st.config.f64("volume", 0.8) as f32,
+                };
+                let v = (((if set { step } else { now + step }).clamp(0.0, 1.0)) * 100.0).round() / 100.0;
+                match (&engine, player.as_deref_mut()) {
+                    (Some(e), _) => e.set_song_gain(v),
+                    (None, Some(p)) => p.transport.set_volume(v),
+                    _ => {}
+                }
+                st.config.set("volume", v as f64);
+                if let Some(b) = self.setup.as_ref().and_then(|g| g.timing.band.as_ref()) {
+                    b.follow_song_volume();
                 }
                 if !set {
                     self.changed(st, player);
@@ -740,14 +728,14 @@ impl SettingsView {
         let (title, text) = match page {
             "all" => (
                 "Reset all settings?".to_string(),
-                "Every page goes back to its defaults: the devices (Automatic again), volumes, \
+                "Every page goes back to its defaults: the devices (to pick again), volumes, \
                  timing, low-latency output and the buffer, the display, the note widget and the song list. \
                  Kept: your song folders, RS's keys, scores, saved licks, each input's level check and the theme.",
             ),
             "sound" | "audio" => (
                 format!("Reset {name} to defaults?"),
-                "Song and guitar volume, Hear guitar, the guitar input and the output (Automatic again), the \
-                 channel and the RS2014 setup. Each input's level check is kept.",
+                "Song and guitar volume, Hear guitar, the guitar input, its channel and the output (to \
+                 pick again). Each input's level check is kept.",
             ),
             "timing" | "practice" => (
                 format!("Reset {name} to defaults?"),
@@ -1385,8 +1373,7 @@ impl SettingsView {
             self.slider = Some(kind);
             if let Some(pos) = resp.interact_pointer_pos() {
                 let u = ((pos.x - groove.min.x) / groove.width().max(1.0)).clamp(0.0, 1.0);
-                let v = if kind == "gvol" { 2.0 * u } else { u };
-                self.acts.push(format!("set{kind}:{v}"));
+                self.acts.push(format!("set{kind}:{u}"));
             }
         } else if self.slider == Some(kind) {
             self.slider = None;

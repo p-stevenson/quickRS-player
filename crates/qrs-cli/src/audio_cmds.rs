@@ -30,9 +30,15 @@ pub struct DeviceArgs {
     /// Every string property of every WASAPI endpoint
     #[arg(long)]
     pub raw: bool,
-    /// Run the planned route this many seconds, silently, and report the streams
+    /// Run the devices given by --input and --output this many seconds, silently, and report the streams
     #[arg(long)]
     pub test: Option<u64>,
+    /// Part of the input device's name, for --test (default: no guitar)
+    #[arg(long)]
+    pub input: Option<String>,
+    /// Part of the output device's name, for --test (default: the system's default output)
+    #[arg(long)]
+    pub output: Option<String>,
 }
 
 pub fn devices(args: DeviceArgs) -> anyhow::Result<()> {
@@ -54,7 +60,7 @@ pub fn devices(args: DeviceArgs) -> anyhow::Result<()> {
 ");
     }
     println!("Inputs (best first):");
-    for r in rank_inputs(&list, rs.as_ref()) {
+    for r in rank_inputs(&list) {
         let d = &r.device;
         println!(
             "  {:>5}  {:<52} {:>2} ch {:>6} Hz  {:?}: {}{}",
@@ -106,42 +112,13 @@ pub fn devices(args: DeviceArgs) -> anyhow::Result<()> {
         }
         None => println!("\nRS2014: not found (give --config with your library folders)"),
     }
-    let plan = devices::plan(&AudioPrefs::default(), &list, rs.as_ref());
-    println!("\nAutomatic choice:");
-    let guitar = plan
-        .input
-        .as_ref()
-        .map(|i| format!("{} ({})", i.device.label(), i.reason))
-        .unwrap_or_else(|| "none".into());
-    let channel = plan
-        .route
-        .input
-        .as_ref()
-        .map(|i| {
-            if i.channel < 0 {
-                "found from the signal".to_string()
-            } else {
-                format!("{}", i.channel + 1)
-            }
-        })
-        .unwrap_or_default();
-    println!("  guitar: {guitar}, channel {channel}");
-    println!(
-        "  sound:  {}",
-        plan.output
-            .as_ref()
-            .map(|o| o.label())
-            .unwrap_or_else(|| "none (silent)".into())
-    );
-    println!(
-        "  buffer: {:?}, exclusive: {}",
-        plan.route.buffer, plan.route.exclusive
-    );
-    for n in &plan.notes {
-        println!("  note: {n}");
-    }
     if let Some(secs) = args.test {
-        let audio = Audio::start(AudioPrefs::default(), dirs);
+        let audio = Audio::start(AudioPrefs {
+            input: choice(args.input.as_deref(), true),
+            channel: Some(0),
+            output: choice(args.output.as_deref(), false),
+            ..Default::default()
+        });
         audio.wait_ready(Duration::from_secs(60));
         audio.engine.set_monitor(false);
         audio.engine.set_song_gain(0.0);
@@ -186,10 +163,10 @@ pub struct PlayArgs {
     pub guitar_volume: f32,
     #[arg(long)]
     pub no_monitor: bool,
-    /// Part of the input device's name ("none" for no guitar; default: automatic)
+    /// Part of the input device's name (default: no guitar)
     #[arg(long)]
     pub input: Option<String>,
-    /// Part of the output device's name ("none" for silent)
+    /// Part of the output device's name ("none" for silent; default: the system's default output)
     #[arg(long)]
     pub output: Option<String>,
     #[arg(long)]
@@ -203,8 +180,15 @@ pub struct PlayArgs {
     pub speed: f64,
 }
 
+/// The device whose name has `part` in it; with none given, no guitar and the system's default output.
 pub(crate) fn choice(part: Option<&str>, input: bool) -> Choice {
-    let Some(part) = part else { return Choice::Auto };
+    let Some(part) = part else {
+        return qrs_audio::backend::enumerate()
+            .into_iter()
+            .find(|d| !input && d.output_channels > 0 && d.is_default_output)
+            .map(|d| Choice::Device(DevicePref::of(&d)))
+            .unwrap_or(Choice::Off);
+    };
     if part.eq_ignore_ascii_case("none") {
         return Choice::Off;
     }
@@ -220,7 +204,7 @@ pub(crate) fn choice(part: Option<&str>, input: bool) -> Choice {
                 }
         })
         .map(|d| Choice::Device(DevicePref::of(&d)))
-        .unwrap_or(Choice::Auto)
+        .unwrap_or(Choice::Off)
 }
 
 pub fn play(keys: &Keys, a: PlayArgs) -> anyhow::Result<()> {
@@ -230,12 +214,12 @@ pub fn play(keys: &Keys, a: PlayArgs) -> anyhow::Result<()> {
     let pcm = decode(&enc)?;
     let prefs = AudioPrefs {
         input: choice(a.input.as_deref(), true),
+        channel: Some(0),
         output: choice(a.output.as_deref(), false),
         exclusive: a.exclusive,
         buffer: a.buffer,
-        ..Default::default()
     };
-    let audio = Audio::start(prefs, library_dirs(a.config.as_deref()));
+    let audio = Audio::start(prefs);
     audio.wait_ready(Duration::from_secs(60));
     let e = &audio.engine;
     e.settle(Duration::from_secs(3));
@@ -407,7 +391,7 @@ pub fn synth(arr: &qrs_formats::Arrangement, a: SynthArgs) -> anyhow::Result<()>
         output: choice(a.output.as_deref(), false),
         ..Default::default()
     };
-    let audio = Audio::start(prefs, library_dirs(a.config.as_deref()));
+    let audio = Audio::start(prefs);
     audio.wait_ready(Duration::from_secs(60));
     let e = &audio.engine;
     e.settle(Duration::from_secs(3));

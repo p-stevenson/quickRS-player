@@ -541,10 +541,10 @@ fn live(a: &Args) -> anyhow::Result<()> {
         input: crate::audio_cmds::choice(a.input.as_deref(), true),
         output: crate::audio_cmds::choice(a.output.as_deref(), false),
         buffer: a.buffer,
-        channel: a.channel,
+        channel: a.channel.or(Some(0)),
         ..Default::default()
     };
-    let audio = Audio::start(prefs, crate::audio_cmds::library_dirs(None));
+    let audio = Audio::start(prefs);
     audio.wait_ready(Duration::from_secs(60));
     let e = &audio.engine;
     e.settle(Duration::from_secs(4));

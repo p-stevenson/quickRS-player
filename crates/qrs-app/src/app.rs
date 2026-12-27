@@ -804,6 +804,12 @@ impl QuickRs {
         st.save_config();
         if due {
             self.open_setup();
+        } else if self.state.audio_mode == crate::state::AudioMode::Devices
+            && crate::setup::devices_unset(&self.state.config)
+        {
+            // (the setup was closed before they were picked: said once a start, or songs are silent for no reason)
+            self.state
+                .say("Your sound devices aren't picked yet: Settings (F2) \u{203a} Sound");
         }
     }
 

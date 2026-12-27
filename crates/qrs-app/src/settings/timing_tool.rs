@@ -141,7 +141,12 @@ impl Live {
         match &self.engine {
             Some(e) => {
                 let j = e.jam();
-                if j.running { j.beat } else { -(COUNT_IN as f64) }
+                // (the count-in is one bar, whatever the clock says)
+                if j.running {
+                    j.beat.max(-(COUNT_IN as f64))
+                } else {
+                    -(COUNT_IN as f64)
+                }
             }
             None => 0.0,
         }
@@ -1250,7 +1255,7 @@ impl Band {
         });
         engine.set_drums(DrumParams {
             on: true,
-            volume: 0.9,
+            volume: Self::level(&engine),
             ..saved.drums
         });
         engine.set_jam_meter(4);
@@ -1260,6 +1265,19 @@ impl Band {
             engine,
             saved: Some(saved),
         }
+    }
+
+    /// The drums stand in for the song, so they're as loud as the song volume makes it.
+    fn level(engine: &Engine) -> f32 {
+        0.9 * engine.song_gain()
+    }
+
+    /// The song volume changed: the drums follow.
+    pub fn follow_song_volume(&self) {
+        self.engine.set_drums(DrumParams {
+            volume: Self::level(&self.engine),
+            ..self.engine.drums()
+        });
     }
 }
 
@@ -1346,8 +1364,7 @@ impl SettingsView {
         );
         super::caption_lines(
             &p,
-            "Play along with the drums: you should hear yourself clearly. Turn the Song down before the guitar \
-             goes past 150%.",
+            "Play along with the drums: you should hear yourself clearly. If the drums cover you, turn the Song down.",
             x,
             yy + px(4.0) + sh + px(10.0),
             w,

@@ -38,16 +38,19 @@ There is no updater. To update, pull the new source and build again.
 * **Mac**: [BUILDING-macOS](BUILDING-macOS.md). There is no ASIO and no Turbo
   there, and macOS asks for the microphone the first time.
 * **Linux**: `tools/linux/bundle.sh` makes an AppImage. Pick your interface in
-  your desktop's sound settings and leave quickRS on *System default input*.
+  your desktop's sound settings and pick *System default input* in quickRS.
 
 
 ### The first start
 
 The first time you start quickRS, the first-time setup opens over the app.
-It has three pages; *Next* goes on, *Back* goes back, *Skip* leaves a page as
+It has four pages; *Next* goes on, *Back* goes back, *Skip* leaves a page as
 it is, and you can close it any time.
 
-1. **Your songs.** The folders quickRS reads songs from. With Steam, RS's
+1. **Your sound.** Pick your guitar's input, the channel it's on, and where you
+   hear it. quickRS doesn't pick any of these for you, and stays silent until
+   you have. See [AUDIO-SETUP](AUDIO-SETUP.md#the-guided-setup).
+2. **Your songs.** The folders quickRS reads songs from. With Steam, RS's
    `dlc` folder is usually found already. Add another with *Add folder...* (or
    drag a folder onto the window). If songs need RS's keys, the page says how
    many: press **Find my keys** (it reads them from an RS modding tool on this
@@ -57,12 +60,10 @@ it is, and you can close it any time.
    my keys* again. Or *Load keys file...*, or *Type them in...*. You can also
    convert the songs to feedpaks there: that needs the keys once, then the
    feedpaks play without them. See [GETTING-SONGS](GETTING-SONGS.md#psarcs-and-the-keys).
-2. **Your guitar**. The guided guitar setup:
-   where your guitar comes in, where you hear it, a level check, calibration
-   and the open strings. About two minutes; have the guitar plugged in and
-   tuned. With a Real Tone Cable it says *Found your Real Tone Cable* and skips
-   the steps it doesn't need. See [AUDIO-SETUP](AUDIO-SETUP.md#the-guided-setup).
-3. **Done.** A summary of what's set. Its *EXTRAS* card has the optional
+3. **Your guitar**. The rest of the guided guitar setup: a level check,
+   calibration and the open strings. About two minutes; have the guitar plugged
+   in and tuned. See [AUDIO-SETUP](AUDIO-SETUP.md#the-guided-setup).
+4. **Done.** A summary of what's set. Its *EXTRAS* card has the optional
    things, each one click: the look (Midnight, Graphite or Daylight), Turbo
    (Windows: low-latency output, so what you play comes back sooner) and the
    note widget (a small always-on-top window with the note you play).
@@ -70,7 +71,8 @@ it is, and you can close it any time.
 ![The first-time setup: Your songs](../screenshots/setup.png)
 
 To go through it again: Settings (`F2`) > *About* runs the setup again, and
-*Set up quickRS* on Home does too. It opens with what you already set.
+*Set up quickRS* on Home does too. It also opens by itself when you update
+from a version that picked the devices for you. It opens with what you already set.
 Everything in it is also in Settings.
 
 Next: [get your songs in](GETTING-SONGS.md).

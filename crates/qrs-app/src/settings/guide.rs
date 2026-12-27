@@ -53,6 +53,8 @@ pub(super) struct Guide {
     pub embedded: bool,
     /// The timing step's tool (P36.2): its runs and results (a run stops when the guide goes).
     pub timing: super::timing_tool::TimingTool,
+    /// The first-time setup's sound page: only the input and the output.
+    pub only_devices: bool,
     /// Settings > Timing's Calibrate timing: the timing step on its own.
     pub only_timing: bool,
     /// A Real Tone Cable's run (D231): its steps (`guitar_setup::CABLE_STEPS`) and its own "nothing heard" words.
@@ -72,10 +74,24 @@ pub(super) enum GuideExit {
     Back,
     /// Finish on its summary: on to the setup's next page.
     Finish,
+    /// Skip on the sound page's last step: on to the next page, with this one still to do.
+    Skip,
 }
 
 /// The steps the Audio page's Calibrate shows.
 const CAL_STEPS: [Step; 2] = [Step::Calibrate, Step::Settings];
+/// The first-time setup's sound page.
+const DEVICE_STEPS: [Step; 2] = [Step::Input, Step::Output];
+/// Its guitar page, the devices picked already.
+const GUITAR_STEPS: [Step; 7] = [
+    Step::Kind,
+    Step::Level,
+    Step::Calibrate,
+    Step::Settings,
+    Step::Notes,
+    Step::Timing,
+    Step::Done,
+];
 /// Settings > Timing's Calibrate timing.
 const TIMING_STEPS: [Step; 1] = [Step::Timing];
 
@@ -105,6 +121,7 @@ impl Guide {
             pluck_at: None,
             embedded: false,
             timing: Default::default(),
+            only_devices: false,
             only_timing: false,
             cable: false,
             turbo_staged: None,
@@ -293,12 +310,12 @@ fn pluck_words(c: &InputCal, mic: bool) -> String {
 fn intro(step: Step, only_cal: bool) -> &'static str {
     match step {
         Step::Input => {
-            "Plug your guitar in: a cable into an audio interface (such as a Focusrite Scarlett), a Real Tone Cable, \
-             or play to a microphone. Automatic picks the best input it finds; pick yours if it chose wrong."
+            "Pick what your guitar is plugged into: an audio interface (such as a Focusrite Scarlett), a Real Tone \
+             Cable or a microphone. Then pick the channel it's on. Nothing is listened to until you do."
         }
         Step::Output => {
-            "Where the song and your guitar play: speakers or headphones. Automatic uses your audio interface when \
-             it has an output (plug headphones into it), otherwise the computer's own."
+            "Pick where the song and your guitar play: speakers or headphones. With an ASIO input, pick the same \
+             device here (only one ASIO driver runs at a time)."
         }
         Step::Level => "Play your guitar and watch the meter: it says what to change, if anything.",
         Step::Kind => {
@@ -353,6 +370,22 @@ impl SettingsView {
         self.guide_exit = None;
         if let Some(g) = &mut self.setup {
             g.embedded = true;
+        }
+    }
+
+    /// The first-time setup's sound page: the input and the output, picked by hand.
+    pub(super) fn open_devices_guide(&mut self, step: Step, staged: bool) {
+        self.open_guide_embedded(step, staged);
+        if let Some(g) = &mut self.setup {
+            g.only_devices = true;
+            g.flow.only(&DEVICE_STEPS);
+        }
+    }
+
+    /// Its guitar page: the devices were picked on the page before.
+    pub(super) fn guide_devices_done(&mut self) {
+        if let Some(g) = &mut self.setup {
+            g.flow.only(&GUITAR_STEPS);
         }
     }
 
@@ -508,7 +541,7 @@ impl SettingsView {
                 "setup:next".into()
             }),
             Key::ArrowLeft | Key::Backspace => Some("setup:back".into()),
-            Key::S if !last && !only_cal => Some("setup:skip".into()),
+            Key::S if (!last || g.only_devices) && !only_cal => Some("setup:skip".into()),
             Key::C if step == Step::Calibrate => Some(if running {
                 "cal:cancel".into()
             } else {
@@ -568,6 +601,13 @@ impl SettingsView {
                     super::timing_tool::summary(st).is_some(),
                 )
             });
+        // (the devices are yours to pick: Next waits for a choice, Skip leaves it for later)
+        if matches!(arg, "next" | "finish")
+            && let Some(what) = self.setup.as_ref().and_then(|g| still_to_pick(g, st))
+        {
+            self.say(what);
+            return;
+        }
         let Some(g) = &mut self.setup else { return };
         let was = g.flow.step;
         let steps = g.steps();
@@ -577,10 +617,12 @@ impl SettingsView {
             "close" if g.embedded => Some(GuideExit::Close),
             "back" if g.embedded && i == 0 => Some(GuideExit::Back),
             "finish" if g.embedded => Some(GuideExit::Finish),
+            "next" if g.only_devices && i + 1 == n => Some(GuideExit::Finish),
+            "skip" if g.only_devices && i + 1 == n => Some(GuideExit::Skip),
             _ => None,
         };
         if let Some(e) = exit {
-            if e == GuideExit::Finish {
+            if e == GuideExit::Finish && !g.only_devices {
                 gs::record(&mut st.config, "done");
                 st.save_config();
             }
@@ -732,6 +774,8 @@ impl SettingsView {
         let steps = g.steps();
         let (si, n) = g.place(step);
         let last = g.last(step);
+        let only_devices = g.only_devices;
+        let picked = still_to_pick(g, st).is_none();
 
         // the heading: the step of all (a dot each), its title and what it's for
         let (x, w) = (body.min.x, body.width());
@@ -743,7 +787,9 @@ impl SettingsView {
             } else {
                 format!(
                     "{} {} OF {n}",
-                    if only_cal {
+                    if only_devices {
+                        "YOUR SOUND  \u{b7}  PART".to_string()
+                    } else if only_cal {
                         "CALIBRATE YOUR INPUT  \u{b7}  STEP".to_string()
                     } else if embedded {
                         // (inside the first-time setup, its own step "Your instrument": these are its parts)
@@ -827,7 +873,7 @@ impl SettingsView {
         // (on Calibrate before it has run, Enter is its Start: Next is quieter then)
         let start_first = step == Step::Calibrate && self.cal_out.is_none() && !staged;
         let running = self.cal_run.is_some();
-        if last {
+        if last && !only_devices {
             buttons.push((
                 if only_cal { "Done" } else { "Finish" },
                 if play_first { "" } else { "Enter" },
@@ -843,13 +889,19 @@ impl SettingsView {
                 if primary { "Enter" } else { "" },
                 "setup:next",
                 primary,
-                true,
+                picked,
             ));
             if !only_cal {
                 buttons.push(("Skip", "S", "setup:skip", false, true));
             }
         }
-        buttons.push(("Back", "", "setup:back", false, si > 0 || embedded));
+        buttons.push((
+            "Back",
+            "",
+            "setup:back",
+            false,
+            si > 0 || embedded && !only_devices,
+        ));
         for (label, key, act, primary, enabled) in buttons {
             let bw = widgets::button_width(&ctx, label, key, 14.0, false).max(px(110.0));
             let r = Rect::from_min_size(pos2(right - bw, fy), vec2(bw, bh));
@@ -956,8 +1008,8 @@ impl SettingsView {
         let yy = self.draw_channel(ui, st, b.min.x + pad, yy, b.width() - 2.0 * pad) + px(16.0);
         super::caption_lines(
             &p,
-            "Automatic listens to every channel and picks the one your guitar is on from the first clear \
-                 notes. On a two-input interface, pick the input your cable is in.",
+            "The channel is the number of the socket your cable is in. If more are listed than there are sockets, \
+                 the extra ones carry the computer's own sound (loopback), not your guitar.",
             b.min.x + pad,
             yy,
             b.width() - 2.0 * pad,
@@ -979,12 +1031,9 @@ impl SettingsView {
         let row_h = 44.0;
         let list_h = 2.0 * px(8.0) + rows * px(row_h) + (rows - 1.0) * px(4.0);
         let left_h = pad + hh + list_h + px(14.0) + line_h(&ctx, 13.0) + pad;
-        let slider_h = line_h(&ctx, 15.0) + px(16.0) + px(12.0) + px(14.0);
         let right_h = pad
             + hh
             + Self::h_switch("lg", true)
-            + px(20.0)
-            + slider_h
             + px(20.0)
             + 3.0 * line_h(&ctx, 13.0)
             + pad
@@ -1060,21 +1109,9 @@ impl SettingsView {
             "M",
             700,
         ) + px(20.0);
-        let gvol = engine.as_ref().map(|e| e.guitar_gain()).unwrap_or(0.8);
-        yy += self.slider_row(
-            ui,
-            bx,
-            yy,
-            bw,
-            "Guitar volume",
-            &format!("{}%", (gvol * 100.0).round() as i64),
-            gvol / 2.0,
-            "gvol",
-            "",
-        ) + px(20.0);
         let lines = text::wrap(
             &ctx,
-            "Through an amp modeller with its own speaker or headphones, you may want Hear guitar off: you'd \
+            "Through an amp modeller with its own speaker or headphones, or a VST host, you may want Hear guitar off: you'd \
                  hear it twice.",
             Style::new(13.0, 500, th.caption),
             bw,
@@ -2171,9 +2208,9 @@ impl SettingsView {
             plan.as_ref().and_then(|p| p.route.input.as_ref()),
             prefs.as_ref().map(|p| p.channel),
         ) {
-            (Some(r), Some(None)) if r.channel >= 0 => format!("channel {} (found by itself)", r.channel + 1),
             (Some(r), _) if r.channel >= 0 => format!("channel {}", r.channel + 1),
-            (Some(_), _) => "every channel mixed".into(),
+            (Some(r), _) if r.channel == qrs_audio::rt::NO_CHANNEL => "no channel picked".into(),
+            (Some(_), _) => "both channels mixed".into(),
             _ => String::new(),
         };
         rows.push((
@@ -2575,6 +2612,22 @@ fn pluck_meter(p: &egui::Painter, groove: Rect, level: f32, onset: f32) {
             Style::new(11.0, 600, th.caption),
             None,
         );
+    }
+}
+
+/// What this step still needs before Next: the input, its channel, or the output (a choice of none is one). A chosen
+/// device that isn't there has been picked.
+fn still_to_pick(g: &Guide, st: &AppState) -> Option<&'static str> {
+    use qrs_audio::Choice;
+    let audio = st.audio.as_ref().filter(|_| !g.staged)?;
+    let prefs = audio.prefs();
+    match g.flow.step {
+        Step::Input if prefs.input == Choice::Unset => Some("Pick your guitar's input first, or Skip"),
+        Step::Input if audio.plan().needs_channel() => {
+            Some("Pick the channel your guitar is on first, or Skip")
+        }
+        Step::Output if prefs.output == Choice::Unset => Some("Pick where you hear it first, or Skip"),
+        _ => None,
     }
 }
 

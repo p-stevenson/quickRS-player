@@ -1,6 +1,6 @@
 //! The first-time setup's panel (P23.14, owner request; new code, no Python source): a modal panel over the app,
-//! the size of Settings', with the steps along its top (Your songs, Your guitar ,
-//! Done; P54.8, D230), the page's words and controls on the left, a picture of what it's about on the right, and
+//! the size of Settings', with the steps along its top (Your sound, Your
+//! songs, Your guitar, Done), the page's words and controls on the left, a picture of what it's about on the right, and
 //! Close / Back / Skip / Next at the bottom (Esc, Backspace, S, Enter). The summary's EXTRAS card opens the optional
 //! pages (Look, Note widget, Low latency), each with one way
 //! out: back to the summary. `setup.rs`
@@ -64,6 +64,8 @@ fn theme_words(t: ThemeName) -> &'static str {
 fn intro(page: Page, asio: bool) -> Vec<String> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<String>>();
     match page {
+        // (the guide's own headings are shown instead)
+        Page::Devices => Vec::new(),
         Page::Look => v(&["Three looks, the same app. Pick one and the whole app changes as you pick."]),
         Page::Guitar => vec![
             "quickRS listens to your guitar: it scores your playing as you go. A few short parts set it up: a level \
@@ -173,7 +175,12 @@ impl FirstSetup {
             s.view.open_guide_embedded(Step::Level, true);
             s.view.guide_for_cable(true);
         } else if let Some(step) = step {
-            s.view.open_guide_embedded(step, true);
+            if p == Page::Devices {
+                s.view.open_devices_guide(step, true);
+            } else {
+                s.view.open_guide_embedded(step, true);
+                s.view.guide_devices_done();
+            }
         }
         s
     }
@@ -322,8 +329,14 @@ impl FirstSetup {
 
     /// The guided guitar setup in the panel; a Real Tone Cable's skips the parts it has no choice in (D231).
     fn start_guitar(&mut self, st: &AppState) {
+        // (the devices: picked on the first page, unless it was skipped)
+        let picked = !fs::devices_unset(&st.config);
         self.view.open_guide_embedded(Step::Input, self.staged);
-        self.view.guide_for_cable(super::guide::real_tone_cable(st));
+        if picked {
+            self.view.guide_devices_done();
+        }
+        self.view
+            .guide_for_cable(picked && super::guide::real_tone_cable(st));
     }
 
     /// Esc or Close: it doesn't open by itself again (Settings has it).
@@ -356,6 +369,10 @@ impl FirstSetup {
         area: Rect,
         draw: bool,
     ) {
+        // the sound page is the guide's input and output steps, straight away
+        if self.flow.shown() == Page::Devices && self.view.setup.is_none() && !self.closed {
+            self.view.open_devices_guide(Step::Input, self.staged);
+        }
         if draw {
             self.draw(ui, st, area);
         }
@@ -369,7 +386,14 @@ impl FirstSetup {
         match self.view.guide_exit.take() {
             Some(GuideExit::Close) => self.close(st),
             Some(GuideExit::Back) => {}
+            // (its input skipped, the sound page is still to do)
+            Some(GuideExit::Finish)
+                if self.flow.page == Page::Devices && !self.staged && fs::devices_unset(&st.config) =>
+            {
+                self.flow.skip()
+            }
             Some(GuideExit::Finish) => self.flow.next(),
+            Some(GuideExit::Skip) => self.flow.skip(),
             None => {}
         }
         // (an extra opened on its own from Settings: once it's left, the panel goes, nothing recorded)
@@ -632,6 +656,7 @@ impl FirstSetup {
         let later_h = line_h(&ctx, 13.0);
         let ctl = Rect::from_min_max(pos2(x, y), pos2(x + w, content.max.y - later_h - px(14.0)));
         match page {
+            Page::Devices => {}
             Page::Look => self.page_look(ui, ctl),
             Page::Guitar => self.page_guitar(ui, st, ctl),
             Page::Latency if asio => {}
@@ -1397,6 +1422,7 @@ impl FirstSetup {
         } else {
             gs.trim_start_matches("Now: ").to_string()
         };
+        rows.push(devices_row(st));
         rows.push((Page::Guitar.short(), gs, gok));
         let timing = super::timing_tool::summary(st);
         rows.push((
@@ -1726,8 +1752,31 @@ fn guitar_status(st: &AppState) -> (String, bool) {
         ),
         Some((_, name)) => (format!("Now: {name}, its level not set yet"), false),
         None if st.audio.is_none() => ("The audio engine isn't running".into(), false),
-        None => ("No input found yet: plug your guitar in".to_string(), false),
+        None => ("No input yet: pick one on Your sound".to_string(), false),
     }
+}
+
+/// The summary's line on the devices: what's picked, or what isn't.
+fn devices_row(st: &AppState) -> (&'static str, String, bool) {
+    use qrs_audio::Choice;
+    let name = |c: &Choice, off: &str| match c {
+        Choice::Device(d) => d.name.clone(),
+        Choice::Off => off.into(),
+        Choice::Unset => "not picked".into(),
+    };
+    let p = super::audio_prefs(&st.config);
+    let channel = match p.channel {
+        _ if !matches!(p.input, Choice::Device(_)) => String::new(),
+        Some(c) if c >= 0 => format!(", channel {}", c + 1),
+        Some(_) => ", both channels".into(),
+        None => ", no channel picked".into(),
+    };
+    let line = format!(
+        "in: {}{channel}  \u{b7}  out: {}",
+        name(&p.input, "none"),
+        name(&p.output, "none")
+    );
+    (Page::Devices.short(), line, !fs::devices_unset(&st.config))
 }
 
 /// A folder's last part ("quickRS Songs").

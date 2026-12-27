@@ -1,19 +1,16 @@
-//! Which input is the guitar: every device gets a score and a reason, highest first.
+//! The order inputs are listed in: every device gets a score and a reason, the likeliest guitar inputs first. (Only
+//! the order: which one is used is the user's choice.)
 //!
 //! 1. RS's Real Tone Cable (USB VID_12BA&PID_00FF, what RS itself looks for).
-//! 2. The ASIO input from the imported RS_ASIO setup.
-//! 3. An audio interface's own ASIO driver (generic wrappers like ASIO4ALL rank lower).
-//! 4. A USB input that looks like an instrument interface ("Line", "Instrument", "Hi-Z", known brands);
-//!    when the same hardware also has an ASIO driver, the ASIO one wins.
-//! 5. Other USB / built-in inputs; webcams and headsets are microphones (acoustic guitar mode).
-//! 6. The system default input (the portable path).
+//! 2. An audio interface's own ASIO driver (generic wrappers like ASIO4ALL rank lower).
+//! 3. A USB input that looks like an instrument interface ("Line", "Instrument", "Hi-Z", known brands).
+//! 4. Other USB / built-in inputs; webcams and headsets are microphones (acoustic guitar mode).
+//! 5. The system default input (the portable path).
 //!
-//! Virtual devices (Steam streaming, VB-Audio, Voicemeeter, Stereo Mix) and the test devices are never picked
-//! automatically.
+//! Virtual devices (Steam streaming, VB-Audio, Voicemeeter, Stereo Mix) come last.
 
 use serde::{Deserialize, Serialize};
 
-use super::rs_setup::RsSetup;
 use crate::backend::{Backend, Bus, DeviceInfo};
 
 pub const RTC_VID_PID: (u16, u16) = (0x12BA, 0x00FF);
@@ -130,7 +127,7 @@ fn text(d: &DeviceInfo) -> String {
     format!("{} {}", d.name, d.hardware.adapter_name).to_lowercase()
 }
 
-/// Steam streaming, VB-Audio cables, Voicemeeter, Stereo Mix and the like (never picked by themselves).
+/// Steam streaming, VB-Audio cables, Voicemeeter, Stereo Mix and the like (left out of the short lists).
 pub fn is_virtual(d: &DeviceInfo) -> bool {
     let t = text(d);
     d.hardware.bus == Bus::Virtual || has_any(&t, &VIRTUAL_WORDS) || t.contains("cable input")
@@ -148,17 +145,12 @@ pub fn is_real_tone_cable(d: &DeviceInfo) -> bool {
 }
 
 /// Score every input device (devices without inputs are left out).
-pub fn rank_inputs(devices: &[DeviceInfo], rs: Option<&RsSetup>) -> Vec<RankedInput> {
+pub fn rank_inputs(devices: &[DeviceInfo]) -> Vec<RankedInput> {
     let asio_names: Vec<String> = devices
         .iter()
         .filter(|d| d.id.backend == Backend::Asio)
         .map(|d| d.name.to_lowercase())
         .collect();
-    let rs_asio_input = rs
-        .and_then(|s| s.rs_asio.as_ref())
-        .filter(|a| a.enable_asio)
-        .and_then(|a| a.inputs.first())
-        .map(|(drv, _)| drv.to_lowercase());
     let mut out: Vec<RankedInput> = devices
         .iter()
         .filter(|d| d.input_channels > 0)
@@ -172,9 +164,7 @@ pub fn rank_inputs(devices: &[DeviceInfo], rs: Option<&RsSetup>) -> Vec<RankedIn
                 }
                 _ if is_real_tone_cable(d) => (1000, InputKind::RealToneCable, "RS Real Tone Cable".into()),
                 Backend::Asio => {
-                    if rs_asio_input.as_deref() == Some(d.name.to_lowercase().as_str()) {
-                        (900, InputKind::Interface, "your RS_ASIO guitar input".into())
-                    } else if has_any(&t, &GENERIC_ASIO) {
+                    if has_any(&t, &GENERIC_ASIO) {
                         (300, InputKind::Other, "generic ASIO driver".into())
                     } else {
                         (700, InputKind::Interface, "audio interface (ASIO driver)".into())
@@ -232,26 +222,6 @@ pub fn rank_inputs(devices: &[DeviceInfo], rs: Option<&RsSetup>) -> Vec<RankedIn
     out
 }
 
-/// The guitar channel the meters suggest: the one clearly louder than the rest while a string rings, or all of
-/// them mixed (-1) when they carry the same signal. None while nothing is playing.
-pub fn suggest_channel(peaks: &[f32]) -> Option<i32> {
-    let (best, &max) = peaks.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))?;
-    if max < 0.02 {
-        return None;
-    }
-    let others = peaks
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i != best)
-        .map(|(_, p)| *p)
-        .fold(0.0f32, f32::max);
-    if others < max * 0.25 {
-        Some(best as i32)
-    } else {
-        Some(-1)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,14 +275,11 @@ mod tests {
             d.id.id = "plughw:CARD=X,DEV=0".into();
             d
         };
-        let ranked = rank_inputs(
-            &[
-                card("HDA Intel PCH, ALC897 Analog (direct)"),
-                card("Scarlett Solo USB, USB Audio (direct)"),
-                default,
-            ],
-            None,
-        );
+        let ranked = rank_inputs(&[
+            card("HDA Intel PCH, ALC897 Analog (direct)"),
+            card("Scarlett Solo USB, USB Audio (direct)"),
+            default,
+        ]);
         let names: Vec<&str> = ranked.iter().map(|r| r.device.name.as_str()).collect();
         assert_eq!(
             names,
@@ -404,7 +371,7 @@ mod tests {
             ),
             dev(Backend::System, "Scarlett Solo USB", "", Bus::Unknown, None, ""),
         ];
-        let r = rank_inputs(&devices, None);
+        let r = rank_inputs(&devices);
         assert_eq!(r[0].device.name, "Scarlett Solo USB");
         assert_eq!(r[0].kind, InputKind::Interface);
         let mic = r
@@ -418,7 +385,7 @@ mod tests {
 
     #[test]
     fn owner_pc_picks_the_nux_asio_driver() {
-        let r = rank_inputs(&owner_pc(), None);
+        let r = rank_inputs(&owner_pc());
         assert_eq!(r[0].device.name, "NUX Audio");
         assert_eq!(r[0].device.id.backend, Backend::Asio);
         assert_eq!(r[1].device.name, "Line (NUX Audio)");
@@ -440,38 +407,7 @@ mod tests {
             Some(RTC_VID_PID),
             r"USB\VID_12BA&PID_00FF&MI_00\7&1",
         ));
-        let r = rank_inputs(&d, None);
+        let r = rank_inputs(&d);
         assert_eq!(r[0].kind, InputKind::RealToneCable);
-    }
-
-    #[test]
-    fn rs_asio_setup_is_preferred_over_other_drivers() {
-        let mut d = owner_pc();
-        d.push(dev(
-            Backend::Asio,
-            "Focusrite USB ASIO",
-            "",
-            Bus::Unknown,
-            None,
-            "",
-        ));
-        let setup = RsSetup {
-            rs_asio: Some(super::super::rs_setup::RsAsio {
-                enable_asio: true,
-                inputs: vec![("NUX Audio".into(), 0)],
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let r = rank_inputs(&d, Some(&setup));
-        assert_eq!(r[0].device.name, "NUX Audio");
-        assert!(r[0].reason.contains("RS_ASIO"));
-    }
-
-    #[test]
-    fn channel_suggestion() {
-        assert_eq!(suggest_channel(&[0.001, 0.0]), None);
-        assert_eq!(suggest_channel(&[0.01, 0.4]), Some(1));
-        assert_eq!(suggest_channel(&[0.3, 0.35]), Some(-1));
     }
 }

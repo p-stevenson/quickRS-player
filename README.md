@@ -24,7 +24,8 @@ keys this fork doesn't have.)
 1. **Build it** ([CONTRIBUTING](CONTRIBUTING.md) lists what to install):
    `cargo build --release -p qrs-app -p qrs-cli`. Then start
    `target\release\quickrs.exe`.
-2. **Follow the setup.** It has three pages: **Your songs** (quickRS finds your
+2. **Follow the setup.** It has four pages: **Your sound** (pick
+   your guitar's input, its channel and where you hear it), **Your songs** (quickRS finds your
    RS songs in Steam by itself; press *Find my keys* if it asks), **Your
    guitar** (plug in, play a little; about two minutes) and **Done**. Then pick
    a song, press `Space` and play.

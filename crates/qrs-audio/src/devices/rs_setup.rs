@@ -1,4 +1,4 @@
-//! The owner's RS2014 audio setup, read from the game's folder so quickRS starts on the same devices:
+//! The owner's RS2014 audio setup, read from the game's folder (`quickrs-cli devices` shows it):
 //! `Rocksmith.ini` ([Audio]: ExclusiveMode, LatencyBuffer, EnableMicrophone, MonoToStereoChannel, ...) and
 //! RS_ASIO's `RS_ASIO.ini` ([Config], [Asio], [Asio.Output], [Asio.Input.0/1/Mic]).
 //! Found next to the configured library (the folder holding `dlc`) or in Steam's library folders.

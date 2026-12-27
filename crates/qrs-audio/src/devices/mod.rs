@@ -1,15 +1,13 @@
-//! Plug and play: which devices to use, and keeping it right as devices come and go.
+//! Which devices to use, and keeping it right as devices come and go.
 //!
-//! `plan` turns the user's preferences (Auto / a device / Off, for input and output), the device ranking (`rank`)
-//! and the imported RS setup (`rs_setup`) into an engine route. `Audio` runs it: it opens the engine on
-//! that route, watches for devices being plugged in or out and for default-device changes (re-planning and
-//! switching when the result changes), finds the guitar channel by itself the first time a string rings clearly
-//! on one channel, and reports what happened.
+//! The devices are the user's to pick: nothing is opened that wasn't chosen, and nothing takes the place of a chosen
+//! device that isn't there. `plan` turns the choices (a device / off / not chosen yet, for input and output, and the
+//! guitar's channel) into an engine route. `Audio` runs it: it opens the engine on that route, watches for devices
+//! being plugged in or out (a chosen one that comes back is opened again), and reports what happened.
 
 pub mod rank;
 pub mod rs_setup;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -20,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::{self, Backend, BufferSize, DeviceEvent, DeviceInfo};
 use crate::engine::{Engine, Event, InputRoute, Route};
-use rank::{InputKind, RankedInput, rank_inputs, suggest_channel};
-use rs_setup::RsSetup;
+use crate::rt::NO_CHANNEL;
+use rank::{RankedInput, rank_inputs};
 
 /// A device the user picked (matched by id, then by name, so it's found again after a driver update).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,66 +42,34 @@ impl DevicePref {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase")]
 pub enum Choice {
-    /// Pick the best device by itself (and follow the system default for output).
+    /// Not chosen yet: nothing is opened. (config.json's "auto", which used to pick a device by itself: a file from
+    /// before asks for a choice.)
     #[default]
-    Auto,
+    #[serde(rename = "auto")]
+    Unset,
     Device(DevicePref),
     /// No input / no sound.
     Off,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioPrefs {
     pub input: Choice,
-    /// The guitar channel (0-based; -1 mixes all); None finds it by itself.
+    /// The guitar channel (0-based; -1 mixes a two-channel input's); None: not chosen yet, nothing is listened to.
     pub channel: Option<i32>,
     pub output: Choice,
     /// WASAPI exclusive mode (lowest latency; other programs go quiet meanwhile).
     pub exclusive: bool,
     /// Buffer in frames (ASIO / exclusive WASAPI); None = the driver's or device's default.
     pub buffer: Option<u32>,
-    /// Use the RS2014 setup (RS_ASIO.ini, Rocksmith.ini) where nothing else is chosen.
-    #[serde(rename = "use_rocksmith")]
-    pub use_rs_setup: bool,
-    /// Automatic output plays on the guitar's audio interface when it has an output (P54.8, D232): on for new
-    /// settings and when Automatic is picked; a config.json from before it reads false (the system's default
-    /// output, as it always was), so nobody's sound moves by itself.
-    #[serde(default)]
-    pub output_follows_input: bool,
 }
 
-impl Default for AudioPrefs {
-    fn default() -> Self {
-        AudioPrefs {
-            input: Choice::Auto,
-            channel: None,
-            output: Choice::Auto,
-            exclusive: false,
-            buffer: None,
-            use_rs_setup: true,
-            output_follows_input: true,
-        }
+impl AudioPrefs {
+    /// Whether the input or the output hasn't been chosen yet ("none" is a choice).
+    pub fn unset(&self) -> bool {
+        self.input == Choice::Unset || self.output == Choice::Unset
     }
-}
-
-/// The output of the guitar's audio interface, for Automatic (D232): an interface that is its own output too (an
-/// ASIO driver, a Core Audio device), else the same box's output endpoint (WASAPI lists them apart: the same USB
-/// ids or adapter name). Not for a Real Tone Cable or a microphone, which have no output to hear.
-fn interface_output(input: Option<&RankedInput>, devices: &[DeviceInfo]) -> Option<DeviceInfo> {
-    let i = input.filter(|i| i.kind == InputKind::Interface)?;
-    if i.device.output_channels > 0 {
-        return Some(i.device.clone());
-    }
-    let (hw, backend) = (&i.device.hardware, i.device.id.backend);
-    devices
-        .iter()
-        .filter(|d| d.id.backend == backend && d.output_channels > 0 && !rank::is_virtual(d))
-        .find(|d| {
-            (hw.usb.is_some() && d.hardware.usb == hw.usb)
-                || (!hw.adapter_name.is_empty() && d.hardware.adapter_name == hw.adapter_name)
-        })
-        .cloned()
 }
 
 /// What `plan` decided, and why.
@@ -112,10 +78,16 @@ pub struct Plan {
     pub route: Route,
     pub input: Option<RankedInput>,
     pub output: Option<DeviceInfo>,
-    /// Plain-language notes ("Line (NUX Audio) isn't connected, using …").
-    pub notes: Vec<String>,
-    /// The channel came from the user or the RS setup (not auto-detected).
-    pub channel_fixed: bool,
+    /// What's in the way of the chosen input, or output, in plain words ("Line (NUX Audio) isn't connected...").
+    pub input_note: Option<String>,
+    pub output_note: Option<String>,
+}
+
+impl Plan {
+    /// An input is open but which of its channels the guitar is on hasn't been chosen.
+    pub fn needs_channel(&self) -> bool {
+        self.route.input.as_ref().is_some_and(|i| i.channel == NO_CHANNEL)
+    }
 }
 
 fn find<'a>(devices: &'a [DeviceInfo], p: &DevicePref, input: bool) -> Option<&'a DeviceInfo> {
@@ -136,151 +108,68 @@ fn find<'a>(devices: &'a [DeviceInfo], p: &DevicePref, input: bool) -> Option<&'
                 .filter(ok)
                 .find(|d| d.id.backend == p.backend && d.name == p.name)
         })
-        .or_else(|| devices.iter().filter(ok).find(|d| d.name == p.name))
+}
+
+/// The channel to listen to on an input with `count` channels: the one chosen. Every channel mixed only counts on a
+/// two-channel input: an interface with more has loopback channels among them (what the computer plays), and mixing
+/// those into a guitar that's heard is a feedback loop.
+fn channel_for(chosen: Option<i32>, count: u16) -> i32 {
+    match chosen {
+        _ if count == 1 => 0,
+        Some(c) if c >= 0 => c,
+        Some(-1) if count == 2 => -1,
+        _ => NO_CHANNEL,
+    }
 }
 
 /// The route for these preferences and devices.
-pub fn plan(prefs: &AudioPrefs, devices: &[DeviceInfo], rs: Option<&RsSetup>) -> Plan {
-    let rs = if prefs.use_rs_setup { rs } else { None };
-    let ranked = rank_inputs(devices, rs);
-    let mut notes = Vec::new();
-    let best_auto = || {
-        ranked
-            .iter()
-            .find(|r| r.score > 0 && !matches!(r.kind, InputKind::Virtual | InputKind::Test))
-            .cloned()
-    };
-    let input: Option<RankedInput> = match &prefs.input {
-        Choice::Off => None,
-        Choice::Auto => best_auto(),
+pub fn plan(prefs: &AudioPrefs, devices: &[DeviceInfo]) -> Plan {
+    let gone = |p: &DevicePref| Some(format!("{} isn't connected: waiting for it", p.name));
+    let (mut input, mut input_note) = match &prefs.input {
+        Choice::Off | Choice::Unset => (None, None),
         Choice::Device(p) => match find(devices, p, true) {
-            Some(d) => ranked.iter().find(|r| r.device.id == d.id).cloned(),
-            None => {
-                let alt = best_auto();
-                notes.push(match &alt {
-                    Some(a) => format!(
-                        "{} isn't connected; using {} until it is",
-                        p.name,
-                        a.device.label()
-                    ),
-                    None => format!("{} isn't connected", p.name),
-                });
-                alt
-            }
+            Some(d) => (
+                rank_inputs(devices).into_iter().find(|r| r.device.id == d.id),
+                None,
+            ),
+            None => (None, gone(p)),
         },
     };
-    let rs_asio = rs.and_then(|s| s.rs_asio.as_ref()).filter(|a| a.enable_asio);
-    let input_is_rs_asio = input.as_ref().is_some_and(|i| {
-        i.device.id.backend == Backend::Asio
-            && rs_asio
-                .and_then(|a| a.inputs.first())
-                .is_some_and(|(drv, _)| drv.eq_ignore_ascii_case(&i.device.name))
-    });
-
-    // the guitar channel
-    let (channel, channel_fixed) = match prefs.channel {
-        Some(c) => (c, true),
-        None if input_is_rs_asio => (
-            rs_asio
-                .and_then(|a| a.inputs.first())
-                .map(|x| x.1 as i32)
-                .unwrap_or(0),
-            true,
-        ),
-        None => match input.as_ref() {
-            Some(i) if i.device.input_channels == 1 => (0, true),
-            Some(i) if i.kind == InputKind::RealToneCable => {
-                (rs.map(|s| s.mono_channel as i32).unwrap_or(0), true)
-            }
-            _ => (-1, false), // listen to every channel until a string shows which one it is
-        },
-    };
-
-    // the output
-    let default_out = || {
-        devices
-            .iter()
-            .find(|d| d.id.backend == Backend::Wasapi && d.is_default_output)
-            .or_else(|| {
-                devices
-                    .iter()
-                    .find(|d| d.id.backend == Backend::System && d.output_channels > 0)
-            })
-            .cloned()
-    };
-    let output: Option<DeviceInfo> = match &prefs.output {
-        Choice::Off => None,
+    let (output, output_note) = match &prefs.output {
+        Choice::Off | Choice::Unset => (None, None),
         Choice::Device(p) => match find(devices, p, false) {
-            Some(d) => Some(d.clone()),
-            None => {
-                notes.push(format!("{} isn't connected; using the default output", p.name));
-                default_out()
-            }
+            Some(d) => (Some(d.clone()), None),
+            None => (None, gone(p)),
         },
-        Choice::Auto => {
-            let asio_in = input.as_ref().filter(|i| i.device.id.backend == Backend::Asio);
-            match (asio_in, rs_asio) {
-                // RS_ASIO sends the game's sound to the same driver: duplex
-                (Some(i), Some(a))
-                    if input_is_rs_asio && a.output_driver.eq_ignore_ascii_case(&i.device.name) =>
-                {
-                    Some(i.device.clone())
-                }
-                // (RS's own setup names the output when its RS_ASIO input is the one in use: that, as RS does)
-                _ if prefs.output_follows_input && !input_is_rs_asio => {
-                    interface_output(input.as_ref(), devices).or_else(default_out)
-                }
-                _ => default_out(),
-            }
-        }
     };
     // only one ASIO driver can run: an ASIO output with a different ASIO input can't work
-    let mut input = input;
     if let (Some(i), Some(o)) = (&input, &output)
         && i.device.id.backend == Backend::Asio
         && o.id.backend == Backend::Asio
         && i.device.id != o.id
     {
-        notes.push(format!(
+        input_note = Some(format!(
             "only one ASIO driver can run at a time: {} can't be used with {}",
             i.device.name, o.name
         ));
         input = None;
     }
-
-    let buffer = match prefs.buffer {
-        Some(n) => BufferSize::Frames(n),
-        None => match rs_asio {
-            Some(a) if input_is_rs_asio && a.buffer_mode == "custom" => {
-                a.custom_buffer.map(BufferSize::Frames).unwrap_or_default()
-            }
-            _ => BufferSize::Default,
-        },
-    };
-    let base_channel = match (&output, rs_asio) {
-        (Some(o), Some(a))
-            if o.id.backend == Backend::Asio && a.output_driver.eq_ignore_ascii_case(&o.name) =>
-        {
-            a.output_base_channel as usize
-        }
-        _ => 0,
-    };
     let route = Route {
         input: input.as_ref().map(|i| InputRoute {
             device: i.device.id.clone(),
-            channel,
+            channel: channel_for(prefs.channel, i.device.input_channels),
         }),
         output: output.as_ref().map(|o| o.id.clone()),
         exclusive: prefs.exclusive,
-        buffer,
-        base_channel,
+        buffer: prefs.buffer.map(BufferSize::Frames).unwrap_or_default(),
+        base_channel: 0,
     };
     Plan {
         route,
         input,
         output,
-        notes,
-        channel_fixed,
+        input_note,
+        output_note,
     }
 }
 
@@ -290,57 +179,19 @@ pub enum AudioEvent {
     Engine(Event),
     /// The device list changed (plugged in / out).
     DevicesChanged,
-    /// The route changed by itself (e.g. the guitar interface was plugged in): the new input's name.
+    /// A chosen device came back or went, and the route changed with it: what's in use now.
     Switched {
         input: Option<String>,
         output: Option<String>,
     },
-    /// The guitar channel was found from the signal.
-    ChannelFound(i32),
 }
 
 struct State {
     prefs: AudioPrefs,
-    library_dirs: Vec<PathBuf>,
     devices: Vec<DeviceInfo>,
-    rs_setup: Option<RsSetup>,
     plan: Plan,
-    channel_locked: bool,
-    /// Automatic lost the guitar interface it was using: wait for it rather than fall to a microphone.
-    waiting_for: Option<RankedInput>,
     /// The first listing and route are done (`Audio::start`).
     ready: bool,
-}
-
-fn guitar_like(k: InputKind) -> bool {
-    matches!(k, InputKind::RealToneCable | InputKind::Interface)
-}
-
-/// On Automatic, when the guitar interface in use goes away, don't fall back to a microphone or the system
-/// default (a webcam mic, heard through the speakers): keep no input and wait for the interface (or another
-/// one) to come back. `prev` is the input in use until now.
-fn hold_for_guitar(prev: Option<&RankedInput>, waiting: &mut Option<RankedInput>, p: &mut Plan, auto: bool) {
-    if !auto {
-        *waiting = None;
-        return;
-    }
-    let new_ok = p.input.as_ref().is_some_and(|i| guitar_like(i.kind));
-    if new_ok {
-        *waiting = None;
-        return;
-    }
-    if let Some(prev) = prev.filter(|i| guitar_like(i.kind)) {
-        *waiting = Some(prev.clone());
-    }
-    if let Some(w) = waiting {
-        p.route.input = None;
-        p.input = None;
-        p.channel_fixed = false;
-        p.notes.push(format!(
-            "{} isn't connected: waiting for it (or pick another input)",
-            w.device.label()
-        ));
-    }
 }
 
 pub struct Audio {
@@ -354,8 +205,6 @@ pub struct Audio {
 enum Msg {
     Prefs(AudioPrefs),
     Rescan,
-    /// The folders RS's own setup is looked for beside, changed (an RS install found later).
-    SetupDirs(Vec<PathBuf>),
     Stop,
 }
 
@@ -388,20 +237,16 @@ fn scan_again(state: &Mutex<State>) -> Vec<DeviceInfo> {
 }
 
 impl Audio {
-    /// Start on the best devices for these preferences. It returns at once: the devices are listed and the route
+    /// Start on the devices chosen. It returns at once: the devices are listed and the route
     /// opened on the device manager's thread, which says `DevicesChanged` when they are (P54.8, D233: listing the
     /// ASIO drivers loads each in a helper process, seconds with a slow or busy driver, and the app's window
     /// waited for it). Until then there are no devices and no route.
-    pub fn start(prefs: AudioPrefs, library_dirs: Vec<PathBuf>) -> Audio {
+    pub fn start(prefs: AudioPrefs) -> Audio {
         let engine = Arc::new(Engine::new());
         let state = Arc::new(Mutex::new(State {
             prefs,
-            library_dirs,
             devices: Vec::new(),
-            rs_setup: None,
             plan: Plan::default(),
-            channel_locked: false,
-            waiting_for: None,
             ready: false,
         }));
         let (tx, rx) = unbounded();
@@ -450,18 +295,12 @@ impl Audio {
         let _ = self.tx.send(Msg::Rescan);
     }
 
-    /// Look for RS's own setup beside these folders from now on (an RS install found after the start: 0.6.0 QA).
-    pub fn set_setup_dirs(&self, dirs: Vec<PathBuf>) {
-        let _ = self.tx.send(Msg::SetupDirs(dirs));
-    }
-
     pub fn devices(&self) -> Vec<DeviceInfo> {
         self.state.lock().devices.clone()
     }
 
     pub fn ranked_inputs(&self) -> Vec<RankedInput> {
-        let s = self.state.lock();
-        rank_inputs(&s.devices, s.rs_setup.as_ref())
+        rank_inputs(&self.state.lock().devices)
     }
 
     pub fn outputs(&self) -> Vec<DeviceInfo> {
@@ -476,10 +315,6 @@ impl Audio {
 
     pub fn plan(&self) -> Plan {
         self.state.lock().plan.clone()
-    }
-
-    pub fn rs_setup(&self) -> Option<RsSetup> {
-        self.state.lock().rs_setup.clone()
     }
 
     pub fn events(&self) -> Vec<AudioEvent> {
@@ -497,42 +332,21 @@ impl Drop for Audio {
 }
 
 fn apply(engine: &Engine, s: &mut State, events: &Sender<AudioEvent>, announce: bool) {
-    let mut p = plan(&s.prefs, &s.devices, s.rs_setup.as_ref());
-    let prev = s.plan.input.clone();
-    hold_for_guitar(
-        prev.as_ref(),
-        &mut s.waiting_for,
-        &mut p,
-        s.prefs.input == Choice::Auto,
-    );
-    // keep a channel found earlier on the same input
-    if !p.channel_fixed
-        && s.channel_locked
-        && let (Some(new), Some(old)) = (p.route.input.as_mut(), s.plan.route.input.as_ref())
-        && new.device == old.device
-    {
-        new.channel = old.channel;
-    }
+    let p = plan(&s.prefs, &s.devices);
     if p.route != s.plan.route {
-        if p.route.input.as_ref().map(|i| &i.device) != s.plan.route.input.as_ref().map(|i| &i.device) {
-            s.channel_locked = false;
-        }
         if same_but_channel(&p.route, &s.plan.route) {
             // only the guitar channel changed: no need to reopen anything
             engine.set_channel(p.route.input.as_ref().map(|i| i.channel).unwrap_or(0));
-            p.channel_fixed |= s.channel_locked;
-            s.plan = p;
-            return;
-        }
-        engine.open(p.route.clone());
-        if announce {
-            let _ = events.send(AudioEvent::Switched {
-                input: p.input.as_ref().map(|i| i.device.label()),
-                output: p.output.as_ref().map(|o| o.label()),
-            });
+        } else {
+            engine.open(p.route.clone());
+            if announce {
+                let _ = events.send(AudioEvent::Switched {
+                    input: p.input.as_ref().map(|i| i.device.label()),
+                    output: p.output.as_ref().map(|o| o.label()),
+                });
+            }
         }
     }
-    p.channel_fixed |= s.channel_locked;
     s.plan = p;
 }
 
@@ -546,15 +360,12 @@ fn manager(engine: Arc<Engine>, state: Arc<Mutex<State>>, rx: Receiver<Msg>, eve
     let mut pending_since: Option<Instant> = None;
     let mut last_poll = Instant::now();
     let mut asio_names = backend::asio_driver_names();
-    let mut channel_votes: (i32, u32) = (i32::MIN, 0);
     // the first listing and route (`Audio::start`): the lock isn't held while the devices are listed
-    let dirs = state.lock().library_dirs.clone();
-    let (devices, rs) = (scan(&[], false), rs_setup::find_setup(&dirs));
+    let devices = scan(&[], false);
     {
         let mut s = state.lock();
         s.devices = devices;
-        s.rs_setup = rs;
-        s.plan = plan(&s.prefs, &s.devices, s.rs_setup.as_ref());
+        s.plan = plan(&s.prefs, &s.devices);
         engine.open(s.plan.route.clone());
         s.ready = true;
     }
@@ -565,24 +376,12 @@ fn manager(engine: Arc<Engine>, state: Arc<Mutex<State>>, rx: Receiver<Msg>, eve
             Ok(Msg::Prefs(p)) => {
                 let mut s = state.lock();
                 s.prefs = p;
-                s.waiting_for = None; // a choice you just made: take what's there now
                 apply(&engine, &mut s, &events, false);
-            }
-            Ok(Msg::SetupDirs(dirs)) => {
-                let rs = rs_setup::find_setup(&dirs);
-                let mut s = state.lock();
-                s.library_dirs = dirs;
-                s.rs_setup = rs;
-                apply(&engine, &mut s, &events, false);
-                let _ = events.send(AudioEvent::DevicesChanged);
             }
             Ok(Msg::Rescan) => {
                 let devices = scan_again(&state);
-                let dirs = state.lock().library_dirs.clone();
-                let rs = rs_setup::find_setup(&dirs);
                 let mut s = state.lock();
                 s.devices = devices;
-                s.rs_setup = rs;
                 apply(&engine, &mut s, &events, false);
                 let _ = events.send(AudioEvent::DevicesChanged);
             }
@@ -617,31 +416,6 @@ fn manager(engine: Arc<Engine>, state: Arc<Mutex<State>>, rx: Receiver<Msg>, eve
             s.devices = devices;
             apply(&engine, &mut s, &events, true);
             let _ = events.send(AudioEvent::DevicesChanged);
-        }
-        // the guitar channel, from the signal
-        let mut s = state.lock();
-        if !s.plan.channel_fixed && !s.channel_locked && s.plan.route.input.is_some() {
-            let m = engine.meters();
-            let n = m.channel_count.min(m.channels.len());
-            if n > 1 {
-                match suggest_channel(&m.channels[..n]) {
-                    Some(c) if c == channel_votes.0 => channel_votes.1 += 1,
-                    Some(c) => channel_votes = (c, 1),
-                    None => {}
-                }
-                // ~1 s of a clear signal on the same channel
-                if channel_votes.1 >= 10 {
-                    let c = channel_votes.0;
-                    channel_votes = (i32::MIN, 0);
-                    s.channel_locked = true;
-                    s.plan.channel_fixed = true;
-                    if let Some(i) = s.plan.route.input.as_mut() {
-                        i.channel = c;
-                    }
-                    engine.set_channel(c);
-                    let _ = events.send(AudioEvent::ChannelFound(c));
-                }
-            }
         }
     }
 }
@@ -717,118 +491,110 @@ mod tests {
         ]
     }
 
-    fn rs_asio() -> RsSetup {
-        RsSetup {
-            exclusive_mode: true,
-            rs_asio: Some(rs_setup::RsAsio {
-                enable_asio: true,
-                enable_wasapi_outputs: true,
-                buffer_mode: "custom".into(),
-                custom_buffer: Some(64),
-                inputs: vec![("NUX Audio".into(), 0)],
-                ..Default::default()
-            }),
+    fn on(backend: Backend, name: &str) -> Choice {
+        Choice::Device(DevicePref {
+            backend,
+            id: format!("id:{name}"),
+            name: name.into(),
+        })
+    }
+
+    fn nux(channel: Option<i32>) -> AudioPrefs {
+        AudioPrefs {
+            input: on(Backend::Asio, "NUX Audio"),
+            channel,
+            output: on(Backend::Asio, "NUX Audio"),
             ..Default::default()
         }
     }
 
     #[test]
-    fn owner_setup_plans_like_rs() {
-        let p = plan(&AudioPrefs::default(), &owner(), Some(&rs_asio()));
-        let i = p.route.input.unwrap();
-        assert_eq!(i.device.backend, Backend::Asio);
-        assert_eq!(i.channel, 0);
-        assert_eq!(p.output.unwrap().name, "Speakers (Realtek(R) Audio)");
-        assert_eq!(p.route.buffer, BufferSize::Frames(64));
-    }
-
-    /// P37.16 (D149): the field is `use_rs_setup`, the owner's config.json key stays `use_rocksmith`.
-    #[test]
-    fn the_rs_setup_switch_keeps_its_config_key() {
-        let key = ["use_rock", "smith"].concat();
-        let off = AudioPrefs {
-            use_rs_setup: false,
-            ..AudioPrefs::default()
+    fn nothing_is_opened_until_it_is_chosen() {
+        let p = plan(&AudioPrefs::default(), &owner());
+        assert_eq!(p, Plan::default());
+        assert!(AudioPrefs::default().unset());
+        // an input chosen on its own leaves the output alone, and the other way round
+        let input = AudioPrefs {
+            output: Choice::Unset,
+            ..nux(Some(0))
         };
-        let v = serde_json::to_value(&off).unwrap();
-        assert_eq!(v[&key], serde_json::json!(false));
-        let back: AudioPrefs = serde_json::from_str(&format!("{{\"{key}\": false}}")).unwrap();
-        assert!(!back.use_rs_setup);
+        assert!(plan(&input, &owner()).output.is_none() && input.unset());
+        let output = AudioPrefs {
+            input: Choice::Unset,
+            ..nux(Some(0))
+        };
+        assert!(plan(&output, &owner()).input.is_none() && output.unset());
+        assert!(!nux(None).unset());
     }
 
     #[test]
-    fn without_rs_setup_the_channel_is_found_later() {
-        let p = plan(&AudioPrefs::default(), &owner(), None);
-        assert_eq!(p.route.input.unwrap().channel, -1);
-        assert!(!p.channel_fixed);
+    fn the_channel_is_the_one_chosen_and_never_a_guess() {
+        let ch = |c, n| {
+            let mut d = owner();
+            d.iter_mut()
+                .filter(|d| d.id.backend == Backend::Asio)
+                .for_each(|d| d.input_channels = n);
+            let p = plan(&nux(c), &d);
+            (p.route.input.as_ref().unwrap().channel, p.needs_channel())
+        };
+        assert_eq!(ch(None, 2), (NO_CHANNEL, true));
+        assert_eq!(ch(Some(0), 2), (0, false));
+        assert_eq!(ch(Some(5), 8), (5, false));
+        // one channel: nothing to choose
+        assert_eq!(ch(None, 1), (0, false));
+        // every channel mixed: two channels only (more have the computer's own sound among them)
+        assert_eq!(ch(Some(-1), 2), (-1, false));
+        assert_eq!(ch(Some(-1), 4), (NO_CHANNEL, true));
     }
 
     #[test]
-    fn unplugged_choice_falls_back_and_says_so() {
+    fn nothing_takes_the_place_of_a_device_that_isnt_there() {
+        let gone = on(Backend::Wasapi, "Focusrite USB");
         let prefs = AudioPrefs {
-            input: Choice::Device(DevicePref {
-                backend: Backend::Wasapi,
-                id: "gone".into(),
-                name: "Focusrite USB".into(),
-            }),
+            input: gone.clone(),
+            channel: Some(0),
+            output: gone,
             ..Default::default()
         };
-        let p = plan(&prefs, &owner(), None);
-        assert!(p.notes[0].contains("isn't connected"));
-        assert!(p.route.input.is_some());
+        let p = plan(&prefs, &owner());
+        assert!(p.route.input.is_none() && p.route.output.is_none());
+        assert!(p.input_note.unwrap().contains("isn't connected"));
+        assert!(p.output_note.unwrap().contains("isn't connected"));
+        // it's back: used again
+        let mut all = owner();
+        all.push(dev(Backend::Wasapi, "Focusrite USB", 2, 2, false, Bus::Usb));
+        let p = plan(&prefs, &all);
+        assert!(p.route.input.is_some() && p.route.output.is_some());
+    }
+
+    /// A name that only another kind of driver has isn't the device chosen.
+    #[test]
+    fn a_device_is_found_by_name_on_its_own_backend_only() {
+        let mut prefs = nux(Some(0));
+        let renamed = |b| {
+            Choice::Device(DevicePref {
+                backend: b,
+                id: "old".into(),
+                name: "NUX Audio".into(),
+            })
+        };
+        prefs.input = renamed(Backend::Asio);
+        assert!(plan(&prefs, &owner()).input.is_some());
+        prefs.input = renamed(Backend::Wasapi);
+        assert!(plan(&prefs, &owner()).input.is_none());
     }
 
     #[test]
-    fn duplex_when_rs_asio_outputs_to_the_same_driver() {
-        let mut rs = rs_asio();
-        rs.rs_asio.as_mut().unwrap().output_driver = "NUX Audio".into();
-        let p = plan(&AudioPrefs::default(), &owner(), Some(&rs));
-        assert_eq!(p.route.output, Some(p.route.input.unwrap().device));
-    }
-
-    /// D232: Automatic output follows the guitar's interface (its ASIO driver, or the same box's WASAPI output);
-    /// a config from before reads the old way (the default output), and a Real Tone Cable or a mic never moves it.
-    #[test]
-    fn automatic_output_follows_the_interface() {
-        let nux = |p: &Plan| p.output.as_ref().map(|o| o.name.clone()).unwrap_or_default();
-        // ASIO in: the same driver out
-        let p = plan(&AudioPrefs::default(), &owner(), None);
-        assert_eq!(p.input.as_ref().unwrap().device.id.backend, Backend::Asio);
-        assert_eq!(nux(&p), "NUX Audio");
-        assert_eq!(p.route.output, Some(p.route.input.unwrap().device));
-        // WASAPI in (no ASIO driver): the box's own speakers endpoint, by its adapter name
-        let mut usb = owner();
-        usb.retain(|d| d.id.backend != Backend::Asio);
-        for d in usb.iter_mut().filter(|d| d.name.contains("NUX")) {
-            d.hardware.adapter_name = "NUX Audio".into();
-        }
-        assert_eq!(
-            nux(&plan(&AudioPrefs::default(), &usb, None)),
-            "Speakers (NUX Audio)"
-        );
-        // an old config.json (no key): the default output, as before
-        let old: AudioPrefs = serde_json::from_str(r#"{"output": {"mode": "auto"}}"#).unwrap();
-        assert!(!old.output_follows_input);
-        assert_eq!(nux(&plan(&old, &owner(), None)), "Speakers (Realtek(R) Audio)");
-        // RS's own setup in use: its output, as RS plays
-        assert_eq!(
-            nux(&plan(&AudioPrefs::default(), &owner(), Some(&rs_asio()))),
-            "Speakers (Realtek(R) Audio)"
-        );
-        // a Real Tone Cable has no output: the default one
-        let mut rtc = owner();
-        rtc.retain(|d| !d.name.contains("NUX"));
-        rtc.push(dev(
-            Backend::Wasapi,
-            "Rocksmith Guitar Adapter",
-            1,
-            0,
-            false,
-            Bus::Usb,
-        ));
-        let p = plan(&AudioPrefs::default(), &rtc, None);
-        assert_eq!(p.input.as_ref().unwrap().kind, InputKind::RealToneCable);
-        assert_eq!(nux(&p), "Speakers (Realtek(R) Audio)");
+    fn two_asio_drivers_cant_run_at_once() {
+        let mut all = owner();
+        all.push(dev(Backend::Asio, "Other", 2, 2, false, Bus::Unknown));
+        let prefs = AudioPrefs {
+            output: on(Backend::Asio, "Other"),
+            ..nux(Some(0))
+        };
+        let p = plan(&prefs, &all);
+        assert!(p.input.is_none() && p.output.is_some());
+        assert!(p.input_note.unwrap().contains("only one ASIO driver"));
     }
 
     #[test]
@@ -838,16 +604,15 @@ mod tests {
             output: Choice::Off,
             ..Default::default()
         };
-        let p = plan(&prefs, &owner(), None);
-        assert!(p.route.input.is_none() && p.route.output.is_none());
+        let p = plan(&prefs, &owner());
+        assert!(p.route.input.is_none() && p.route.output.is_none() && !prefs.unset());
     }
 
     #[test]
     fn a_channel_change_is_not_a_new_route() {
-        let a = plan(&AudioPrefs::default(), &owner(), None).route;
-        let mut b = a.clone();
-        b.input.as_mut().unwrap().channel = 1;
-        assert!(same_but_channel(&b, &a));
+        let a = plan(&nux(Some(0)), &owner()).route;
+        let b = plan(&nux(Some(1)), &owner()).route;
+        assert!(a != b && same_but_channel(&b, &a));
         let mut c = b.clone();
         c.exclusive = true;
         assert!(!same_but_channel(&c, &a));
@@ -855,49 +620,19 @@ mod tests {
     }
 
     #[test]
-    fn automatic_waits_for_the_interface_instead_of_a_microphone() {
-        let all = owner();
-        let before = plan(&AudioPrefs::default(), &all, None);
-        assert_eq!(before.input.as_ref().unwrap().kind, InputKind::Interface);
-        // the NUX goes (both its endpoints): Automatic would take the webcam mic
-        let left: Vec<DeviceInfo> = all.into_iter().filter(|d| !d.name.contains("NUX")).collect();
-        let mut p = plan(&AudioPrefs::default(), &left, None);
-        assert_eq!(p.input.as_ref().unwrap().kind, InputKind::Microphone);
-        let mut waiting = None;
-        hold_for_guitar(before.input.as_ref(), &mut waiting, &mut p, true);
-        assert!(p.route.input.is_none() && waiting.is_some());
-        assert!(p.notes[0].contains("waiting"), "{:?}", p.notes);
-        // still waiting on the next re-plan (the previous plan had no input)
-        let mut p2 = plan(&AudioPrefs::default(), &left, None);
-        hold_for_guitar(None, &mut waiting, &mut p2, true);
-        assert!(p2.route.input.is_none());
-        // it's back: taken again
-        let mut p3 = plan(&AudioPrefs::default(), &owner(), None);
-        hold_for_guitar(None, &mut waiting, &mut p3, true);
-        assert!(p3.route.input.is_some() && waiting.is_none());
-        // a microphone chosen at startup (nothing better ever seen) is used as it is
-        let mut p4 = plan(&AudioPrefs::default(), &left, None);
-        let mut w4 = None;
-        hold_for_guitar(None, &mut w4, &mut p4, true);
-        assert!(p4.route.input.is_some());
-    }
-
-    #[test]
     fn prefs_roundtrip_json() {
-        let prefs = AudioPrefs {
-            input: Choice::Device(DevicePref {
-                backend: Backend::Asio,
-                id: "NUX Audio".into(),
-                name: "NUX Audio".into(),
-            }),
-            channel: Some(1),
-            ..Default::default()
-        };
+        let prefs = nux(Some(1));
         let j = serde_json::to_string(&prefs).unwrap();
         assert!(j.contains("\"mode\":\"device\""));
         let back: AudioPrefs = serde_json::from_str(&j).unwrap();
         assert_eq!(back, prefs);
         let partial: AudioPrefs = serde_json::from_str("{\"exclusive\": true}").unwrap();
-        assert!(partial.exclusive && partial.input == Choice::Auto);
+        assert!(partial.exclusive && partial.input == Choice::Unset);
+        // a config.json from when devices were picked by themselves: still to choose
+        let old: AudioPrefs = serde_json::from_str(
+            r#"{"input": {"mode": "auto"}, "output": {"mode": "auto"}, "output_follows_input": true}"#,
+        )
+        .unwrap();
+        assert_eq!(old, AudioPrefs::default());
     }
 }

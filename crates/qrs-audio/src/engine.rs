@@ -59,7 +59,7 @@ impl Default for Route {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputRoute {
     pub device: DeviceId,
-    /// Guitar channel (0-based; -1 mixes all).
+    /// Guitar channel (0-based; -1 mixes all, `rt::NO_CHANNEL` is none).
     pub channel: i32,
 }
 
@@ -821,7 +821,7 @@ impl Engine {
         self.inner.ctl.lock().persist.monitor
     }
 
-    /// The guitar channel (0-based; -1 mixes all), without reopening the input.
+    /// The guitar channel (0-based; -1 mixes all, `rt::NO_CHANNEL` is none), without reopening the input.
     pub fn set_channel(&self, ch: i32) {
         {
             let mut c = self.inner.ctl.lock();

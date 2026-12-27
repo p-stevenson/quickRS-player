@@ -1,7 +1,6 @@
 //! What the app says about the sound devices (P6.11, new; the Python app had no hot-plug): the guitar or the
-//! output going and coming back, the route switching by itself (an interface plugged in, the default output
-//! changed), the guitar's channel found from the signal, and an offer to switch to a guitar input that was just
-//! plugged in when you had picked another device (on Automatic the device manager takes it by itself).
+//! output going and coming back, a chosen device opened again when it's back, and an offer to switch to a guitar input that was just
+//! plugged in when you had picked another device.
 
 use std::time::{Duration, Instant};
 
@@ -128,14 +127,6 @@ impl DevStatus {
                     },
                     output.map(|o| format!("  ·  sound: {o}")).unwrap_or_default(),
                 )),
-                AudioEvent::ChannelFound(c) => out.push((
-                    if c < 0 {
-                        "Listening to every input channel".into()
-                    } else {
-                        format!("Found your instrument on channel {}", c + 1)
-                    },
-                    String::new(),
-                )),
                 AudioEvent::DevicesChanged => self.devices_changed(audio),
             }
         }
@@ -158,10 +149,10 @@ impl DevStatus {
             self.offer = None;
         }
         let Choice::Device(chosen) = audio.prefs().input else {
-            return; // Automatic (or no input): nothing to offer
+            return; // no input chosen: nothing to offer
         };
         if !ranked.iter().any(|r| same_device(&chosen, &r.device)) {
-            return; // the device you chose isn't there: the plan already uses the best one meanwhile
+            return; // the device you chose isn't there: it's waited for
         }
         let fresh = ranked.iter().find(|r| {
             !before.contains(&r.device.id)
@@ -318,7 +309,10 @@ impl DevStatus {
             st.config
                 .set("audio", serde_json::to_value(&prefs).unwrap_or_default());
             st.save_config();
-            self.notice(format!("Input: {}", o.label), String::new());
+            self.notice(
+                format!("Input: {}", o.label),
+                "  \u{b7}  now pick its channel in Settings (F2) \u{203a} Sound".into(),
+            );
         }
     }
 }

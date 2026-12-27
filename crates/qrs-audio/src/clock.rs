@@ -27,6 +27,8 @@ pub fn now_ns() -> u64 {
 pub struct SteadyLag {
     est: Option<f64>,
     off: u32,
+    /// The last block's delay couldn't be true (counted once for the log, not every block).
+    broken: bool,
 }
 
 /// Output delays ignored so far by `SteadyLag` (all streams), and the largest jump (ns), for the log.
@@ -36,9 +38,25 @@ pub static LAG_JUMP_MAX_NS: AtomicU64 = AtomicU64::new(0);
 impl SteadyLag {
     pub const TOLERANCE_NS: f64 = 20e6;
     pub const ADOPT: u32 = 24;
+    /// No output is this far behind (Bluetooth and AirPlay stay under about 2 s): a longer delay is a broken
+    /// timestamp, and is never taken however long it lasts. cpal 0.18's ASIO clock counts each step back in the
+    /// driver's time as a 49.7-day wrap; after some 4,295 of them (15 to 30 minutes on a Focusrite USB ASIO) it
+    /// overflows, and every block from then on reports a delay of 584 years less 49.7 days. Taken, that put the song
+    /// clock out of reach: the song played on with the play head still, and a count-in showed a huge number.
+    pub const MAX_NS: u64 = 3_000_000_000;
 
-    /// The delay (ns) to stamp this block with, from the one reported.
-    pub fn delay(&mut self, reported_ns: u64) -> u64 {
+    /// The delay (ns) to stamp this block with, from the one reported. `block_ns` is the block's own length: the
+    /// delay used when the device has reported none that can be true.
+    pub fn delay(&mut self, reported_ns: u64, block_ns: u64) -> u64 {
+        if reported_ns > Self::MAX_NS {
+            self.off = 0;
+            if !std::mem::replace(&mut self.broken, true) {
+                LAG_JUMPS.fetch_add(1, Ordering::Relaxed);
+            }
+            LAG_JUMP_MAX_NS.fetch_max(reported_ns, Ordering::Relaxed);
+            return self.est.map_or(block_ns, |e| e.max(0.0) as u64);
+        }
+        self.broken = false;
         let raw = reported_ns as f64;
         let Some(est) = self.est else {
             self.est = Some(raw);
@@ -155,19 +173,36 @@ mod tests {
     fn a_jump_in_the_reported_delay_is_ignored_and_a_lasting_change_taken() {
         let mut l = super::SteadyLag::default();
         let ms = |v: f64| (v * 1e6) as u64;
-        assert_eq!(l.delay(ms(12.0)), ms(12.0));
-        assert_eq!(l.delay(ms(13.0)), ms(13.0)); // jitter passes
+        assert_eq!(l.delay(ms(12.0), ms(2.7)), ms(12.0));
+        assert_eq!(l.delay(ms(13.0), ms(2.7)), ms(13.0)); // jitter passes
         // one block says 1.2 s: the running delay instead
-        let d = l.delay(ms(1200.0));
+        let d = l.delay(ms(1200.0), ms(2.7));
         assert!(d < ms(14.0) && d > ms(11.0), "{d}");
-        assert_eq!(l.delay(ms(12.5)), ms(12.5));
+        assert_eq!(l.delay(ms(12.5), ms(2.7)), ms(12.5));
         // a real change (another device) is taken once it lasts
         let mut last = 0;
         for _ in 0..super::SteadyLag::ADOPT {
-            last = l.delay(ms(180.0));
+            last = l.delay(ms(180.0), ms(2.7));
         }
         assert_eq!(last, ms(180.0));
-        assert_eq!(l.delay(ms(181.0)), ms(181.0));
+        assert_eq!(l.delay(ms(181.0), ms(2.7)), ms(181.0));
+    }
+
+    #[test]
+    fn a_delay_that_cant_be_true_is_never_taken() {
+        let ms = |v: f64| (v * 1e6) as u64;
+        // (the one a Focusrite's log showed)
+        let broken = 18_442_449_106_414 * 1_000_000;
+        // from the first block: the block's own length instead, for as long as it lasts
+        let mut l = SteadyLag::default();
+        for _ in 0..10 * SteadyLag::ADOPT {
+            assert_eq!(l.delay(broken, ms(2.7)), ms(2.7));
+        }
+        // the real one is taken as soon as it's reported, and kept when the timestamps break again
+        assert_eq!(l.delay(ms(12.0), ms(2.7)), ms(12.0));
+        for _ in 0..10 * SteadyLag::ADOPT {
+            assert_eq!(l.delay(broken, ms(2.7)), ms(12.0));
+        }
     }
 
     use super::*;
