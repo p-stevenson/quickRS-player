@@ -16,7 +16,7 @@ export class Marks {
     this.open([]);
   }
 
-  /** Another chart's notes. */
+  /** Another chart's notes, not yet marked. */
   open(notes) {
     this.marks = [];
     this.notes = new Map();

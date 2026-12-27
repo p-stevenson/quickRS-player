@@ -33,8 +33,8 @@ export class Layout {
     this.bottom = size.top + size.gap * (this.strings - 1);
     this.rowH = this.bottom + FOOT;
     const room = Math.max(200, width - LEFT - 2 - PAD);
-    const times = chart.notes.map((n) => n.t);
-    // each bar is as wide as its closest two notes need
+    // each bar is as wide as its closest two notes need, with every note there (Teacher may show fewer)
+    const times = chart.spacing ?? chart.notes.map((n) => n.t);
     const need = chart.bars.map((b) => {
       let k = lastAtOrBefore(times, b.start - 1e-6) + 1;
       let closest = Infinity;

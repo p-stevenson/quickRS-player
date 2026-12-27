@@ -6,6 +6,7 @@ import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest } from "./layou
 import { keep, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
+import { TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -18,6 +19,8 @@ let state = { playing: false, buffering: false, speed: 1, range: null, stretch: 
 let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 const marks = new Marks();
+const teacher = new TeacherPanel($, (t) => go(t));
+let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
 
 function say(text) {
@@ -86,7 +89,61 @@ function barWords(bar, chords, section) {
   return [number, ...words];
 }
 
+/** What each bar holds: its words (a chord again only where it changes or a row starts), and its notes by index. */
+function barContents() {
+  const over = layout.bars.map(() => ({ chords: [], section: "", notes: [] }));
+  for (const s of chart.sections) over[layout.barIndex(s.t + 1e-3)].section = s.name;
+  let named = { name: "", row: -1 };
+  for (const c of chart.chords) {
+    const i = layout.barIndex(c.t + 1e-3);
+    const row = layout.bars[i].row;
+    if (c.name === named.name && row === named.row) continue;
+    named = { name: c.name, row };
+    over[i].chords.push(c);
+  }
+  chart.notes.forEach((n, k) => over[layout.barIndex(n.t)].notes.push(k));
+  return over;
+}
+
 let barEls = [];
+let digitY = [];
+let filled = []; // what's drawn in each bar: {key, els}
+/** The notes and names in their bars; only the bars that hold something else than they did are drawn again. */
+function fillBars() {
+  const { size } = layout;
+  noteEls = new Array(chart.notes.length);
+  barContents().forEach(({ chords, section, notes }, i) => {
+    const key = JSON.stringify([chords, section, notes.map((k) => [chart.notes[k].t, chart.notes[k].string, chart.notes[k].token])]);
+    if (filled[i]?.key !== key) {
+      const bar = layout.bars[i];
+      barEls[i].replaceChildren();
+      for (const { text, ...at } of barWords(bar, chords, section)) svg(barEls[i], "text", { ...at, y: size.name + 3 }, text);
+      const els = notes.map((k) => {
+        const n = chart.notes[k];
+        const at = { x: layout.xIn(bar, n.t), y: digitY[n.string], "font-size": size.digits };
+        svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, n.token);
+        return svg(barEls[i], "text", at, n.token);
+      });
+      filled[i] = { key, els };
+    }
+    notes.forEach((k, j) => (noteEls[k] = filled[i].els[j]));
+  });
+}
+
+/** The same part with other levels: nothing moves, some bars have more notes or fewer. */
+function retab(tab) {
+  if (!chart || tab.id <= chart.id) return;
+  Object.assign(chart, tab);
+  marks.open(chart.notes);
+  if (!layout) return;
+  for (const e of noteEls) e.removeAttribute("class");
+  fillBars();
+  lit = { from: 0, to: 0 };
+  held = null;
+  $("skip").disabled = true;
+  Object.assign(side, { shape: null, group: null });
+}
+
 function drawTab() {
   const width = $("tab").clientWidth;
   if (!chart || !width) return;
@@ -112,26 +169,9 @@ function drawTab() {
     svg(s, "line", { x1: b.x + b.w, x2: b.x + b.w, y1: top, y2: bottom + 1, class: "bar" });
     return svg(s, "g", {});
   });
-  // the names, each in its bar; a chord again only where it changes or a row starts
-  const over = layout.bars.map(() => ({ chords: [], section: "" }));
-  for (const s of chart.sections) over[layout.barIndex(s.t + 1e-3)].section = s.name;
-  let named = { name: "", row: -1 };
-  for (const c of chart.chords) {
-    const i = layout.barIndex(c.t + 1e-3);
-    const row = layout.bars[i].row;
-    if (c.name === named.name && row === named.row) continue;
-    named = { name: c.name, row };
-    over[i].chords.push(c);
-  }
-  over.forEach(({ chords, section }, i) => {
-    for (const { text, ...at } of barWords(layout.bars[i], chords, section)) svg(barEls[i], "text", { ...at, y: size.name + 3 }, text);
-  });
-  noteEls = chart.notes.map((n) => {
-    const i = layout.barIndex(n.t);
-    const at = { x: layout.xIn(layout.bars[i], n.t), y: digits[n.string], "font-size": size.digits };
-    svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, n.token);
-    return svg(barEls[i], "text", at, n.token);
-  });
+  digitY = digits;
+  filled = [];
+  fillBars();
   marks.redraw(noteEls);
   $("rows").replaceChildren(...rows);
   for (const h of [$("head"), $("head-next")]) h.style.height = `${bottom - top + 11}px`;
@@ -142,6 +182,9 @@ function drawTab() {
   headRow = -1;
   hereBar = -1;
   drawRange();
+  const group = held;
+  held = null;
+  showHeld(group);
 }
 
 let lead = "seconds";
@@ -165,6 +208,33 @@ function drawRange(dragged = null) {
   const [a, b] = range && !dragged ? [layout.barIndex(turn + 0.01), layout.barIndex(range[1] - 0.01)] : [0, -1];
   barEls.forEach((g, i) => g.classList.toggle("banded", i >= a && i <= b));
   $("range").replaceChildren(...out);
+}
+
+// -- note by note ---------------------------------------------------------------------------------------------------
+
+let held = null; // the group the song is waiting at
+const heldNotes = () => marks.notes.get(held) ?? [];
+function showHeld(group) {
+  if (group === held) return;
+  for (const i of heldNotes()) noteEls[i].classList.remove("held", "wrong");
+  held = group;
+  for (const i of heldNotes()) noteEls[i].classList.add("held");
+  $("skip").disabled = held === null;
+}
+
+/** A wrong note flashes. */
+function showWrong() {
+  for (const i of heldNotes()) {
+    noteEls[i].classList.remove("wrong");
+    void noteEls[i].getBoundingClientRect(); // (so it flashes again)
+    noteEls[i].classList.add("wrong");
+  }
+}
+
+function byNote() {
+  const on = !state.by_note;
+  send("set_by_note", { on });
+  if (on) say(playing?.input === "on" ? "Note by note: the song waits for each note" : "Note by note needs your guitar: pick its input under Sound");
 }
 
 // -- every frame ---------------------------------------------------------------------------------------------------
@@ -246,7 +316,8 @@ function frame(stamp) {
   showNextHead(t, bar, i);
   // (a bar lights up as the play head goes over its line, a little before its first beat)
   lightBar(x >= bar.x + bar.w && layout.bars[i + 1]?.row === bar.row ? i + 1 : i);
-  light(t);
+  // (waiting, the song has stopped just before the note)
+  light(held === null ? t : Math.max(t, chart.notes[heldNotes()[0]]?.t ?? t));
   showSide(t);
   follow(bar.row, (x - LEFT) / (layout.rows[bar.row].right - LEFT));
   const moving = song.moving && document.visibilityState === "visible";
@@ -373,7 +444,42 @@ function showPlace() {
     if (f !== s.shown) s.done.style.transform = `scaleX(${f})`;
     s.shown = f;
   }
+  teacher.show(t, { speed: state.speed, looping: !!state.range, byNote: state.by_note });
+  showPhraseLoop(t);
   if (kept === 0 || (state.playing && performance.now() - kept > 5000)) keepPlace();
+}
+
+/** The phrase being played, or its section where the part has no phrases: [start, end]. */
+function phraseHere(t = here()) {
+  if (chart.phrases.length) return phraseSpan(chart, phraseAt(chart.phrases, t));
+  const s = strip.findLast((s) => s.from <= t + 0.05) ?? strip[0];
+  return [s.from, s.to];
+}
+const loopIs = ([a, b]) => !!state.range && Math.abs(state.range[0] - a) < 0.02 && Math.abs(state.range[1] - b) < 0.02;
+
+let phraseLooped = false;
+function showPhraseLoop(t) {
+  // (in the lead-in too, which is in the phrase before)
+  const on = !!state.range && loopIs(phraseHere(Math.max(t, state.range[0])));
+  if (on !== phraseLooped) $("loop-phrase").setAttribute("aria-pressed", on);
+  phraseLooped = on;
+}
+
+function loopPhrase() {
+  if (!chart) return;
+  if (phraseLooped) return loopOff();
+  from = null;
+  send("set_loop", { range: phraseHere() });
+}
+
+/** Back to this bar's first beat, or the bar before's when this one has only just begun. */
+function replayBar() {
+  if (!layout) return;
+  const t = here();
+  const i = lastAtOrBefore(layout.bars, t + 1e-3, (b) => b.start);
+  const back = i > 0 && t - layout.bars[i].start < 0.6 ? 1 : 0;
+  go(Math.max(0, layout.bars[Math.max(0, i - back)].start));
+  if (!running()) toggle();
 }
 
 /** Where you are in the song, for Home's Carry on. */
@@ -383,7 +489,8 @@ function keepPlace() {
 }
 
 function showState() {
-  $("play").textContent = state.playing ? (state.buffering ? "Wait…" : "Pause") : "Play";
+  $("play").textContent = state.waiting ? "Your turn" : state.playing ? (state.buffering ? "Wait…" : "Pause") : "Play";
+  $("by-note").setAttribute("aria-pressed", !!state.by_note);
   const r = state.range;
   $("loop").setAttribute("aria-pressed", !!r);
   if (r && layout) {
@@ -400,21 +507,30 @@ function showState() {
 
 function heard(u) {
   const ranged = JSON.stringify(u.range) !== JSON.stringify(state.range);
-  const changed = ranged || ["playing", "buffering", "speed"].some((k) => u[k] !== state[k]);
+  const changed = ranged || ["playing", "buffering", "speed", "by_note", "waiting"].some((k) => u[k] !== state[k]);
   song.update(u);
   if (state.playing && !u.playing) kept = 0; // (its place is kept at the next look)
   state = u;
   if (ranged) {
     drawRange();
-    if (playing) played({ ...playing, marks: [] });
+    if (playing) played({ ...playing, marks: [], tab: null, teacher: null, says: null });
   }
   if (changed) showState();
 }
 
 /** What was played: marks on the notes, the score and the guitar's level. */
 function played(u) {
-  if (chart && u.chart === chart.id && u.marks.length) marks.take(u.marks, noteEls);
-  const { level, marks: _, ...score } = u;
+  if (u.tab) retab(u.tab);
+  if (u.teacher) {
+    taught = { chart: u.chart, view: u.teacher };
+    if (chart && u.chart === chart.id) teacher.take(u.teacher);
+  }
+  if (u.says) say(u.says);
+  const mine = chart && u.chart === chart.id;
+  if (mine && u.marks.length) marks.take(u.marks, noteEls);
+  if (layout) showHeld(mine ? u.held : null);
+  if (u.wrong > (playing?.wrong ?? 0)) showWrong();
+  const { level, marks: _, tab: _tab, teacher: _teacher, says: _says, held: _held, wrong: _wrong, ...score } = u;
   if (level !== playing?.level) showLevel($, level);
   const key = JSON.stringify([score, !!state.range]);
   if (key !== played.key) showScore($, u, !!state.range);
@@ -462,8 +578,11 @@ function showView(view) {
   for (const b of document.querySelectorAll(".menu > button")) fold(b);
 }
 
+/** Playing, or waiting at a note. */
+const running = () => state.playing || state.waiting;
+
 function goHome() {
-  if (state.playing) send("toggle_play");
+  if (running()) send("toggle_play");
   keepPlace();
   showView("home");
   showHome();
@@ -477,8 +596,10 @@ async function openSong(row, part = mainPart(row), t = 0) {
     return;
   }
   const mine = ++opening;
-  const playing = state.playing;
+  const playing = running();
   chart = layout = null;
+  held = null;
+  $("skip").disabled = true;
   current = { row, part };
   from = null;
   $("rows").replaceChildren();
@@ -518,6 +639,8 @@ async function openSong(row, part = mainPart(row), t = 0) {
   if (mine !== opening) return;
   chart = c;
   marks.open(c.notes);
+  teacher.open(c);
+  if (taught?.chart === c.id) teacher.take(taught.view);
   $("opening").hidden = true;
   $("about").textContent = [c.tuning, c.capo ? `capo ${c.capo}` : ""].filter(Boolean).join(" · ");
   $("warning").textContent = c.warning;
@@ -637,6 +760,22 @@ $("next").addEventListener("click", () => toBar(1));
 $("loop-a").addEventListener("click", loopFrom);
 $("loop-b").addEventListener("click", loopTo);
 $("loop").addEventListener("click", toggleLoop);
+$("by-note").addEventListener("click", byNote);
+$("skip").addEventListener("click", () => send("skip_note"));
+const teach = (what) => {
+  if (chart) send("teach", { ask: { what, phrase: phraseAt(chart.phrases, here()) } });
+};
+for (const [id, what] of Object.entries({
+  "phrase-easier": "down",
+  "phrase-harder": "up",
+  "phrase-lock": "lock",
+  "song-easier": "easier",
+  "song-harder": "harder",
+  auto: "auto",
+}))
+  $(id).addEventListener("click", () => teach(what));
+$("replay-bar").addEventListener("click", replayBar);
+$("loop-phrase").addEventListener("click", loopPhrase);
 $("slower").addEventListener("click", () => setSpeed(speed - 5));
 $("faster").addEventListener("click", () => setSpeed(speed + 5));
 $("speed").addEventListener("click", () => setSpeed(100));
@@ -677,6 +816,14 @@ function toggleSide() {
   Object.assign(side, { shape: null, group: null });
 }
 $("side-toggle").addEventListener("click", toggleSide);
+// (what's folded stays folded the next time)
+for (const d of document.querySelectorAll("aside details")) {
+  d.open = !look.folded.includes(d.id);
+  d.addEventListener("toggle", () => {
+    look.folded = look.folded.filter((id) => id !== d.id).concat(d.open ? [] : d.id);
+    keep("look", look);
+  });
+}
 for (const id of ["shapes", "notes"]) $(id).addEventListener("toggle", () => Object.assign(side, { shape: null, group: null }));
 $("full").addEventListener("click", () => send("full_screen"));
 
@@ -743,6 +890,10 @@ const KEYS = {
   ArrowRight: () => toBar(1),
   "-": () => setSpeed(speed - 5),
   "=": () => setSpeed(speed + 5),
+  w: byNote,
+  z: replayBar,
+  L: loopPhrase,
+  Enter: () => state.waiting && send("skip_note"),
 };
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") for (const b of menus) fold(b);
@@ -751,7 +902,7 @@ window.addEventListener("keydown", (e) => {
     send("full_screen");
   }
   if (e.target.matches("input[type=search], select") || e.ctrlKey || e.altKey || e.metaKey) return;
-  if (document.body.dataset.view !== "song" || (e.key === " " && e.target.matches("button, summary"))) return;
+  if (document.body.dataset.view !== "song" || ([" ", "Enter"].includes(e.key) && e.target.matches("button, summary"))) return;
   if (e.target.matches("input[type=range]") && /^(Arrow|Home)/.test(e.key)) return;
   const act = KEYS[e.key];
   if (!act) return;
@@ -794,6 +945,28 @@ async function selftest(seconds) {
   await ask("seek", { t: 60 });
   await wait(seconds * 0.3);
   must(here() > 60 && here() < 62 + seconds * 0.3, `the seek went to ${here()}`);
+  // Teacher: fewer notes from the phrase at 64 s on, everything else staying where it was
+  const [bars, notes] = [layout.bars.length, chart.notes.length];
+  await ask("seek", { t: 50 });
+  await ask("teach", { ask: { what: "easier" } });
+  await wait(0.5);
+  const count = (a, b) => chart.notes.filter((n) => n.t >= a && n.t < b).length;
+  must(chart.notes.length < notes && count(48, 64) === 32 && count(64, 80) === 16, `the easier tab has ${chart.notes.length} notes`);
+  must(layout.bars.length === bars && noteEls.every((e, i) => e.textContent === chart.notes[i].token), "the easier tab is drawn wrong");
+  must($("teacher-level").textContent === "50%", `the song's level says ${$("teacher-level").textContent}`);
+  // note by note, with the test signal in: the song waits, and Skip goes on
+  if (playing?.input === "on") {
+    await ask("set_by_note", { on: true });
+    for (let k = 0; !state.waiting && k < 60; k++) await wait(0.1);
+    must(state.waiting && document.querySelector("#rows .held"), "the song didn't wait for a note");
+    const t = here();
+    await ask("skip_note");
+    await wait(0.3);
+    must(here() > t, "it didn't go on after Skip");
+    await ask("set_by_note", { on: false });
+    await wait(0.3);
+    must(state.playing && !state.waiting, "it didn't play on without note by note");
+  }
   await ask("toggle_play");
   await report();
   must(summary && summary.frames > 0, "no frames were measured");

@@ -5,6 +5,7 @@ import { ClockMap, SongClock } from "../ui/clock.js";
 import { LEFT, Layout, SIZES, leadStart, nearest } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
+import { nextWords, phraseAt, phraseSpan } from "../ui/teacher.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
 
@@ -134,4 +135,28 @@ test("the meter goes by decibels, and no score is a dash", () => {
   assert.deepEqual([along(0), along(1), along(0.001)].map((v) => Math.round(v * 100)), [0, 100, 0]);
   assert.equal(Math.round(along(0.0316) * 100), 50);
   assert.deepEqual([percent(null), percent(0.876)], ["–", "88%"]);
+});
+
+test("Teacher says what moves a phrase, and finds the one being played", () => {
+  const p = { level: 3, shown: 3, next: "clean" };
+  const how = { speed: 1, looping: false, byNote: false, auto: true };
+  assert.equal(nextWords({ ...p, next: "top" }, { ...how, auto: false }), "Every note shows");
+  assert.equal(nextWords(p, how), "A clean pass adds notes");
+  assert.match(nextWords(p, { ...how, speed: 0.8 }), /85%/);
+  assert.match(nextWords(p, { ...how, byNote: true }), /note by note/);
+  assert.match(nextWords({ ...p, shown: 1 }, how), /^Level 3 from its next turn/);
+  assert.equal(nextWords({ ...p, next: "locked" }, { ...how, byNote: true }), "Locked: it stays at this level");
+  const chart = { length: 30, phrases: [[-1, 2], [10, 0], [20, 4]] };
+  assert.deepEqual([-5, 0, 10, 29].map((t) => phraseAt(chart.phrases, t)), [0, 0, 1, 2]);
+  assert.deepEqual(phraseSpan(chart, 0), [0, 10]);
+  assert.deepEqual(phraseSpan(chart, 2), [20, 30]);
+});
+
+test("bars stay where they are when a level has fewer notes", () => {
+  const bars = [0, 1, 2].map((i) => ({ start: i * 2, end: i * 2 + 2, number: i + 1 }));
+  const times = Array.from({ length: 24 }, (_, i) => i / 4);
+  const chart = { strings: ["E", "A"], bars, notes: times.map((t) => ({ t })), spacing: times };
+  const full = new Layout(chart, 600);
+  const easy = new Layout({ ...chart, notes: chart.notes.filter((_, i) => i % 8 === 0) }, 600);
+  assert.deepEqual(easy.bars, full.bars);
 });

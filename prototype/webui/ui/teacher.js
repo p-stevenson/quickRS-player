@@ -1,0 +1,102 @@
+// Teacher in the sidebar: each phrase's level, and what moves it next.
+import { lastAtOrBefore } from "./layout.js";
+
+const NEXT = {
+  one: "One level: nothing to pick here",
+  locked: "Locked: it stays at this level",
+  mastered: "Mastered",
+  top: "Every note: play it clean to master it",
+  hand: "It stays where you put it",
+  easing: "One more rough pass eases it",
+  clean: "A clean pass adds notes",
+  clean2: "Two clean passes add notes",
+};
+/** Below this speed passes don't move the levels (src/teacher.rs). */
+const LEVEL_SPEED = 0.85;
+
+/** What happens next to a phrase, in words. */
+export function nextWords(p, { speed, looping, byNote, auto }) {
+  if (p.shown !== p.level) return `Level ${p.level} from its next turn`;
+  if (p.next === "top" && !auto) return "Every note shows";
+  if (!["top", "easing", "clean", "clean2"].includes(p.next)) return NEXT[p.next];
+  if (byNote) return "Levels hold in note by note";
+  if (looping) return "Clean passes of the loop step it up";
+  return speed < LEVEL_SPEED - 1e-6 ? "Below 85% speed the level holds" : NEXT[p.next];
+}
+
+export const phraseAt = (phrases, t) => Math.max(0, lastAtOrBefore(phrases, t + 1e-3, (p) => p[0]));
+
+/** A phrase's stretch, to loop: its start and the next one's. */
+export const phraseSpan = (chart, i) => [Math.max(0, chart.phrases[i][0]), chart.phrases[i + 1]?.[0] ?? chart.length];
+
+export class TeacherPanel {
+  constructor($, go) {
+    Object.assign(this, { $, go, chart: null, view: null, here: -1, key: "" });
+  }
+
+  /** Another song or part. */
+  open(chart) {
+    Object.assign(this, { chart, view: null, here: -1, key: "" });
+    const { $ } = this;
+    const levels = chart.phrases.length > 0;
+    $("levels").hidden = !levels;
+    $("one-level").hidden = levels;
+    $("teacher-level").textContent = "";
+    this.bars = chart.phrases.map(([start], i) => {
+      const [from, to] = phraseSpan(chart, i);
+      const b = document.createElement("button");
+      b.style.flex = `${Math.max(0.1, to - from)} 0 0`;
+      b.append(document.createElement("span"));
+      b.addEventListener("click", () => this.go(Math.max(0, start)));
+      return b;
+    });
+    $("phrase-bars").replaceChildren(...this.bars);
+  }
+
+  /** What the session said. */
+  take(view) {
+    this.view = view;
+    const { $ } = this;
+    $("auto").setAttribute("aria-checked", view.auto);
+    if (view.level === null || !this.chart) return;
+    const says = `${Math.round(view.level * 100)}%`;
+    $("teacher-level").textContent = $("song-level").textContent = says;
+    const on = view.phrases.map((p, i) => [p, this.chart.phrases[i][1]]).filter(([, top]) => top > 0);
+    const mastered = on.filter(([p]) => p.mastered).length;
+    $("mastered").textContent = mastered ? `${mastered} mastered` : "";
+    $("mastered").title = `${mastered} of ${on.length} phrases mastered`;
+    $("song-harder").disabled = on.every(([p, top]) => p.level >= top);
+    $("song-easier").disabled = on.every(([p]) => p.level <= 0);
+    view.phrases.forEach((p, i) => {
+      const top = this.chart.phrases[i][1];
+      const b = this.bars[i];
+      b.firstChild.style.height = top > 0 ? `${Math.max(8, (100 * p.level) / top)}%` : "8%";
+      b.classList.toggle("mastered", p.mastered);
+      b.classList.toggle("locked", p.locked);
+      b.title = `Phrase ${i + 1}: ${top > 0 ? `level ${p.level} of ${top}` : "one level"}`;
+    });
+    this.key = "";
+  }
+
+  /** The phrase at `t`, a few times a second; touches the page only when something changed. */
+  show(t, how) {
+    if (!this.view || !this.chart?.phrases.length) return;
+    const { $ } = this;
+    const i = phraseAt(this.chart.phrases, t);
+    const p = this.view.phrases[i];
+    const top = this.chart.phrases[i][1];
+    const words = nextWords(p, { ...how, auto: this.view.auto });
+    const key = JSON.stringify([i, p, words]);
+    if (key === this.key) return;
+    this.key = key;
+    this.bars[this.here]?.classList.remove("here");
+    this.bars[i].classList.add("here");
+    this.here = i;
+    $("phrase-level").textContent = top > 0 ? `${p.level}/${top}` : "–";
+    $("phrase-easier").disabled = top <= 0 || p.level <= 0;
+    $("phrase-harder").disabled = top <= 0 || p.level >= top;
+    $("phrase-lock").disabled = top <= 0;
+    $("phrase-lock").setAttribute("aria-pressed", p.locked);
+    $("phrase-next").textContent = words;
+  }
+}

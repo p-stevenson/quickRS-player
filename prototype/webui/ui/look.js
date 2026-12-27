@@ -32,7 +32,7 @@ export const keep = (key, value) => {
 };
 export const kept = read;
 
-export const look = read("look", { theme: "nord", font: "inter", size: "medium", side: true });
+export const look = read("look", { theme: "nord", font: "inter", size: "medium", side: true, folded: [] });
 if (!THEMES[look.theme]) look.theme = "nord";
 if (!FONTS[look.font]) look.font = "inter";
 if (!TAB_SIZES[look.size]) look.size = "medium";

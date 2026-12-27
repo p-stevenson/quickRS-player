@@ -127,6 +127,32 @@
           <p id="note-says"><b id="note-now"></b> <span id="note-where"></span> <span class="quiet">then <b id="note-next"></b></span></p>
           <div id="neck"></div>
         </details>
+        <details id="teacher" open>
+          <summary>Teacher <span id="teacher-level" class="quiet mono"></span></summary>
+          <div id="levels">
+            <div class="pick">
+              <span>This phrase</span>
+              <button id="phrase-lock" class="square" aria-pressed="false" aria-label="Keep this phrase at its level" title="Keep this phrase at its level"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+              <button id="phrase-easier" class="square" aria-label="This phrase easier" title="Fewer notes in this phrase">−</button>
+              <span id="phrase-level" class="mono"></span>
+              <button id="phrase-harder" class="square" aria-label="This phrase harder" title="More notes in this phrase">+</button>
+            </div>
+            <div id="phrase-bars" role="group" aria-label="Level of each phrase"></div>
+            <p id="phrase-next" class="quiet"></p>
+            <div class="pick">
+              <span>Whole song <span id="mastered" class="quiet"></span></span>
+              <button id="song-easier" class="square" aria-label="Whole song easier" title="Fewer notes in every phrase">−</button>
+              <span id="song-level" class="mono"></span>
+              <button id="song-harder" class="square" aria-label="Whole song harder" title="More notes in every phrase">+</button>
+            </div>
+          </div>
+          <p id="one-level" class="quiet" hidden>This part has one level, so every note shows.</p>
+          <div class="pick">
+            <button id="replay-bar" title="Play this bar again (Z)">Replay bar</button>
+            <button id="loop-phrase" aria-pressed="false" title="Loop this phrase, or stop (Shift+L)">Loop phrase</button>
+            <label id="auto-says" title="On: clean passes add notes and rough ones take them away. In a loop, clean passes bring the speed up first.">Auto <button id="auto" role="switch" aria-checked="false" aria-label="Auto: levels follow how you play"><span></span></button></label>
+          </div>
+        </details>
         <p id="steady" class="quiet small">Play head: not measured yet</p>
       </aside>
       <footer>
@@ -151,6 +177,10 @@
               <option value="bar">1 bar lead-in</option>
               <option value="seconds">1.5 s lead-in</option>
             </select>
+          </div>
+          <div class="group" role="group" aria-label="Note by note">
+            <button id="by-note" aria-pressed="false" title="The song waits for each note (W)">Note by note</button>
+            <button id="skip" title="Go on without playing this note (Enter)" disabled>Skip</button>
           </div>
           <span class="space"></span>
           <span id="input-level" class="quiet">Input <span class="meter" role="img" aria-label="Guitar level"><span></span></span></span>
