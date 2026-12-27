@@ -221,6 +221,26 @@ struct Ctl {
     rate: u32,
     /// The id of the newest preview clip sent.
     preview_issued: u64,
+    /// An output is being opened: `waiting` collects until it runs (`opened`).
+    opening: bool,
+    /// Play, pause and seek sent meanwhile: given to the output being opened, and to the next one if it fails.
+    waiting: Vec<OutCmd>,
+    /// A song was loaded or unloaded meanwhile: the next output starts it from the top, before `waiting`.
+    song_changed: bool,
+}
+
+/// Transport commands kept while a device opens (more than a person can send; the output's queue holds them all).
+const WAITING_MAX: usize = 128;
+
+/// A copy of a play, pause, seek or mark; None for any other command.
+fn transport_copy(cmd: &OutCmd) -> Option<OutCmd> {
+    Some(match cmd {
+        OutCmd::Play(t) => OutCmd::Play(*t),
+        OutCmd::Pause => OutCmd::Pause,
+        OutCmd::Seek(t) => OutCmd::Seek(*t),
+        OutCmd::Mark(n) => OutCmd::Mark(*n),
+        _ => return None,
+    })
 }
 
 impl Ctl {
@@ -230,7 +250,9 @@ impl Ctl {
             .preview_started
             .fetch_max(self.preview_issued, Ordering::Relaxed);
         self.out_tx = tx;
+        self.opening = true;
         if self.out_tx.is_some() {
+            self.send_waiting();
             self.resend_jam();
             // the song's click, its sounds made again at a new rate
             if let Some(c) = self.persist.song_click.clone() {
@@ -244,6 +266,44 @@ impl Ctl {
                 if let Some(tx) = self.out_tx.as_mut() {
                     let _ = tx.push(OutCmd::SongClick(Some(c)));
                 }
+            }
+        }
+    }
+
+    /// The output being opened runs: it has everything sent.
+    fn opened(&mut self) {
+        self.opening = false;
+        self.waiting.clear();
+        self.song_changed = false;
+    }
+
+    /// Keep what the next output can't know from `persist` and the clock: where the transport was told to go. False
+    /// for the rest (a preview clip; what `persist` holds anyway).
+    fn keep(&mut self, cmd: &OutCmd) -> bool {
+        let Some(c) = transport_copy(cmd) else {
+            if matches!(cmd, OutCmd::Song(_)) {
+                // (the song itself is in `persist`, fitted to the next output's rate)
+                self.waiting.clear();
+                self.song_changed = true;
+                return true;
+            }
+            return false;
+        };
+        let room = self.waiting.len() < WAITING_MAX;
+        if room {
+            self.waiting.push(c);
+        }
+        room
+    }
+
+    fn send_waiting(&mut self) {
+        let song = self.song_changed.then(|| OutCmd::Song(self.persist.song.clone()));
+        if let Some(tx) = self.out_tx.as_mut() {
+            for cmd in song
+                .into_iter()
+                .chain(self.waiting.iter().filter_map(transport_copy))
+            {
+                let _ = tx.push(cmd);
             }
         }
     }
@@ -349,7 +409,8 @@ struct Inner {
     events: Receiver<Event>,
     last_pos: Mutex<PosGuard>,
     /// What the UI last read of `ctl` (P27.4), given back when the control thread holds `ctl` longer than
-    /// `READ_WAIT` (it holds it while a device opens: a driver can take seconds).
+    /// `READ_WAIT` (fitting a song to a new rate). It never holds it while a driver opens: a driver can take seconds,
+    /// or never answer, and the player takes this lock every frame.
     seen: Mutex<Seen>,
 }
 
@@ -406,6 +467,8 @@ impl PosGuard {
 
 /// How long a seek may wait for the audio thread before the clock is believed again (a lost queue, no device).
 const SEEK_WAIT: Duration = Duration::from_millis(300);
+/// How long after that a late seek is still expected (then its mark is taken as lost).
+const SEEK_LOST: Duration = Duration::from_secs(10);
 
 enum Msg {
     Open(Route),
@@ -443,6 +506,9 @@ impl Engine {
                 status: Status::default(),
                 rate: 48000,
                 preview_issued: 0,
+                opening: true,
+                waiting: Vec::new(),
+                song_changed: false,
             }),
             tx,
             opens_sent: AtomicU64::new(0),
@@ -527,9 +593,10 @@ impl Engine {
 
     fn out(&self, cmd: OutCmd) -> bool {
         let mut c = self.inner.ctl.lock();
+        let kept = c.opening && c.keep(&cmd);
         match c.out_tx.as_mut() {
             Some(tx) => tx.push(cmd).is_ok(),
-            None => false,
+            None => kept,
         }
     }
 
@@ -677,9 +744,18 @@ impl Engine {
         let t = c.at(now_ns());
         let mut g = self.inner.last_pos.lock();
         if let Some(at) = g.sent_at {
-            if applied < g.sent && at.elapsed() < SEEK_WAIT {
-                // the clock is still the one from before the seek
-                return g.last;
+            if applied < g.sent {
+                let waited = at.elapsed();
+                if waited < SEEK_WAIT {
+                    // the clock is still the one from before the seek
+                    return g.last;
+                }
+                if waited < SEEK_LOST {
+                    // late (the device stopped asking for audio a while): show the clock, but go on expecting the
+                    // jump. Taking the clock for good here held the position at the old time after a late jump
+                    // back, until the song had caught up with it.
+                    return t;
+                }
             }
             g.sent_at = None;
             // the seek is heard: take the clock as it is, even if it's a hair before the seek's time
@@ -1482,51 +1558,59 @@ fn open_route(inner: &Arc<Inner>, run: &mut Running, events: &Sender<Event>) {
             exclusive: route.exclusive,
             rate: None,
         };
-        let mut guard = inner.ctl.lock();
-        let c = &mut *guard;
-        let (mut out_tx, mut in_tx, mut onsets_rx) = (None, None, None);
         let mut trash = Vec::new();
-        let result = backend::open_duplex(&ireq, &oreq, &mut |iinfo, oinfo| {
-            fit_to_rate(c, oinfo.rate);
-            let state = output_state(inner, c);
-            let input = input_side(
-                inner,
-                &c.persist,
-                iinfo,
-                MonitorSink::Duplex,
-                &mut trash,
-                &mut in_tx,
-                &mut onsets_rx,
-            );
-            let output = output_side(
-                inner,
-                state,
-                oinfo,
-                MonitorSource::Duplex,
-                route.base_channel,
-                &mut trash,
-                &mut out_tx,
-            );
-            Duplex { input, output }
+        // (`ctl` is held only to build the sides, not while the driver opens or starts)
+        let result = timed("input and output", || {
+            backend::open_duplex(&ireq, &oreq, &mut |iinfo, oinfo| {
+                let mut guard = inner.ctl.lock();
+                let c = &mut *guard;
+                fit_to_rate(c, oinfo.rate);
+                let (mut out_tx, mut in_tx, mut onsets_rx) = (None, None, None);
+                let state = output_state(inner, c);
+                let input = input_side(
+                    inner,
+                    &c.persist,
+                    iinfo,
+                    MonitorSink::Duplex,
+                    &mut trash,
+                    &mut in_tx,
+                    &mut onsets_rx,
+                );
+                let output = output_side(
+                    inner,
+                    state,
+                    oinfo,
+                    MonitorSource::Duplex,
+                    route.base_channel,
+                    &mut trash,
+                    &mut out_tx,
+                );
+                // from here on the app's changes go to these sides
+                c.set_out_tx(&inner.shared, out_tx);
+                c.in_tx = in_tx;
+                c.onsets_rx = onsets_rx;
+                Duplex { input, output }
+            })
         });
         match result {
             Ok(stream) => {
                 st.input = Some(stream.info().clone());
                 st.output = Some(stream.info().clone());
                 st.duplex = true;
-                c.set_out_tx(&inner.shared, out_tx);
-                c.in_tx = in_tx;
-                c.onsets_rx = onsets_rx;
-                c.status = st;
                 run.trash.extend(trash);
                 run.output = Some(stream);
                 run.duplex = true;
                 run.silent = false;
-                drop(guard);
+                inner.ctl.lock().opened();
+                set_status(inner, st);
                 let _ = events.send(Event::Changed);
                 return;
             }
             Err(e) => {
+                let mut c = inner.ctl.lock();
+                c.set_out_tx(&inner.shared, None);
+                c.in_tx = None;
+                c.onsets_rx = None;
                 st.input_error = Some(format!(
                     "couldn't open {} for input and output: {e}",
                     inp.device.id
@@ -1542,46 +1626,74 @@ fn open_route(inner: &Arc<Inner>, run: &mut Running, events: &Sender<Event>) {
     if st.input_error.is_none() {
         st.input_error = prev_err.filter(|_| run.input.is_none());
     }
-    inner.ctl.lock().status = st;
+    set_status(inner, st);
     let _ = events.send(Event::Changed);
+}
+
+/// Run a device opening, saying so in the log when the driver is slow to answer.
+fn timed<T>(what: &str, open: impl FnOnce() -> T) -> T {
+    let t0 = Instant::now();
+    let r = open();
+    let took = t0.elapsed();
+    if took > Duration::from_secs(1) {
+        log::warn!("audio: the {what} took {:.1} s to open", took.as_secs_f64());
+    }
+    r
+}
+
+/// The status after an opening. The guitar channel may have been changed meanwhile: the newest stays.
+fn set_status(inner: &Inner, mut st: Status) {
+    let mut c = inner.ctl.lock();
+    if let Some(i) = st.route.input.as_mut() {
+        i.channel = c.persist.channel;
+    }
+    c.status = st;
 }
 
 fn open_output(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
     let route = run.route.clone();
-    let mut guard = inner.ctl.lock();
-    let c = &mut *guard;
-    let mut out_tx = None;
+    // the old output is gone: what's sent from now on is for the new one
+    inner.ctl.lock().set_out_tx(&inner.shared, None);
     let mut trash = Vec::new();
-    let try_open = |dev: &DeviceId,
-                    c: &mut Ctl,
-                    out_tx: &mut Option<rtrb::Producer<OutCmd>>,
-                    trash: &mut Vec<rtrb::Consumer<Trash>>| {
+    // (`ctl` is held only to build the side, not while the driver opens or starts)
+    let try_open = |dev: &DeviceId, trash: &mut Vec<rtrb::Consumer<Trash>>| {
         let req = OutputRequest {
             device: dev.clone(),
             buffer: route.buffer,
             exclusive: route.exclusive,
             rate: None,
         };
-        backend::open_output(&req, &mut |info| {
-            fit_to_rate(c, info.rate);
-            let state = output_state(inner, c);
-            output_side(
-                inner,
-                state,
-                info,
-                MonitorSource::None,
-                route.base_channel,
-                trash,
-                out_tx,
-            )
-        })
+        let r = timed("output", || {
+            backend::open_output(&req, &mut |info| {
+                let mut guard = inner.ctl.lock();
+                let c = &mut *guard;
+                fit_to_rate(c, info.rate);
+                let state = output_state(inner, c);
+                let mut out_tx = None;
+                let side = output_side(
+                    inner,
+                    state,
+                    info,
+                    MonitorSource::None,
+                    route.base_channel,
+                    trash,
+                    &mut out_tx,
+                );
+                c.set_out_tx(&inner.shared, out_tx);
+                side
+            })
+        });
+        if r.is_err() {
+            inner.ctl.lock().set_out_tx(&inner.shared, None);
+        }
+        r.map_err(|e| e.to_string())
     };
     let silent_dev = DeviceId {
         backend: Backend::Null,
         id: "null".into(),
     };
     let mut result = match &route.output {
-        Some(dev) => try_open(dev, c, &mut out_tx, &mut trash).map_err(|e| e.to_string()),
+        Some(dev) => try_open(dev, &mut trash),
         None => Err(String::new()),
     };
     run.silent = false;
@@ -1590,14 +1702,13 @@ fn open_output(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
             st.output_error = Some(e.clone());
             run.output_failed_at = Some(Instant::now());
         }
-        out_tx = None;
-        result = try_open(&silent_dev, c, &mut out_tx, &mut trash).map_err(|e| e.to_string());
+        result = try_open(&silent_dev, &mut trash);
         run.silent = true;
     }
     if let Ok(stream) = result {
         st.output = Some(stream.info().clone());
         st.silent_output = run.silent;
-        c.set_out_tx(&inner.shared, out_tx);
+        inner.ctl.lock().opened();
         run.trash.extend(trash);
         run.output = Some(stream);
     }
@@ -1606,12 +1717,9 @@ fn open_output(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
 fn open_input(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
     let route = run.route.clone();
     let Some(inp) = &route.input else { return };
-    let mut guard = inner.ctl.lock();
-    let c = &mut *guard;
-    let out_rate = c.rate;
+    let out_rate = inner.ctl.lock().rate;
     let out_block = st.output.as_ref().map(|o| o.block).unwrap_or(256);
     let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(MONITOR_QUEUE);
-    let (mut in_tx, mut onsets_rx) = (None, None);
     let mut trash = Vec::new();
     let mut in_block = 0usize;
     let req = InputRequest {
@@ -1621,22 +1729,32 @@ fn open_input(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
         rate: Some(out_rate),
     };
     let mut mon_tx = Some(mon_tx);
-    let result = backend::open_input(&req, &mut |info| {
-        in_block = info.block;
-        let sink = MonitorSink::Queue {
-            tx: mon_tx.take().expect("one input side"),
-            resampler: LinearResampler::new(info.rate, out_rate),
-            resampler_dry: LinearResampler::new(info.rate, out_rate),
-        };
-        input_side(
-            inner,
-            &c.persist,
-            info,
-            sink,
-            &mut trash,
-            &mut in_tx,
-            &mut onsets_rx,
-        )
+    // (`ctl` is held only to build the side, not while the driver opens or starts)
+    let result = timed("input", || {
+        backend::open_input(&req, &mut |info| {
+            in_block = info.block;
+            let sink = MonitorSink::Queue {
+                tx: mon_tx.take().expect("one input side"),
+                resampler: LinearResampler::new(info.rate, out_rate),
+                resampler_dry: LinearResampler::new(info.rate, out_rate),
+            };
+            let mut guard = inner.ctl.lock();
+            let c = &mut *guard;
+            let (mut in_tx, mut onsets_rx) = (None, None);
+            let side = input_side(
+                inner,
+                &c.persist,
+                info,
+                sink,
+                &mut trash,
+                &mut in_tx,
+                &mut onsets_rx,
+            );
+            // from here on the app's changes go to this side
+            c.in_tx = in_tx;
+            c.onsets_rx = onsets_rx;
+            side
+        })
     });
     match result {
         Ok(stream) => {
@@ -1650,17 +1768,19 @@ fn open_input(inner: &Arc<Inner>, run: &mut Running, st: &mut Status) {
                 (in_block as f64 * out_rate as f64 / stream.info().rate as f64).ceil() as usize;
             let target = in_block_out + out_block + CUSHION_MARGIN;
             let cushion = Cushion::new(mon_rx, target, out_block.max(4096));
-            if let Some(tx) = c.out_tx.as_mut() {
+            if let Some(tx) = inner.ctl.lock().out_tx.as_mut() {
                 let _ = tx.push(OutCmd::Cushion(Some(Box::new(cushion))));
             }
             st.input = Some(stream.info().clone());
             st.input_error = None;
-            c.in_tx = in_tx;
-            c.onsets_rx = onsets_rx;
             run.trash.extend(trash);
             run.input = Some(stream);
         }
         Err(e) => {
+            let mut c = inner.ctl.lock();
+            c.in_tx = None;
+            c.onsets_rx = None;
+            drop(c);
             st.input_error = Some(e.to_string());
             run.input_failed_at = Some(Instant::now());
         }
@@ -1686,7 +1806,7 @@ fn supervise(inner: &Arc<Inner>, run: &mut Running, events: &Sender<Event>) {
         st.output_error = Some(msg);
         st.input = if run.duplex { None } else { st.input };
         open_output_fallback(inner, run, &mut st);
-        inner.ctl.lock().status = st;
+        set_status(inner, st);
         run.output_failed_at = Some(Instant::now());
         if run.duplex {
             run.input_failed_at = Some(Instant::now());
@@ -1749,7 +1869,7 @@ fn supervise(inner: &Arc<Inner>, run: &mut Running, events: &Sender<Event>) {
         } else {
             run.output_failed_at = Some(now);
         }
-        inner.ctl.lock().status = st;
+        set_status(inner, st);
         let _ = events.send(Event::Changed);
     }
     if run.input.is_none() && run.route.input.is_some() && !run.duplex && due(run.input_failed_at) {
@@ -1762,7 +1882,7 @@ fn supervise(inner: &Arc<Inner>, run: &mut Running, events: &Sender<Event>) {
         } else {
             run.input_failed_at = Some(now);
         }
-        inner.ctl.lock().status = st;
+        set_status(inner, st);
         let _ = events.send(Event::Changed);
     }
 }

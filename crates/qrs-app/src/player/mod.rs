@@ -2565,6 +2565,7 @@ impl PlayerView {
             "loop_start" => {
                 let a = self.chart.snap(self.now());
                 self.tab.sel = None;
+                self.stop_synth(); // (the selection's passage goes with it)
                 self.range_from = Some(rules::RangeFrom::Marks);
                 self.loop_a = Some(a);
                 if self.loop_b.is_some_and(|b| b <= a) {
