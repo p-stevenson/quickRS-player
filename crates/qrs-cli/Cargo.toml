@@ -30,7 +30,6 @@ serde.workspace = true
 serde_json.workspace = true
 realfft.workspace = true
 sha2.workspace = true
-ring.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 qrs-audio = { workspace = true, features = ["asio"] }

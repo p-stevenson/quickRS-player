@@ -5,7 +5,7 @@
 //! Kept apart from the tab's drawing so other renderers (a printed page) can use it: `lyric_marks` and
 //! `place_words` are the layout (no painter), `draw_lyric_line` paints one row's line with egui.
 //!
-//! The karaoke line (the Lyrics tile and the highway's lyric band, P54.21, D356): `sung_at` says which line is being
+//! The karaoke line (the Lyrics tile, P54.21, D356): `sung_at` says which line is being
 //! sung and which comes next, `wrap_syllables` and `rows_in_view` lay a line out in rows; the painting is the
 //! player's (`tiles.rs`).
 
@@ -147,7 +147,7 @@ pub fn draw_lyric_line(
     }
 }
 
-/// Which lyric lines show at `now` (the Lyrics tile and the highway's band): `line` is being sung (it shows 0.4 s
+/// Which lyric lines show at `now` (the Lyrics tile): `line` is being sung (it shows 0.4 s
 /// before its first syllable, and goes 2 s after its end when the next is more than 2 s away), `next` is the one
 /// after it, `main` the one to show big: the line being sung, else the next when it starts within 8 s.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,9 +1,8 @@
 Troubleshooting
 ---------------
-If your problem isn't here, please [report it](#reporting-a-bug).
+If your problem isn't here, look in the log: Settings (`F2`) > *About* >
+*Show the log file*.
 
-* [Reporting a bug](#reporting-a-bug)
-* [Windows, macOS or Linux won't open it](#windows-macos-or-linux-wont-open-it)
 * [It says quickRS is already running](#it-says-quickrs-is-already-running)
 * [The window flashes and closes](#the-window-flashes-and-closes)
 * [Songs say "needs keys"](#songs-say-needs-keys)
@@ -17,56 +16,11 @@ If your problem isn't here, please [report it](#reporting-a-bug).
 * [Everything is late or early](#everything-is-late-or-early)
 * [Clicks or crackles](#clicks-or-crackles)
 * [No sound, or no guitar, on Linux](#no-sound-or-no-guitar-on-linux)
-* [NAM captures](#nam-captures)
-* [A recording isn't in the folder](#a-recording-isnt-in-the-folder)
 * [My scores or settings are gone](#my-scores-or-settings-are-gone)
-* [The update didn't install](#the-update-didnt-install)
 * [A song needs the Mac SNG key](#a-song-needs-the-mac-sng-key)
 * [quickRS closed when I switched my interface on](#quickrs-closed-when-i-switched-my-interface-on)
 * [The screen goes dark during a song](#the-screen-goes-dark-during-a-song)
 * [The text is too small](#the-text-is-too-small)
-
-
-### Reporting a bug
-
-In quickRS: Settings (`F2`) > *About*.
-
-* *Report a bug* opens a new issue on
-  [GitHub Issues](https://github.com/arpan2711/quickRS-player/issues) in your
-  browser, with your quickRS version and system already filled in, and a
-  short form: what happened, what you did just before, what you expected, and
-  your audio setup (interface, amp modeller, Real Tone Cable or mic).
-* *Show the log file* opens the folder with `quickrs.log` selected. If quickRS
-  crashed or showed an error, drag the log into the issue.
-
-Nothing is sent by quickRS itself: you see the issue before you post it. You
-need a (free) GitHub account. If quickRS won't start at all, open an issue on
-the [Issues page](https://github.com/arpan2711/quickRS-player/issues/new)
-yourself; the log is `.quickrs-cache/quickrs.log` in the
-[data folder](INSTALL.md#where-your-data-lives).
-
-On Mac and Linux especially, please say what you're running it on (the Mac or
-distribution, and your audio interface): those versions have had far less
-testing. On Linux, `./quickRS-*.AppImage cli devices` prints the sound devices
-quickRS sees; paste that in too.
-
-
-### Windows, macOS or Linux won't open it
-
-The Windows and Mac versions aren't signed with a paid certificate, so both
-systems warn you the first time. Nothing is wrong with the download.
-
-* **Windows**: the blue *"Windows protected your PC"* box. Click *More info*,
-  then *Run anyway*. Why, and what to do if antivirus removes quickrs.exe: see
-  [INSTALL](INSTALL.md#windows-protected-your-pc).
-* **Windows, nothing happens**: you may be running it from inside the zip.
-  Right-click the zip, *Extract All...*, and start it from the extracted folder.
-* **macOS**: "Apple could not verify quickRS" (or "is damaged"). Open *System
-  Settings* > *Privacy & Security*, scroll down and click *Open Anyway*. See
-  [INSTALL](INSTALL.md#apple-could-not-verify-quickrs).
-* **Linux**: the AppImage must be made executable first (`chmod +x`). A
-  message about FUSE, or about `libasound.so.2`: see
-  [INSTALL](INSTALL.md#linux).
 
 
 ### It says quickRS is already running
@@ -210,10 +164,7 @@ still score low:
 * Turn the gain on your interface down until its light stays off on your
   hardest strum, and calibrate again.
 * On an amp modeller, a clean or lightly driven sound is easier to score
-  than heavy distortion. With a dry input, quickRS's own distortion
-  doesn't matter: it listens to the guitar before it.
-* A take (`Ctrl+R`) shows which chords it heard wrong and what it heard
-  instead.
+  than heavy distortion.
 
 
 ### Everything is late or early
@@ -239,9 +190,6 @@ you can tell whether a change helped.
 * On Windows, if your interface has an ASIO driver (listed as *ASIO: lowest
   delay* in Settings > *Sound*), try it. If Turbo (*Low-latency output*) is
   on, try turning it off in the same card.
-* With NAM captures in the chain: each one takes a good share of a processor
-  core. Switch an amp back to *MODELLED*, or use fewer at once.
-
 
 ### No sound, or no guitar, on Linux
 
@@ -255,54 +203,18 @@ The Linux version is new, and sound is the part most likely to need work.
 * To try a smaller buffer on PipeWire while you play (until the next
   restart): `pw-metadata -n settings 0 clock.force-quantum 128` in a terminal;
   `... clock.force-quantum 0` undoes it.
-* If the sound drops out and comes back every few seconds, please
-  [report it](#reporting-a-bug) with the log and what `cli devices` prints.
-
-
-### NAM captures
-
-* **It asks for a key.** Downloads come from TONE3000, through your own free
-  account there. Sign in on tone3000.com, open *Settings* > *API Keys*,
-  create a key, copy the publishable one (it starts `t3k_pub_`) and paste it
-  where quickRS asks. You do this once. Your own `.nam` files need no key:
-  Settings > *Tone* > *NAM captures* > *Add files...*.
-* **Too clean or too dirty.** Settings > *Tone* > *NAM captures* > *Interface
-  reference level*: raise it if captures sound too clean, lower it if too
-  dirty. Calibrate your input first.
-* **A file doesn't show up.** It has to be a NAM file that runs; *Look for
-  new files* says why one was left out.
-* **Crackles.** See [above](#clicks-or-crackles).
-
-See [AUDIO-SETUP](AUDIO-SETUP.md#nam-captures).
-
-
-### A recording isn't in the folder
-
-A recording appears in your recordings folder when you stop it (`Shift+R`),
-or when you leave the song or the amp room. Until then it's written in
-quickRS's own cache folder, so a recording that's running or paused isn't in
-the folder yet. A recording under a second long isn't kept. If quickRS closed
-mid-recording, the next start puts what was recorded in the folder, marked
-*(recovered)*.
-
-Recordings from a song start with the song's name
-(`<song> - quickRS <date> <time>.wav`). Settings > *Library* >
-*RECORDINGS* says where they go and has *Open*. See
-[PLAYING](PLAYING.md#recording).
-
-(`R` records what you hear. A take, the loop checked against the chart, is
-`Ctrl+R`.)
+* If the sound drops out and comes back every few seconds, look at the log and
+  at what `quickrs-cli devices` prints.
 
 
 ### My scores or settings are gone
 
-quickRS keeps a copy of your settings, scores, bests and reviews for each of
-the last 7 days, and one from before each update.
+quickRS keeps a copy of your settings, scores and bests for each of the last
+7 days.
 
 1. Settings (`F2`) > *About*, scroll to *YOUR DATA · BACKUPS*.
 2. Press *Restore...* beside the day you want. It asks first, then quickRS
-   starts again with that copy. Your songs, keys, takes and recordings aren't
-   touched.
+   starts again with that copy. Your songs and keys aren't touched.
 
 If a file was damaged (a crash or a full disk while saving), quickRS says so
 when it starts, keeps the damaged file beside the good ones (its name ends
@@ -311,24 +223,6 @@ couldn't be saved, something else has it open or the disk is full: nothing is
 lost yet, but fix that before you close quickRS.
 
 See [INSTALL](INSTALL.md#backups).
-
-
-### The update didn't install
-
-When an update can't be installed, quickRS says why, and nothing is changed:
-
-* *"Couldn't reach GitHub"*, *"The download was incomplete"*: try again in a
-  while, or download the new version from the release page.
-* *"The update didn't match its checksum"*: the download was damaged on the
-  way. Try again.
-* The release page opened in your browser instead: quickRS's folder can't be
-  written to (for example it is in `C:\Program Files`, or on a Mac the app
-  runs from the .dmg or Downloads). Move quickRS somewhere you can write to,
-  or update [by hand](UPDATING.md#by-hand). On Linux this is how every update
-  goes: see [UPDATING](UPDATING.md#linux).
-* No notice at all: check *Check for updates on start* in Settings >
-  *About*, or press *Check for updates* there. A version you skipped shows
-  there with *Offer it again*.
 
 
 ### A song needs the Mac SNG key
@@ -350,10 +244,9 @@ site for a newer driver.
 
 ### The screen goes dark during a song
 
-quickRS keeps the screen on while a song plays or a recording runs, and lets
-it sleep again when you pause. On Linux it asks your desktop to do this; if
+quickRS keeps the screen on while a song plays, and lets it sleep again when you pause. On Linux it asks your desktop to do this; if
 yours doesn't listen, set the screen's blank time longer in your desktop's
-settings and [tell us](#reporting-a-bug) which desktop it is.
+settings.
 
 
 ### The text is too small

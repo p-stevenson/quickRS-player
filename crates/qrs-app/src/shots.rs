@@ -470,7 +470,7 @@ impl Shots {
             });
         }
         // P54.37 (layout A): the player's views in every theme: the tab, compact, Both, the full screen,
-        // the tiles and the controls, lyrics under the tab, recording
+        // the tiles and the controls, lyrics under the tab
         for th in [mid, ThemeName::Daylight, ThemeName::Graphite] {
             for (name, page) in [
                 ("99a_player", Page::Player),

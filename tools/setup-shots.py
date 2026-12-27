@@ -40,9 +40,6 @@ CROPS = [
     # Settings > Library's song folders (the keys' "looked in" line, with this PC's paths, left out)
     ("folders", "91_settings_library_folders", "graphite", (386, 130, 1166, 400), 600),
     ("folders-daylight", "91_settings_library_folders", "daylight", (386, 130, 1166, 400), 600),
-    # the amp room as one screen (P37.1, P38.1): the chain and the open unit
-    ("room", "94_room", "graphite", (20, 85, 1420, 590), 620),
-    ("room-daylight", "94_room", "daylight", (20, 85, 1420, 590), 620),
     # each theme: the sidebar and Home's first card
     ("theme-midnight", "00_home", "midnight", (28, 25, 700, 470), 400),
     ("theme-graphite", "00_home", "graphite", (28, 25, 700, 470), 400),
@@ -55,7 +52,7 @@ def scratch_data(scratch: Path) -> Path:
     data = scratch / "quickRS Data"
     music = scratch / "Music"
     songs = music / "quickRS Songs"
-    for d in (data, songs, music / "quickRS Recordings", music / "quickRS Takes"):
+    for d in (data, songs):
         d.mkdir(parents=True, exist_ok=True)
     for pack in FIXTURES.glob("*.feedpak"):
         dst = songs / pack.name
@@ -71,8 +68,6 @@ def scratch_data(scratch: Path) -> Path:
         # (on, as a new user has it: the songs page's picture shows the switch on, P54.39d; RS's dlc folders
         # themselves stay out through library_dirs_removed)
         "search_rocksmith_dlc": True,
-        "recordings_dir": str(music / "quickRS Recordings"),
-        "takes_dir": str(music / "quickRS Takes"),
         "first_setup": "done",
     }
     (data / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")

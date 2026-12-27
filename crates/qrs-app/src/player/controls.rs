@@ -1054,9 +1054,9 @@ impl PlayerView {
 
     // -- View ----------------------------------------------------------------------------------------------------
 
-    /// The tab's options, the highway's. Returns the page's bottom.
+    /// The tab's options. Returns the page's bottom.
     /// CAPO (P54.14, D270), only for a capo song: play it without one, its open strings moved to the capo's fret on the
-    /// tab, the highway and in the scoring. Returns where the next card starts.
+    /// tab and in the scoring. Returns where the next card starts.
     fn draw_capo_card(&mut self, ui: &Ui, x: f32, y: f32, w: f32) -> f32 {
         let capo = self.song_capo();
         if capo == 0 {

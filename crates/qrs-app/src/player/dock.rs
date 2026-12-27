@@ -1,9 +1,7 @@
 //! The full-screen dock (P54.33, D515-D519, owner: "full screen means the ENTIRE screen is the tab ... I still want to
 //! see the score, somewhere sensible that doesn't affect reading the tab"). Small panels (the score, the Shapes panel
-//! and the Teacher: `dock_panels`) float over the full-screen tab and the RS Highway's full screen as
-//! compact cards on a floating plate, each foldable to a pill. Where they go is [`layout`]: stacked in a corner without
-//! overlapping each other or the rects the page must keep clear (the tab's cursor row, the highway's lyric band and
-//! lanes); when no corner is clear they fade out of the way (and let clicks through to the page).
+//! and the Teacher: `dock_panels`) float over the full-screen tab as compact cards on a floating plate, each foldable to a pill. Where they go is [`layout`]: stacked in a corner without
+//! overlapping each other or the rects the page must keep clear (the tab's cursor row); when no corner is clear they fade out of the way (and let clicks through to the page).
 //!
 //! On the full-screen tab (P54.44, D681-D685, revising D562's band) the cards float over the lower rows as see-through
 //! glass, clear of the cursor's row and the next; when those rows come down to them the cards fade out and come back
@@ -179,7 +177,7 @@ pub fn layout(
     let mut first = None;
     for &c in &order {
         // the corner's stack in the whole screen, else in the part of it beyond an avoided rect (below or above a
-        // tab's row, beside the highway's lanes), the largest first
+        // tab's row), the largest first
         let mut rooms = vec![screen];
         for a in avoid {
             let (x0, x1, y0, y1) = (screen.min.x, screen.max.x, screen.min.y, screen.max.y);
@@ -820,7 +818,7 @@ mod tests {
 
     #[test]
     fn a_row_grows_inward_from_its_corner() {
-        // the highway: the score at the top right, the next panel to its left
+        // the score at the top right, the next panel to its left
         let screen = Rect::from_min_size(pos2(16.0, 58.0), vec2(1400.0, 700.0));
         let pl = layout(
             screen,

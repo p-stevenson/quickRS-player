@@ -31,25 +31,23 @@ KINDS = ["overlap", "cut", "short", "spill", "stretched", "small", "empty", "cov
 SIZES = ["980x574", "1024x768", "1280x720", "1366x768", "1440x900", "1600x900", "1920x1080", "2560x1440",
          "3440x1440", "3840x2160", "980x1150"]
 
-# The main screens: Home, library, player (highway, tab, staff, tiles, controls, results, review), the note widget, the
-# amp room, every settings page, the first-run pages and dialogs. A name takes every shot whose name contains it, so
+# The main screens: Home, library, player (tab, staff, tiles, controls, results), the note widget, every settings page, the first-run pages and dialogs. A name takes every shot whose name contains it, so
 # most come in their theme variants too.
 SHOTS = [
-    "00_home", "00w_home_whats_new", "40_device_offer", "41_note_widget", "41b_note_widget_chords", "93_home_amp",
+    "00_home", "40_device_offer", "41_note_widget", "41b_note_widget_chords",
     "01_library", "02_library_selected", "03_picker", "04_playlist_menu", "05_new_playlist", "07_loading",
     "04_search", "42_saved_licks", "50_library_ranks",
     "08_count_in", "10_player", "11_player_guitar_neck", "12_tiles_tuner_lyrics", "12c_tiles_scrolled",
-    "12f_tuner_arc", "13_selection_loop", "13d_sections", "13h_tab_tools", "13i_tab_full", "13l_highway",
+    "12f_tuner_arc", "13_selection_loop", "13d_sections", "13h_tab_tools", "13i_tab_full",
     "13p_tab_both", "13p_tab_staff", "14_controls", "14b_controls_sound", "14c_controls_view", "15_paused",
-    "16_toast", "18_indicators", "19_shortcuts", "37b_review_key_menu", "37d_lamps_row", "44_ear_mode",
-    "49_note_by_note", "70_board_tile", "71_board_view",
-    "30_results", "31_results_practice", "32_no_audio", "33_review", "34_review_spot", "36_review_history",
-    "20_settings_audio", "20_settings_tone", "20_settings_display", "20_settings_timing", "20_settings_library",
+    "16_toast", "18_indicators", "19_shortcuts", "37d_lamps_row", "44_ear_mode",
+    "49_note_by_note",
+    "30_results", "31_results_practice", "32_no_audio",
+    "20_settings_audio", "20_settings_display", "20_settings_timing", "20_settings_library",
     "20_settings_about", "20_settings_practice", "20b_settings_input_level", "20f_settings_all_devices",
-    "91b_settings_library_keys", "20n_settings_nam_manage",
+    "91b_settings_library_keys",
     "95_setup_input", "95c_setup_level", "95h_setup_timing", "95h0c_setup_playresult", "97_calibrate_calibrate",
     "first_setup",
-    "38_room_rig", "38_room_sounds", "38_room_catalogue-", "38_room_info-",
 ]
 
 

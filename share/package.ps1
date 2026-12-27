@@ -6,7 +6,7 @@
 #   - there are no keys, only keys.example.json;
 #   - (as the owner's zip) the psarc-to-feedpak converter is a page of quickrs.exe (quickRS-rust P54.31, D502): no
 #     Converter exe and no "Convert songs.bat" any more; `quickrs-cli convert-folder` is the console's way;
-#   - it writes dist\SHA256SUMS.txt beside the zip, which the in-app updater checks downloads against.
+#   - it writes dist\SHA256SUMS.txt beside the zip.
 # The zip's README.txt is written from README.template.txt with this version in it (never kept as a file here).
 # It builds with the `dist` profile (fat LTO, ../quickRS-rust D212) into target\share\dist, so the owner's own target\release build is left alone (and can stay running).
 # Run from anywhere: powershell -ExecutionPolicy Bypass -File package.ps1
@@ -57,11 +57,11 @@ try {
     $zip = Join-Path $dist "$name-windows-x64.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     # the files at the zip's top (quickRS-rust P54.39d, D613): Extract All makes one folder with quickrs.exe in it,
-    # not a folder in a folder; the in-app updater takes either shape (update.rs `staged_root`, since 0.2.0)
+    # not a folder in a folder
     Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip
     $mb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
     Write-Host "Made $zip ($mb MB)"
-    # SHA256SUMS.txt for the updater (D36 in ../quickRS-rust): this zip's line replaces its old one; lines for other
+    # SHA256SUMS.txt: this zip's line replaces its old one; lines for other
     # zips (the Mac one, added by the public repo's release-mac workflow) are kept.
     $sums = Join-Path $dist 'SHA256SUMS.txt'
     $out_sums = @(& (Join-Path $bin 'quickrs-cli.exe') sums $zip -o -)

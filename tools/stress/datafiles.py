@@ -2,10 +2,10 @@
 
   python datafiles.py [--only NAME]
 
-For each user file (config.json, userdata.json, progress.json, reviews.json, captures/captures.json,
+For each user file (config.json, userdata.json, progress.json,
 practice.jsonl) and each case (garbage, zero bytes, cut in half, locked for the whole run, read-only), from a
 clean copy of the scratch data folder: start, wait for the library, open a song for a few seconds (so progress /
-practice / reviews get written), favourite it (userdata), quit through the window's close (the exit saves run).
+practice get written), favourite it (userdata), quit through the window's close (the exit saves run).
 Pass: the app starts and quits by itself, no panic, the log says what happened to the file, and nothing is lost:
 a damaged file is kept aside (never overwritten), a locked / read-only file is unchanged and not replaced.
 QRS_DATA is the clean template; each case runs in QRS_DATA/../datafiles/<case>.
@@ -23,7 +23,7 @@ import time
 sys.path.insert(0, os.path.dirname(__file__))
 from qd import DATA, App, panics  # noqa: E402
 
-FILES = ["config.json", "userdata.json", "progress.json", "reviews.json", "captures/captures.json", "practice.jsonl"]
+FILES = ["config.json", "userdata.json", "progress.json", "practice.jsonl"]
 CASES = ["garbage", "zero", "half", "locked", "readonly"]
 SONG = os.environ.get("QRS_SONG", "The Scientist")
 
@@ -33,7 +33,7 @@ def seed(root):
     p = os.path.join(root, "userdata.json")
     if not os.path.exists(p):
         json.dump({"favorites": [], "playlists": {}, "scores": {}}, open(p, "w"))
-    for name, body in [("progress.json", "{}"), ("reviews.json", "{}")]:
+    for name, body in [("progress.json", "{}")]:
         q = os.path.join(root, name)
         if not os.path.exists(q):
             open(q, "w").write(body)

@@ -5,7 +5,6 @@
 //! scale, and every size here is the Python number.
 
 pub mod anim;
-pub mod capmark;
 pub mod glass;
 pub mod hall;
 pub mod icons;

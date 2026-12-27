@@ -1,16 +1,13 @@
 quickRS for Linux
 =================
 
-A practice player for your own RS 2014 songs, played with your real guitar or bass. The Linux version is new: it
-has been built and run on Ubuntu and Debian, but not yet tried on many real machines or audio interfaces. Please
-tell us how it goes on yours (section 8).
+A practice player for your own RS 2014 songs, played with your real guitar. The Linux version hasn't been tried on
+many real machines or audio interfaces.
 
 You need: a 64-bit PC with a reasonably current distro (Ubuntu 22.04 or newer, Mint 21+, Debian 12+, Fedora 36+,
 current Arch, and their relatives); a normal desktop (GNOME, KDE, Cinnamon, Xfce...) with PipeWire or
 PulseAudio, which nearly every distro has; your guitar on an audio interface (or a Real Tone Cable, or a
 microphone); and your own RS 2014 songs. quickRS comes with no songs and no RS keys.
-
-The full guide, with pictures: https://github.com/arpan2711/quickRS-player (the docs folder there).
 
 
 1. Run it
@@ -32,10 +29,10 @@ If it doesn't start:
   - a FUSE message and nothing else: run it as
         ./quickRS-*-linux-x86_64.AppImage --appimage-extract-and-run
     or use the .tar.gz instead: unpack it and run ./quickrs in its folder.
-  - anything else: run it from a terminal and send what it prints, and the log (section 7).
+  - anything else: run it from a terminal and look at what it prints, and the log (section 6).
 
 The same file also holds quickRS's helper:
-    ./quickRS-*.AppImage cli devices    what audio devices quickRS sees, and what it picks (useful in a report)
+    ./quickRS-*.AppImage cli devices    what audio devices quickRS sees, and what it picks
 
 
 2. Your songs (from RS on Windows)
@@ -90,46 +87,22 @@ play (until the next restart), in a terminal:
     pw-metadata -n settings 0 clock.force-quantum 128
 and to undo it:
     pw-metadata -n settings 0 clock.force-quantum 0
-Please tell us whether this made a difference (section 8).
 
 
 5. The first start
 ------------------
 The first-time setup opens, three pages: Your songs (your song folders and RS's keys), Your guitar (input, output,
 a level check, calibration and a short tune to play for the timing: about two minutes) and Done, whose EXTRAS card
-has the optional things (the look, the note widget, NAM captures). Settings (F2) > About runs it again;
+has the optional things (the look, the note widget). Settings (F2) > About runs it again;
 Settings (F2) > Sound > "Set up my guitar again" runs the guitar part alone.
 
 Songs open with every note, and nothing changes the level by itself. Turn on Auto in the Teacher tile and each
 phrase adapts as you play. To start new songs easier: Controls > Practise > "NEW SONGS START AT".
 
 
-6. Updates
-----------
-quickRS looks for a new version at most once a day. It can't replace an AppImage by itself: on Linux "Update now"
-opens the download page. Download the new AppImage, make it executable and put it in place of the old file (if its
-name or place changed, press Settings (F2) > About > "Update quickRS in the app menu" once). Your settings and
-scores are kept apart (section 7), so the new version finds them. Settings (F2) > About turns the check off.
-
-
-7. Your data, and the log
+6. Your data, and the log
 -------------------------
 Settings, scores, playlists and keys:  ~/.local/share/quickrs/   ($XDG_DATA_HOME/quickrs if you set it)
 Backups (a copy a day, 7 kept):        ~/.local/share/quickrs/backups/   (Settings (F2) > About > "Restore...")
 The log:                               ~/.local/share/quickrs/.quickrs-cache/quickrs.log
-(Settings (F2) > About > "Show the log file" shows it; "Report a bug" there opens a GitHub issue with the
-version and your system filled in.) Deleting ~/.local/share/quickrs starts quickRS afresh.
-
-
-8. What to report
------------------
-Anything that's wrong, and also what works. Most useful:
-  - your distro and desktop, and your audio interface;
-  - whether quickRS started, and whether your guitar was heard (and on which input);
-  - how the timing feels when you play along: fine, a little late, unplayable? With the pw-metadata tip above?
-  - anything that looks wrong on screen;
-  - the log (section 7), and the output of   ./quickRS-*.AppImage cli devices
-
-Open an issue on
-    https://github.com/arpan2711/quickRS-player/issues
-(Settings (F2) > About > "Report a bug" opens one with the version and your system filled in.)
+(Settings (F2) > About > "Show the log file" shows it.) Deleting ~/.local/share/quickrs starts quickRS afresh.

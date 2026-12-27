@@ -870,8 +870,8 @@ fn the_tuner_is_the_songs_and_each_string_can_be_set() {
 }
 
 /// P54.14 (D270): a capo song says where the capo goes (the count-in's card, the header), scores its open strings
-/// at the capo's fret; with "Play without a capo" on, the open strings move to that fret on the tab and the
-/// highway, sounding (and scored) the same, and the song still says what it was charted with.
+/// at the capo's fret; with "Play without a capo" on, the open strings move to that fret on the tab,
+/// sounding (and scored) the same, and the song still says what it was charted with.
 #[test]
 fn a_capo_song_with_and_without_the_capo() {
     let capo_part = || {

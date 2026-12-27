@@ -292,15 +292,11 @@ mod tests {
         c.set("tiles", json!([["note", true]]));
         c.set("notation", json!({"show": true}));
         assert!(!differs(&c, "display"));
-        for (k, v) in [("tuner_face", json!(Face::default().key()))] {
-            c.set(k, v.clone());
-            assert!(!differs(&c, "display"), "{k} {v}");
-        }
-        for (k, v, back) in [("tuner_face", json!("needle"), json!(Face::default().key()))] {
-            c.set(k, v.clone());
-            assert!(differs(&c, "display"), "{k} {v}");
-            c.set(k, back);
-        }
+        c.set("tuner_face", json!(Face::default().key()));
+        assert!(!differs(&c, "display"));
+        c.set("tuner_face", json!("needle"));
+        assert!(differs(&c, "display"));
+        c.set("tuner_face", json!(Face::default().key()));
         // Display's reset covers the widget card (P54.5)
         c.set("note_widget_heat", json!(true));
         assert!(differs(&c, "display") && differs(&c, "widget"));

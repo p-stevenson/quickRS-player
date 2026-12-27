@@ -1055,11 +1055,10 @@ impl SettingsView {
             .filter(|c| c.peak_db.is_some());
         // ("Set up my guitar again", P54.8: the guided guitar setup on its own, any time)
         let label = if cal.is_some() {
-            format!("Set up my guitar again")
+            "Set up my guitar again"
         } else {
-            format!("Set up my guitar")
+            "Set up my guitar"
         };
-        let label = label.as_str();
         let bw = widgets::button_width(&ctx, label, "", 14.0, false).max(px(190.0));
         let br = Rect::from_min_size(
             pos2(card.max.x - pad - bw, centre_y(card) - px(23.0)),

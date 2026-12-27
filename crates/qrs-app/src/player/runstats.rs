@@ -1,6 +1,6 @@
 //! The run in numbers for the results card and the score tile (new in quickRS, P37.6d after the RS veteran's
-//! review): best runs with repeats folded together, accuracy per section, the techniques that lost the most notes,
-//! and the change since the last run. Pure functions over the scorer's judgements and the chart.
+//! review): best runs with repeats folded together, accuracy per section, and the techniques that lost
+//! the most notes. Pure functions over the scorer's judgements and the chart.
 
 use eframe::egui;
 use egui::{Align2, Color32, Painter, Pos2, Rect, pos2, vec2};

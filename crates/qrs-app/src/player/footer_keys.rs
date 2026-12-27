@@ -718,7 +718,7 @@ mod tests {
         items
     }
 
-    /// The lamps' row for a window `w` x `h` (the well's gap is the same under the tab and the highway), in the
+    /// The lamps' row for a window `w` x `h` (the well's gap is the same under the tab), in the
     /// footer's label line (P54.37, D549: between the section / bar words and the time, about as draw_footer lays
     /// them out): its items' hit rects, whether compact, and the well and the footer.
     fn lamps_row_at(w: f32, h: f32) -> (Vec<Rect>, bool, Rect, Rect) {
@@ -754,7 +754,7 @@ mod tests {
         out.expect("laid out")
     }
 
-    /// The keys' row and its lights clear the tab's and the highway's well at every window size (P54.34, owner: the
+    /// The keys' row and its lights clear the tab's well at every window size (P54.34, owner: the
     /// keys' light bled into the tab's last line): what's drawn sits a few points under the well, a halo's bright
     /// part (its spread) stays out of it, and the band the row paints in starts under it.
     #[test]

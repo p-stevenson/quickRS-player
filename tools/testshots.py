@@ -2,8 +2,7 @@
 build that rebuilds quickly, and before/after comparisons.
 
     python tools/testshots.py --shots 12f_tuner_arc,12f_tuner_needle --song "Love in an Elevator"
-    python tools/testshots.py --shots 13l_highway --song Elevator --seq 60,60.5 --before --compare
-    python tools/testshots.py --shots 13l_highway_full --set hw_full_score=false --judge hit --seq 60,60.5
+    python tools/testshots.py --shots 13i_tab_full --song Elevator --seq 60,60.5 --before --compare
 
 What it does:
   - builds quickrs with the `fast` profile (target/fast; never touches target/release, the owner's shortcut), unless

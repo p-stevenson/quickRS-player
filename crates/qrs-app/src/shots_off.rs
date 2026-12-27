@@ -11,7 +11,6 @@ pub mod shotclock {
 
 /// The layout checker's record of drawn art (`crate::layoutcheck`): nothing to record.
 pub mod layoutcheck {
-    pub fn art(_ctx: &eframe::egui::Context, _r: eframe::egui::Rect) {}
     pub fn expect_label(_ctx: &eframe::egui::Context, _r: eframe::egui::Rect, _what: &str) {}
     pub fn floating(
         _ctx: &eframe::egui::Context,

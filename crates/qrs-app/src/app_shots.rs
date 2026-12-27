@@ -174,7 +174,7 @@ impl QuickRs {
                 && let Some(g) = self.shot_song()
             {
                 // the song the Python app's screenshots use, in its first part (as they open it);
-                // QUICKRS_SHOT_PART picks another by its key ("rhythm", "lead2", "combo": the highway compare harness)
+                // QUICKRS_SHOT_PART picks another by its key ("rhythm", "lead2", "combo")
                 let arrs = &self.state.song(g).arrangements;
                 let want = std::env::var("QUICKRS_SHOT_PART")
                     .ok()

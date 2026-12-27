@@ -223,7 +223,7 @@ same keys, so once your keys work they play like any other song:
   needs the Mac SNG key, see above). quickRS plays both.
 * They are made by fans, so some differ from RS's own charts (fewer difficulty
   levels, techniques written another way). If one looks wrong in quickRS but
-  right in RS, please [report it](TROUBLESHOOTING.md#reporting-a-bug).
+  right in RS, the fault is quickRS's.
 
 
 ### The converter

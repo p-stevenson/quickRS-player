@@ -1,21 +1,17 @@
 quickRS {{VERSION}}
 {{RULE}}
 
-A practice player for your own RS 2014 songs, played with your real guitar or bass: scrolling tab or a 3D
-highway, a teacher that can adapt each phrase to your playing, loops, slow-down, note by note, takes that show
-what you got wrong, and an amp room to build your own sound.
+A practice player for your own RS 2014 songs, played with your real guitar: scrolling tab, a teacher that can adapt
+each phrase to your playing, loops, slow-down and note by note. This is a cut-down fork of quickRS 0.6.0.
 
 You need: Windows 10 or 11 (64-bit), your guitar (a Real Tone Cable, an audio interface, or a mic), and your own
 RS 2014 songs. quickRS comes with no songs and no keys.
-
-The full guide, with pictures: https://github.com/arpan2711/quickRS-player (the docs folder there). This zip is
-the Windows version; the Mac and Linux downloads are on the same release page.
 
 
 Start in 3 steps
 ----------------
   1. Keep this folder (the one with quickrs.exe in it) somewhere you can write to: Documents, Desktop, another
-     drive. Not C:\Program Files: quickRS couldn't update itself there.
+     drive. Not C:\Program Files.
   2. Double-click quickrs.exe (Windows may show it as just "quickrs"). Windows may say "Windows protected your PC":
      click "More info", then "Run anyway". It says that because quickRS isn't signed with a paid certificate,
      not because anything is wrong with it. Windows remembers your choice.
@@ -24,8 +20,7 @@ Start in 3 steps
          (press "Find my keys" if songs need them). You can also convert the songs to feedpaks there later: that
          needs the keys once, then they play without them.
        - Your guitar: plug in, play a little; about two minutes.
-       - Done: what's set, and EXTRAS you can add any time (the look, Turbo low latency, the note widget, NAM
-         captures).
+       - Done: what's set, and EXTRAS you can add any time (the look, Turbo low latency, the note widget).
      Then pick a song, press Space and play. Settings (F2) > About runs the setup again.
 
 For a Desktop shortcut: in quickRS, Settings (F2) > About > "Create desktop shortcut" (or right-click
@@ -76,11 +71,7 @@ as you play it cleanly. To start new songs easier: Controls > Practise > "NEW SO
 
 Drag across bars on the tab to loop them; right-click a bar for more. The Tiles | Controls switch at the bottom
 right has the speed, the loop, the click, note by note and the rest (Practise), your sound (Sound) and how the tab
-and highway look (View, where "Export ... as PDF" is too). On Home, A opens the amp room; its Tutorial key builds
-your first sound with you.
-
-NAM captures (recordings of real amps and pedals) are optional: Settings (F2) > Tone > NAM captures. Downloading
-them needs a free TONE3000 account; your own .nam files need nothing.
+looks (View, where "Export ... as PDF" is too).
 
 
 Convert to feedpaks (optional)
@@ -94,31 +85,26 @@ meanwhile. The feedpaks join your song folders when it's done. Songs already con
 and carry on later. From a console: quickrs-cli convert-folder "<songs folder>" "<feedpak folder>".
 
 
-Updates, bugs, your data
-------------------------
-quickRS looks for a new version at most once a day and asks before it downloads anything (Settings (F2) > About).
-An update replaces the program files only: your keys, settings, scores and sounds stay.
-
-Backups: quickRS copies your settings, scores and bests once a day (7 days are kept) and before each update.
+Your data
+---------
+Backups: quickRS copies your settings, scores and bests once a day (7 days are kept).
 Settings (F2) > About > YOUR DATA - BACKUPS > "Restore..." brings one back.
 
-Report a bug: Settings (F2) > About > "Report a bug" opens a GitHub issue with your version and system filled in;
-"Show the log file" finds the log to attach. Or https://github.com/arpan2711/quickRS-player/issues
+If something goes wrong: Settings (F2) > About > "Show the log file".
 
-Settings, scores, playlists, licks, saved sounds, saved keys and takes are in %APPDATA%\quickRS\data (paste that into
+Settings, scores, playlists, licks and saved keys are in %APPDATA%\quickRS\data (paste that into
 File Explorer's address bar). If a config.json or userdata.json is in this folder (or a "quickRS Data" folder in
-it), that folder is used instead: a portable install. Recordings (R) go to "quickRS Recordings" in your Music folder.
+it), that folder is used instead: a portable install.
 
 
 Keyboard
 --------
 Every button shows its key; in a song, F1 (or ?) shows them all. F2 settings, F11 full screen, Space play / pause,
-Esc back. Drag across bars to loop them (right-click for more), Ctrl+R records a take of the loop and checks it,
-R records what you hear, V shows the RS Highway, F full screen, W note by note, E reviews the run, Shift+M the click,
+Esc back. Drag across bars to loop them (right-click for more), F full screen, W note by note, Shift+M the click,
 Ctrl+Up / Ctrl+Down harder / easier.
 
 
 Command-line tools: quickrs-cli.exe --help. quickrs.exe --silent starts without any sound device.
 Licences are in the licences folder: quickRS is MIT, the fonts are SIL OFL, and ww2ogg's codebooks are BSD.
 quickRS isn't made by or connected with Ubisoft. Rocksmith is a trademark of Ubisoft Entertainment.
-quickRS is free, but vibecoding isn't: https://ko-fi.com/arpanmitra
+The original quickRS is by arpan2711: https://github.com/arpan2711/quickRS-player

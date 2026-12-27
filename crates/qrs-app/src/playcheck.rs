@@ -550,12 +550,11 @@ pub fn notes_words(o: &Outcome) -> String {
                 }
             })
         });
-    let line = match why {
+    match why {
         None if heard == total => format!("All {total} notes heard: quickRS hears you well."),
         None => format!("{heard} of {total} notes heard."),
         Some(w) => format!("{heard} of {total} notes heard; {w}"),
-    };
-    line
+    }
 }
 
 #[cfg(test)]
@@ -615,24 +614,22 @@ mod tests {
 
     #[test]
     fn the_tune_is_small_easy_and_in_reach() {
-        {
-            let t = tune();
-            assert_eq!(t.len(), 15);
-            assert_eq!(bars(&t), 4);
-            assert_eq!(length_beats(&t), 16.0);
-            // first position on strings the instrument has, single notes, in time order
-            let opens = qrs_formats::model::GUITAR_OPEN_MIDI;
-            for (k, n) in t.iter().enumerate() {
-                assert!(n.fret <= 3, "{n:?}");
-                assert!(opens.contains(&n.open), "{n:?}");
-                if k > 0 {
-                    assert!(n.beat > t[k - 1].beat);
-                }
+        let t = tune();
+        assert_eq!(t.len(), 15);
+        assert_eq!(bars(&t), 4);
+        assert_eq!(length_beats(&t), 16.0);
+        // first position on strings the instrument has, single notes, in time order
+        let opens = qrs_formats::model::GUITAR_OPEN_MIDI;
+        for (k, n) in t.iter().enumerate() {
+            assert!(n.fret <= 3, "{n:?}");
+            assert!(opens.contains(&n.open), "{n:?}");
+            if k > 0 {
+                assert!(n.beat > t[k - 1].beat);
             }
-            assert!(t.iter().filter(|n| n.fret == 0).count() >= 4, "open strings");
-            // ~76 bpm: the whole thing with the count-in in under 20 s
-            assert!(t.last().unwrap().time() + period() < 20.0);
         }
+        assert!(t.iter().filter(|n| n.fret == 0).count() >= 4, "open strings");
+        // ~76 bpm: the whole thing with the count-in in under 20 s
+        assert!(t.last().unwrap().time() + period() < 20.0);
         // G A B C D on the G and B strings: B B C D D C B A G G A B B A A
         let g: Vec<i32> = tune().iter().map(|n| n.midi()).collect();
         assert_eq!(g, [59, 59, 60, 62, 62, 60, 59, 57, 55, 55, 57, 59, 59, 57, 57]);
@@ -640,29 +637,27 @@ mod tests {
 
     #[test]
     fn the_tunes_chart_scores_like_a_song() {
-        {
-            let arr = arrangement();
-            let t = tune();
-            assert_eq!(arr.is_bass, false);
-            assert_eq!(arr.notes.len(), t.len());
-            let opens = arr.open_string_midi();
-            for (n, tn) in arr.notes.iter().zip(&t) {
-                assert_eq!(opens[n.string as usize] + n.fret, tn.midi());
-                assert!((n.time - tn.time()).abs() < 1e-9);
-            }
-            // bar lines every 4 beats from the count-in's first click; the tune starts on bar 1
-            let downs: Vec<f64> = arr
-                .beats
-                .iter()
-                .filter(|b| b.is_downbeat())
-                .map(|b| b.time)
-                .collect();
-            assert!((downs[1] - t[0].time()).abs() < 1e-9);
-            assert!((downs[1] - downs[0] - 4.0 * period()).abs() < 1e-9);
-            let groups = qrs_analysis::detect::build_groups(&arr);
-            assert_eq!(groups.len(), t.len());
-            assert!(groups.iter().zip(&t).all(|(g, n)| g.midis == [n.midi()]));
+        let arr = arrangement();
+        let t = tune();
+        assert!(!arr.is_bass);
+        assert_eq!(arr.notes.len(), t.len());
+        let opens = arr.open_string_midi();
+        for (n, tn) in arr.notes.iter().zip(&t) {
+            assert_eq!(opens[n.string as usize] + n.fret, tn.midi());
+            assert!((n.time - tn.time()).abs() < 1e-9);
         }
+        // bar lines every 4 beats from the count-in's first click; the tune starts on bar 1
+        let downs: Vec<f64> = arr
+            .beats
+            .iter()
+            .filter(|b| b.is_downbeat())
+            .map(|b| b.time)
+            .collect();
+        assert!((downs[1] - t[0].time()).abs() < 1e-9);
+        assert!((downs[1] - downs[0] - 4.0 * period()).abs() < 1e-9);
+        let groups = qrs_analysis::detect::build_groups(&arr);
+        assert_eq!(groups.len(), t.len());
+        assert!(groups.iter().zip(&t).all(|(g, n)| g.midis == [n.midi()]));
     }
 
     #[test]

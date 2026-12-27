@@ -5,7 +5,7 @@
 # as quickrs.exe.new, then the running exe renamed to .old (Windows allows renaming a running exe, not overwriting
 # it) and the .new renamed to quickrs.exe, two renames a split second apart. A running quickRS sees the new exe and
 # swaps it in by itself (src/devswap.rs): at once, or at the next pause if a song is playing, back on the same song at
-# the same time. The .old file is listed for the next start to delete (update::cleanup). A failed build touches
+# the same time. The .old file is listed for the next start to delete (restart::cleanup). A failed build touches
 # nothing in target\release.
 #
 #   powershell -File tools\dev-build.ps1            (from anywhere; extra arguments go to cargo, e.g. --features x)
@@ -24,7 +24,7 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $ReleaseDir) { $ReleaseDir = Join-Path $root 'target\release' }
 if (-not $TargetDir) { $TargetDir = Join-Path $root 'target\devbuild' }
-# (full paths: update::cleanup only deletes listed files inside the exe's folder)
+# (full paths: restart::cleanup only deletes listed files inside the exe's folder)
 $ReleaseDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReleaseDir)
 $TargetDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($TargetDir)
 

@@ -1,5 +1,5 @@
 //! RS's hints the chart carries (P54.10, D250-D253; new, no Python source): the fretting finger on single notes
-//! (shown small and quiet on the tab and the highway; Settings › Display › "Fretting fingers" turns it off) and what
+//! (shown small and quiet on the tab; Settings › Display › "Fretting fingers" turns it off) and what
 //! each section is by RS's DNA (riff, chords, solo), in plain words beside its name. The fret numbers RS prints are
 //! the highway's floor numbers (`highway::Cache`, from the chart's "numbered" flag when it has one). The seek bar
 //! shows the DNA too, as a thin quiet strip under the groove (P54.13, D444: `dna_spans`, `dna_colour`).

@@ -1,22 +1,8 @@
 Contributing to quickRS
 =======================
 
-Thanks for helping. Bug reports, ideas and pull requests are all welcome.
-
-How this repository works
--------------------------
-
-quickRS is developed in a private repository, and this public one is exported from it: the source here is
-the same code as the release (minus private development notes and a few tools that need software that isn't
-public). What that means for you:
-
-* Pull requests are reviewed here. A merged change is brought into the private repository, sometimes with
-  fixes from the review, and comes back here with the next export.
-* An export replaces `crates/`, `assets/`, `tools/`, `share/`, `.github/`, `docs/` and `screenshots/` as a
-  whole, so please keep each pull request small and focused, and rebase on the latest `main` before asking
-  for a review.
-* The owner aims to reply to every pull request and issue within 7 days, and to decide on a pull request
-  within 30.
+This is a fork of [arpan2711/quickRS-player](https://github.com/arpan2711/quickRS-player) 0.6.0 that goes its own
+way: large parts were removed, so upstream's changes don't merge cleanly.
 
 Building on Windows
 -------------------
@@ -47,7 +33,7 @@ cargo test --workspace
 ```
 
 The first build takes about 5-10 minutes. The programs are in `target\release`: `quickrs.exe` (the player),
-`quickrs-cli.exe` (song info, tabs, conversion, devices, take checks); the psarc-to-feedpak converter is a part
+`quickrs-cli.exe` (song info, tabs, conversion, devices); the psarc-to-feedpak converter is a part
 of quickrs.exe (Settings > Library). The release zip is made with `share\package.ps1`.
 
 **Run your build on its own data.** A build started as it is uses your real quickRS data folder
@@ -68,13 +54,13 @@ Building on Mac or Linux
 * Linux: `tools/linux/bundle.sh` lists the packages it needs at its top (build-essential, pkg-config,
   libasound2-dev, clang / libclang-dev, ...) and builds an AppImage and a .tar.gz; `cargo build` and
   `cargo test` work as on the other systems. Build a release on the oldest distribution it should run on
-  (Ubuntu 22.04: glibc 2.35). The Linux release is new: reports from real machines are especially welcome.
+  (Ubuntu 22.04: glibc 2.35). 
 
 Before you open a pull request
 ------------------------------
 
-Every pull request runs the same three checks on GitHub's Windows machines (`.github/workflows/ci.yml`); run
-them first:
+The workflow in `.github/workflows/ci.yml` only runs in the original repository, so run its three checks
+yourself:
 
 ```
 cargo fmt --all

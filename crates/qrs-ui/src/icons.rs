@@ -47,12 +47,6 @@ pub enum Icon {
     Rows,
     /// Leave full screen: Expand's arrows turned inwards (new in quickRS).
     Shrink,
-    /// The 3D highway: lanes running away to the horizon.
-    Highway,
-    /// Invert the strings: an arrow up beside an arrow down.
-    Invert,
-    /// The highway's background (Live, the stage pictures, Plain, Light): an eye.
-    Eye,
     /// A random pick (new in quickRS, P37.10): two arrows crossing, as a music player's shuffle.
     Shuffle,
     /// Standard notation on the tab page (P44.1): a staff's five lines with a note on them.
@@ -98,9 +92,6 @@ impl Icon {
             "height" => Icon::Height,
             "rows" => Icon::Rows,
             "shrink" => Icon::Shrink,
-            "highway" => Icon::Highway,
-            "invert" => Icon::Invert,
-            "eye" => Icon::Eye,
             "shuffle" => Icon::Shuffle,
             "keyboard" => Icon::Keyboard,
             _ => return None,
@@ -371,32 +362,6 @@ pub fn icon_image(icon: Icon, size: u32, color: Color32) -> crate::raster::Image
             p.stroke(&[(10.0, 20.0), (10.0, 14.0), (4.0, 14.0)], 2.4);
             p.stroke(&[(10.0, 14.0), (3.5, 20.5)], 2.4);
         }
-        Icon::Highway => {
-            p.stroke(&[(3.0, 21.0), (9.5, 3.0)], 2.2);
-            p.stroke(&[(21.0, 21.0), (14.5, 3.0)], 2.2);
-            p.stroke(&[(12.0, 20.0), (12.0, 17.0)], 2.2);
-            p.stroke(&[(12.0, 12.0), (12.0, 10.0)], 2.0);
-            p.stroke(&[(12.0, 6.0), (12.0, 5.0)], 1.8);
-        }
-        Icon::Invert => {
-            p.stroke(&[(8.0, 20.0), (8.0, 4.0)], 2.2);
-            p.stroke(&[(4.5, 7.5), (8.0, 4.0), (11.5, 7.5)], 2.2);
-            p.stroke(&[(16.0, 4.0), (16.0, 20.0)], 2.2);
-            p.stroke(&[(12.5, 16.5), (16.0, 20.0), (19.5, 16.5)], 2.2);
-        }
-        Icon::Eye => {
-            // the lids as two arcs meeting at the corners, and a solid iris
-            for side in [-1.0, 1.0] {
-                let lid: Vec<(f64, f64)> = (0..=24)
-                    .map(|i| {
-                        let u = i as f64 / 24.0;
-                        (2.5 + 19.0 * u, 12.0 + side * 6.8 * (PI * u).sin())
-                    })
-                    .collect();
-                p.stroke(&lid, 2.0);
-            }
-            p.circle(12.0, 12.0, 3.4, 0);
-        }
         Icon::Shuffle => {
             // two lines swapping places on an S-curve, each with its arrowhead at the right
             for (y0, y1) in [(6.5, 17.5), (17.5, 6.5)] {
@@ -518,13 +483,13 @@ mod tests {
             assert_eq!(Icon::from_name(name), Some(ic));
         }
         // quickRS's own (no rsplay.neu dump to compare with, so not in ALL)
-        for n in ["width", "height", "rows", "shrink", "eye"] {
+        for n in ["width", "height", "rows", "shrink"] {
             assert!(Icon::from_name(n).is_some());
         }
-        let img = icon_image(Icon::Eye, 16, Color32::WHITE);
+        let img = icon_image(Icon::Staff, 16, Color32::WHITE);
         assert!(
             img.rgba.chunks(4).any(|px| px[3] > 128),
-            "the eye icon draws something"
+            "the staff icon draws something"
         );
     }
 

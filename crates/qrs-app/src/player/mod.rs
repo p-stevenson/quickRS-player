@@ -282,10 +282,10 @@ pub fn written_tuning(offsets: &[i32], n_strings: usize, open_midi: &[i32]) -> (
     (shift, parts.join(";  "))
 }
 
-/// Capo songs' frets written from the capo (P54.13, D424; config `frets_from_capo`, on by default): the tab, the
-/// highway's numbers and the chord tile's shape count from the capo (Wonderwall's Em7 "0 2 2 0 3 3", as every
-/// lesson writes it) and chords are named as the shape held, the sounding name after it. Positions, scoring, the
-/// synth keeps the chart's frets.
+/// Capo songs' frets written from the capo (P54.13, D424; config `frets_from_capo`, on by default): the tab and
+/// the chord tile's shape count from the capo (Wonderwall's Em7 "0 2 2 0 3 3", as every
+/// lesson writes it) and chords are named as the shape held, the sounding name after it. Positions and scoring keep the
+/// chart's frets.
 static FROM_CAPO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn set_from_capo(on: bool) {
@@ -296,7 +296,7 @@ pub fn from_capo() -> bool {
     FROM_CAPO.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// A chord's name as every screen shows it (P54.39b, D578: the tab, the highway, the Shapes tile and the chord tile
+/// A chord's name as every screen shows it (P54.39b, D578: the tab, the Shapes tile and the chord tile
 /// all call this, so one chord has one name): `name` the chart's (or ""), `strings_frets` its held strings and chart
 /// frets (string index, fret; fret-hand mutes left out), `opens` the open strings' MIDI, `capo` the chart's. Under a
 /// capo with frets counted from it, the shape's name (D424); otherwise `chordname::shown_name` on the sounding notes,
@@ -799,14 +799,14 @@ pub struct PlayerView {
     zoom_what: ZoomWhat,
     /// The tab fills the screen (owner request): no header, transport or console; F or Esc to leave.
     pub tab_full: bool,
-    /// The full screens' docks of floating panels (P54.33): the tab's and the highway's.
+    /// The full screens' docks of floating panels (P54.33): the tab's.
     pub(super) dock_tab: dock::Dock,
     #[cfg_attr(not(feature = "shots"), allow(dead_code))]
     /// Screenshot mode: the shot folded panels of the docks (the next shot finds them open again).
     dock_shot: bool,
     /// The folded Shapes panel's words (the shape now), worked out before the dock (P54.33).
     pub(super) shapes_pill: String,
-    /// Chord names as numbers in the part's key (config "chord_numerals"; the tab and the highway).
+    /// Chord names as numbers in the part's key (config "chord_numerals"; the tab).
     pub chord_numerals: bool,
     /// The tab page: tab, standard notation, or both (config "tab_score", P44.1).
     pub tab_score: tab::Score,
@@ -919,7 +919,7 @@ fn bass_part_hint(st: &mut AppState) {
 }
 
 impl PlayerView {
-    /// The tab's (or highway's) well as last drawn: notices over the song centre on it, not the window (P37.4b).
+    /// The tab's well as last drawn: notices over the song centre on it, not the window (P37.4b).
     pub fn well_rect(&self) -> Option<Rect> {
         self.well.is_positive().then_some(self.well)
     }
@@ -2086,7 +2086,7 @@ impl PlayerView {
         true
     }
 
-    /// The view: the tab's zoom and shape, compact rows, tab or highway, the highway's size, speed and camera, written as, chord names, the theme. (P54.13: `act` was one 729-line match.)
+    /// The view: the tab's zoom and shape, compact rows, written as, chord names, the theme. (P54.13: `act` was one 729-line match.)
     fn act_view(&mut self, st: &mut AppState, name: &str) -> bool {
         match name {
             "zoom_in" => {
@@ -3452,7 +3452,7 @@ impl PlayerView {
         };
         for g in &mut self.scorer.groups {
             if at - 11.0 < g.t && g.t < forced_to {
-                // (QUICKRS_SHOT_JUDGE=hit|late|miss: all of them so, to check the highway's effects)
+                // (QUICKRS_SHOT_JUDGE=hit|late|miss: all of them so)
                 let forced = std::env::var("QUICKRS_SHOT_JUDGE").ok();
                 g.state = Some(
                     match forced.as_deref().map_or((g.t * 7.0) as i64 % 5, |f| match f {
@@ -3561,8 +3561,7 @@ impl PlayerView {
                 }
                 "tab_both" => self.tab_score = tab::Score::Both,
                 "tab_staff" => self.tab_score = tab::Score::Staff,
-                // P54.21: the lyric line under each of the three, the full-screen tab's score open and folded, and the
-                // highway's looks at their far ends
+                // P54.21: the lyric line under each of the three, the full-screen tab's score open and folded
                 w if w.starts_with("lyrics_") => {
                     self.tab_lyrics = true;
                     self.tab.jump = true;
@@ -3916,7 +3915,7 @@ impl PlayerView {
         self.dials.clear();
         self.tip = None;
         let now = self.now();
-        // (the tab and the highway draw ahead by the screen's lag; the clock and tiles show what's heard)
+        // (the tab draw ahead by the screen's lag; the clock and tiles show what's heard)
         let draw_now = self.draw_now();
         let (main, aside) = Self::layout(area);
         let foot = px(footer_keys::FOOT_H);
@@ -3931,7 +3930,7 @@ impl PlayerView {
                 ),
             )
         } else {
-            // layout A (P54.37, D547-D550): the song's card heads the console column, so the tab or the highway runs
+            // layout A (P54.37, D547-D550): the song's card heads the console column, so the tab runs
             // from the page's top margin down to the footer, its toolbar floating on it
             Rect::from_min_size(
                 ipos(main.min.x, main.min.y),

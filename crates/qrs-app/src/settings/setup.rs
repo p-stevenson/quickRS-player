@@ -1611,16 +1611,13 @@ impl FirstSetup {
                 Style::new(14.0, 700, th.text),
                 Some(tw),
             );
-            match pg {
-                Page::Latency => {
-                    fastout::turbo_pill(
-                        &p,
-                        pos2(nr.max.x + px(10.0), nr.center().y),
-                        Align2::LEFT_CENTER,
-                        16.0,
-                    );
-                }
-                _ => {}
+            if *pg == Page::Latency {
+                fastout::turbo_pill(
+                    &p,
+                    pos2(nr.max.x + px(10.0), nr.center().y),
+                    Align2::LEFT_CENTER,
+                    16.0,
+                );
             }
             text::draw(
                 &p,

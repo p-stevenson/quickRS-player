@@ -1,5 +1,5 @@
 //! The Display page (port of settingsview.py `draw_display`, `tile_row`; rebuilt in P35.3, D92, trimmed in P54.5, D208:
-//! the theme and string colours, notation's fine-tuning, the highway, the tiles' order, the quickRS Widget card, more
+//! the theme and string colours, notation's fine-tuning, the tiles' order, the quickRS Widget card, more
 //! looks folded), and the classic look's Practice
 //! page (`draw_practice`, the Python app's, for the parity shots: the new look's Timing replaces it). Library: library.rs.
 
@@ -52,10 +52,9 @@ pub(super) fn seg_opts<'a>(labels: &'a [&'a str], sel: usize) -> Segmented<'a> {
 impl SettingsView {
     /// Display (P54.5, D208): what you set once about the look. LOOK (theme, string colours) and NOTATION's fine-tuning
     /// at the left; the HIGHWAY background and the SONG SCREEN's tile order at the right; the QUICKRS
-    /// WIDGET card across; "More looks" folded (knobs, the highway's colours and boxes, the lyrics' next line, D83).
+    /// WIDGET card across; "More looks" folded (knobs, the lyrics' next line, D83).
     /// Gone from here, each with one home now: notation on or off (N, Controls › View), the note tile's piano / neck
-    /// and the tuner's face (their tiles), the tiles' switches (each tile folds on its own header), the highway's note
-    /// size (P54.13, D441: the Highway key's card in a song, where its effect shows).
+    /// and the tuner's face (their tiles), the tiles' switches (each tile folds on its own header).
     pub(super) fn draw_display(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect) -> f32 {
         let th = t();
         let p = ui.painter().clone();
@@ -263,7 +262,7 @@ impl SettingsView {
         self.draw_more_looks(ui, st, body, y)
     }
 
-    /// "More looks", folded (P54.5; D83 wanted one look): the knobs' style, the highway's note colours and box size,
+    /// "More looks", folded (P54.5; D83 wanted one look): the knobs' style,
     /// the lyrics' next line. Returns where the page ends.
     fn draw_more_looks(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect, y: f32) -> f32 {
         let th = t();

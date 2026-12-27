@@ -1,9 +1,7 @@
-//! The tab's and the highway's size controls in one popover (new in quickRS, P54.6, D221). The toolbars used to
-//! carry three steppers each (the tab's zoom, bar width and string spacing; the highway's note speed, note size and
-//! camera) and a row of switches; now each toolbar has the RS Highway key, one quiet "Tab size" / "Highway" key and
-//! full screen. The key opens this card under it with the three steppers (− amount +, a click on the amount puts
-//! it back); a click outside it or Esc closes it. The tab's switches (compact rows, written as, chord names) and
-//! the highway's (low E at the bottom, chord names, background) live in Controls › View and on their keys.
+//! The tab's size controls in one popover (new in quickRS, P54.6, D221): the "Tab size" key on the tab's toolbar opens
+//! this card under it with three steppers, the zoom, the bar width and the string spacing (− amount +, a click on the
+//! amount puts it back); a click outside it or Esc closes it. The tab's switches (compact rows, written as, chord
+//! names) live in Controls › View and on their keys.
 
 use eframe::egui;
 use egui::{Align2, CursorIcon, Painter, Rect, Response, Sense, Ui, Vec2, pos2, vec2};
@@ -37,7 +35,7 @@ const PILL_W: f32 = 132.0;
 const PILL_H: f32 = 26.0;
 const FOOT: f32 = 24.0;
 
-/// The key's label on the tab's toolbar and on the highway's.
+/// The key's label on the tab's toolbar.
 pub(super) const TAB_KEY: &str = "Tab size";
 
 /// The key's width for `label` (None: its icon and chevron alone).

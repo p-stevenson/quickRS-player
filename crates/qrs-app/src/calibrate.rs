@@ -543,10 +543,9 @@ pub fn recommend_device(m: &Measure, kind: Kind, device: Kind) -> Outcome {
                 "Very quiet (peaks at {loud_db:.0} dB): turn the gain up on your interface and calibrate again \
                  ({set}, the most)"
             ),
-            format!(
-                "Turn the gain knob on your interface up (and the guitar's volume, if it isn't all the way up), then \
-                 calibrate again: the trim can add 24 dB, no more."
-            ),
+            "Turn the gain knob on your interface up (and the guitar's volume, if it isn't all the way up), then \
+             calibrate again: the trim can add 24 dB, no more."
+                .to_string(),
         )
     } else if clips > 0 || loud_db > -4.0 || max_db > -1.0 {
         (

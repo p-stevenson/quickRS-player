@@ -747,14 +747,13 @@ impl HomeView {
             .y;
         }
         // the newcomer's way in (P37.6b, D136): the easy songs
-        // (P37.6a: named for what you play)
-        let (new_label, new_view) = (format!("New to guitar? Start with easy songs"), View::Level(0));
+        let (new_label, new_view) = ("New to guitar? Start with easy songs", View::Level(0));
         // no songs at all: the main key adds a folder of them (P54.7), not easy songs there aren't
         let empty = st.songs.is_empty() && !st.scanning();
         let new_label = if empty {
             "Add a folder of songs…"
         } else {
-            new_label.as_str()
+            new_label
         };
         let bh = px(52.0);
         let by = r.max.y - px(30.0) - bh;
@@ -1060,7 +1059,7 @@ pub fn shot_warning(on: bool) {
 /// line by the heading).
 fn warning(st: &AppState) -> Option<(String, &'static str)> {
     if SHOT_WARNING.load(std::sync::atomic::Ordering::Relaxed) {
-        return Some((format!("No guitar input: pick one in Settings › Sound"), "sound"));
+        return Some(("No guitar input: pick one in Settings › Sound".into(), "sound"));
     }
     let Some(a) = &st.audio else {
         return Some((
@@ -1072,7 +1071,7 @@ fn warning(st: &AppState) -> Option<(String, &'static str)> {
     let audio = if let Some(e) = &s.input_error {
         Some(format!("No guitar input: {e}"))
     } else if s.input.is_none() {
-        Some(format!("No guitar input: pick one in Settings \u{203a} Sound"))
+        Some("No guitar input: pick one in Settings \u{203a} Sound".into())
     } else if let Some(e) = &s.output_error {
         Some(format!("No sound out: {e}"))
     } else if s.silent_output {
