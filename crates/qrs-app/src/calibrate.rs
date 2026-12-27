@@ -9,17 +9,11 @@
 //! both afterwards; the recommendation is kept so "Back to recommended" can restore it.
 //!
 //! config.json `input_cal` = {input id: {trim_db, onset, kind ("auto" | "dry" | "modeller" | "mic"), peak_db,
-//! floor_db, soft_db, rec_trim_db, rec_onset, instrument}}; the input id is the one `tone_by_input` uses
+//! floor_db, soft_db, rec_trim_db, rec_onset}}; the input id is the one `tone_by_input` uses
 //! ("Asio:Focusrite USB ASIO").
-//!
-//! The instrument (P32.1, D89): "guitar" (the default, and what an input without the key is), "bass" or "bass5".
-//! It is written only for a bass, so a guitar's entry is as it always was. An input never set takes config.json
-//! `instrument` (what the first-time setup asked), else a guitar. A bass is calibrated by its own rules (P32.2):
-//! plucked rather than strummed, its soft notes taken further under its playing level.
 
 use std::time::Instant;
 
-use qrs_analysis::instrument::Instrument;
 use qrs_library::Config;
 use serde_json::{Map, Value, json};
 
@@ -39,9 +33,6 @@ pub const ONSET_GUITAR: f32 = 0.004;
 pub const ONSET_MIC: f32 = 0.012;
 /// A soft pluck sits about this far under your hardest strumming's level (dB), and the threshold this far under that.
 pub const SOFT_BELOW_DB: f32 = 20.0;
-/// A bass's soft notes sit further under its playing level (P32.2): its strong fundamental keeps its level (RMS)
-/// nearer its peaks than a guitar's, and a finger's soft notes and ghost notes are softer than a soft pick stroke.
-pub const SOFT_BELOW_DB_BASS: f32 = 24.0;
 pub const SOFT_MARGIN_DB: f32 = 6.0;
 /// The threshold stays this far over the noise floor (dB).
 pub const NOISE_MARGIN_DB: f32 = 10.0;
@@ -101,8 +92,6 @@ pub struct InputCal {
     /// What it recommended (the sliders can move away from it; "Back to recommended" restores it).
     pub rec_trim_db: Option<f32>,
     pub rec_onset: Option<f32>,
-    /// What it plays (P32.1): a guitar unless set.
-    pub instrument: Instrument,
     /// The last calibration's verdict (`Verdict::key`; None: an older config, read as good), and whether a verdict
     /// that asked for another go was kept anyway ("Keep these settings anyway", P36.3).
     pub verdict: Option<String>,
@@ -120,7 +109,6 @@ impl Default for InputCal {
             soft_db: None,
             rec_trim_db: None,
             rec_onset: None,
-            instrument: Instrument::Guitar,
             verdict: None,
             kept: false,
         }
@@ -191,17 +179,9 @@ pub fn onset_of(u: f32) -> f32 {
     lin((d * 2.0).round() / 2.0).clamp(ONSET.0, ONSET.1)
 }
 
-/// The instrument an input not set plays: what the first-time setup asked (config.json `instrument`), else a guitar.
-pub fn default_instrument(cfg: &Config) -> Instrument {
-    Instrument::parse(cfg.get("instrument").and_then(Value::as_str).unwrap_or(""))
-}
-
 pub fn load(cfg: &Config, id: &str) -> InputCal {
     let Some(m) = cfg.get("input_cal").and_then(|m| m.get(id)) else {
-        return InputCal {
-            instrument: default_instrument(cfg),
-            ..InputCal::default()
-        };
+        return InputCal::default();
     };
     let f = |k: &str| m.get(k).and_then(Value::as_f64).map(|v| v as f32);
     InputCal {
@@ -213,10 +193,6 @@ pub fn load(cfg: &Config, id: &str) -> InputCal {
         soft_db: f("soft_db"),
         rec_trim_db: f("rec_trim_db").map(|v| v.clamp(TRIM.0, TRIM.1)),
         rec_onset: f("rec_onset").filter(|v| *v > 0.0),
-        instrument: match m.get("instrument").and_then(Value::as_str) {
-            Some(i) => Instrument::parse(i),
-            None => default_instrument(cfg),
-        },
         verdict: m.get("verdict").and_then(Value::as_str).map(str::to_string),
         kept: m.get("kept").and_then(Value::as_bool).unwrap_or(false),
     }
@@ -254,10 +230,6 @@ pub fn save(cfg: &mut Config, id: &str, c: &InputCal) {
     }
     if c.kept {
         v["kept"] = json!(true);
-    }
-    // (a guitar's entry stays as it was, unless the setup's default is a bass: then it says guitar)
-    if c.instrument.is_bass() || default_instrument(cfg).is_bass() {
-        v["instrument"] = json!(c.instrument.key());
     }
     all.insert(id.to_string(), v);
     cfg.set("input_cal", Value::Object(all));
@@ -302,14 +274,6 @@ pub fn auto_kind(st: &AppState, name: &str) -> Kind {
     }
 }
 
-/// What the input now listening plays (a guitar with none).
-pub fn instrument(st: &AppState) -> Instrument {
-    match current_input(st) {
-        Some((id, _)) => load(&st.config, &id).instrument,
-        None => default_instrument(&st.config),
-    }
-}
-
 /// The guitar input now listening: (its id, its name).
 pub fn current_input(st: &AppState) -> Option<(String, String)> {
     let e = st.audio.as_ref()?.engine.clone();
@@ -329,7 +293,6 @@ pub fn apply(st: &AppState) {
         .unwrap_or_default();
     a.engine.set_input_gain_db(cal.trim_db);
     a.engine.set_onset_floor(cal.onset_or_default(mic));
-    a.engine.set_onset_bass(st.instrument().is_bass());
 }
 
 /// Amplitude to dB (silence floors at -140 dB): the app's one `db` (P54.3).
@@ -472,20 +435,13 @@ fn percentile(v: &mut [f32], q: usize) -> f32 {
 ///   never within 10 dB of the noise floor, 0.0015..0.03 RMS;
 /// - clipping: in 3 windows or more (or 5% of them), or the loudest playing over -1 dBFS; once or twice is "hot".
 pub fn recommend(m: &Measure, kind: Kind) -> Outcome {
-    recommend_for(m, kind, Instrument::Guitar)
+    recommend_device(m, kind, kind)
 }
 
-/// `recommend` for an instrument: a bass's soft notes are taken `SOFT_BELOW_DB_BASS` under its playing (P32.2),
-/// and the words say bass; a guitar's is `recommend`'s, unchanged.
-pub fn recommend_for(m: &Measure, kind: Kind, inst: Instrument) -> Outcome {
-    recommend_device(m, kind, inst, kind)
-}
-
-/// `recommend_for` knowing what the device is (`device`: the kind, Automatic resolved): on an amp modeller a
+/// `recommend` knowing what the device is (`device`: the kind, Automatic resolved): on an amp modeller a
 /// full-scale signal is its USB send level, not an interface clipping, so it's turned down to fit and called a
 /// hot device (P36.3) instead of asking for a gain knob it hasn't got.
-pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind) -> Outcome {
-    let w = if inst.is_bass() { "bass" } else { "guitar" };
+pub fn recommend_device(m: &Measure, kind: Kind, device: Kind) -> Outcome {
     let mut q = m.quiet.clone();
     let floor = if q.is_empty() {
         1e-5
@@ -500,15 +456,12 @@ pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind)
         return Outcome {
             cal: None,
             verdict: Verdict::Nothing,
-            message: format!(
-                "Nothing heard while {}: is the {w} plugged in, its volume up, and the interface's instrument \
-                 (INST / Hi-Z) input on?",
-                if inst.is_bass() { "playing" } else { "strumming" }
-            ),
-            advice: format!(
-                "Is the {w} plugged in, its volume up, and the interface's instrument (INST or Hi-Z) input on? \
-                 Check the input channel too, then try again."
-            ),
+            message: "Nothing heard while strumming: is the guitar plugged in, its volume up, and the interface's \
+                      instrument (INST / Hi-Z) input on?"
+                .into(),
+            advice: "Is the guitar plugged in, its volume up, and the interface's instrument (INST or Hi-Z) input \
+                     on? Check the input channel too, then try again."
+                .into(),
             ok: false,
             found: Found {
                 floor_db,
@@ -527,12 +480,7 @@ pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind)
         loud * 0.35 // (a strum's level sits about 9 dB under its peaks)
     };
     let (loud_db, max_db) = (db(loud), db(max));
-    let soft_db = db(level)
-        - if inst.is_bass() {
-            SOFT_BELOW_DB_BASS
-        } else {
-            SOFT_BELOW_DB
-        };
+    let soft_db = db(level) - SOFT_BELOW_DB;
     // the trim: the loudest playing to the boards' level, with headroom over the loudest hit
     let want = TARGET_DB - loud_db;
     let cap = HEADROOM_DB - max_db;
@@ -553,7 +501,6 @@ pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind)
         soft_db: Some(soft_db),
         rec_trim_db: Some(trim),
         rec_onset: Some(onset),
-        instrument: inst,
         verdict: None,
         kept: false,
     };
@@ -585,11 +532,9 @@ pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind)
             format!(
                 "Your interface clipped: turn its gain knob down a little and calibrate again ({set} for now)"
             ),
-            format!(
-                "Turn the gain knob on your interface down a little, so its light stays off on your hardest {}, \
-                 then calibrate again.",
-                if inst.is_bass() { "note" } else { "strum" }
-            ),
+            "Turn the gain knob on your interface down a little, so its light stays off on your hardest strum, then \
+             calibrate again."
+                .to_string(),
         )
     } else if want > TRIM.1 {
         (
@@ -599,7 +544,7 @@ pub fn recommend_device(m: &Measure, kind: Kind, inst: Instrument, device: Kind)
                  ({set}, the most)"
             ),
             format!(
-                "Turn the gain knob on your interface up (and the {w}'s volume, if it isn't all the way up), then \
+                "Turn the gain knob on your interface up (and the guitar's volume, if it isn't all the way up), then \
                  calibrate again: the trim can add 24 dB, no more."
             ),
         )
@@ -741,7 +686,6 @@ pub struct Run {
     clips_seen: u32,
     loudest: f32,
     kind: Kind,
-    inst: Instrument,
     /// What the device is (the kind, Automatic resolved): a modeller's full-scale signal is a hot device.
     pub device: Kind,
     /// Screenshots: a made-up run, held at (its phase, how far).
@@ -751,11 +695,6 @@ pub struct Run {
 
 impl Run {
     pub fn new(id: String, clips: u32, kind: Kind) -> Run {
-        Run::for_instrument(id, clips, kind, Instrument::Guitar)
-    }
-
-    /// A run for an instrument: a bass is asked to pluck its open strings hard rather than strum (P32.2).
-    pub fn for_instrument(id: String, clips: u32, kind: Kind, inst: Instrument) -> Run {
         Run {
             id,
             phase: Phase::Quiet,
@@ -771,7 +710,6 @@ impl Run {
             clips_seen: clips,
             loudest: 0.0,
             kind,
-            inst,
             device: kind,
             staged: None,
             last_t: 0.0,
@@ -815,7 +753,6 @@ impl Run {
             None => (self.phase, self.frac(self.last_t)),
         };
         let since = self.last_t - self.phase_at;
-        let bass = self.inst.is_bass();
         match phase {
             Phase::Quiet => Prompt {
                 phase,
@@ -826,16 +763,8 @@ impl Run {
             },
             Phase::Count => Prompt {
                 phase,
-                head: if bass {
-                    "Get ready to play"
-                } else {
-                    "Get ready to strum"
-                },
-                sub: if bass {
-                    "Pluck the open strings hard, one after another, until the bar fills."
-                } else {
-                    "Hard, on all strings, again and again, until the bar fills."
-                },
+                head: "Get ready to strum",
+                sub: "Hard, on all strings, again and again, until the bar fills.",
                 count: Some(match self.staged {
                     Some((_, f)) => (3.0 - f * 3.0).ceil().max(1.0) as u32,
                     None => (COUNT_S - since).ceil().max(1.0) as u32,
@@ -844,19 +773,9 @@ impl Run {
             },
             Phase::Strum => Prompt {
                 phase,
-                head: if bass {
-                    "Go! Pluck as hard as you can"
-                } else {
-                    "Go! Strum as hard as you can"
-                },
+                head: "Go! Strum as hard as you can",
                 sub: if self.staged.is_none() && self.played == 0 && since > 3.0 {
-                    if bass {
-                        "Nothing heard yet: is the bass's volume up, and the right input and channel picked?"
-                    } else {
-                        "Nothing heard yet: is the guitar's volume up, and the right input and channel picked?"
-                    }
-                } else if bass {
-                    "Every string, really hard, again and again, until the bar fills."
+                    "Nothing heard yet: is the guitar's volume up, and the right input and channel picked?"
                 } else {
                     "All strings, really loud, again and again, until the bar fills."
                 },
@@ -936,7 +855,7 @@ impl Run {
                     self.win_start = t;
                 }
                 let done = self.played >= STRUM_NEED || t - self.phase_at >= STRUM_MAX_S;
-                done.then(|| recommend_device(&self.m, self.kind, self.inst, self.device))
+                done.then(|| recommend_device(&self.m, self.kind, self.device))
             }
         }
     }
@@ -1117,56 +1036,6 @@ mod tests {
         assert!((db(onset_of(0.0)) - db(ONSET.1)).abs() < 0.1);
     }
 
-    /// P32.1 / P32.2: the instrument is kept per input (a guitar's entry has no key, as before), an input never set
-    /// takes the setup's default, and a bass gets its own pluck threshold from the same playing; a guitar's
-    /// calibration is what it was.
-    #[test]
-    fn the_instrument_is_kept_and_a_bass_is_calibrated_by_its_rules() {
-        let mut cfg = Config::default();
-        let id = "Asio:Focusrite USB ASIO";
-        let g = recommend(&measure(-75.0, -15.0, 0, None), Kind::Dry).cal.unwrap();
-        assert_eq!(g.instrument, Instrument::Guitar);
-        save(&mut cfg, id, &g);
-        let raw = cfg.get("input_cal").and_then(|m| m.get(id)).cloned().unwrap();
-        assert!(raw.get("instrument").is_none(), "{raw}");
-        assert_eq!(load(&cfg, id), g);
-        // the same playing on a bass: the same trim, the threshold 4 dB lower, the words a bass's
-        let m = measure(-75.0, -15.0, 0, None);
-        let b = recommend_for(&m, Kind::Dry, Instrument::Bass);
-        let bc = b.cal.clone().unwrap();
-        assert_eq!(bc.trim_db, g.trim_db);
-        assert!(
-            (db(g.onset.unwrap()) - db(bc.onset.unwrap()) - 4.0).abs() < 0.6,
-            "{g:?} {bc:?}"
-        );
-        assert_eq!(
-            recommend_for(&m, Kind::Dry, Instrument::Guitar),
-            recommend(&m, Kind::Dry)
-        );
-        let none = recommend_for(&measure(-80.0, -85.0, 0, None), Kind::Dry, Instrument::Bass5);
-        assert!(none.message.contains("bass") && !none.message.contains("guitar"));
-        save(&mut cfg, id, &bc);
-        assert_eq!(load(&cfg, id).instrument, Instrument::Bass);
-        // the setup said bass: inputs never set are basses; one set to guitar says so
-        assert_eq!(load(&cfg, "Wasapi:other").instrument, Instrument::Guitar);
-        cfg.set("instrument", json!("bass5"));
-        assert_eq!(load(&cfg, "Wasapi:other").instrument, Instrument::Bass5);
-        let mut c = load(&cfg, "Wasapi:other");
-        c.instrument = Instrument::Guitar;
-        save(&mut cfg, "Wasapi:other", &c);
-        assert_eq!(load(&cfg, "Wasapi:other").instrument, Instrument::Guitar);
-        // a bass's run asks it to pluck
-        let r = Run::for_instrument(String::new(), 0, Kind::Dry, Instrument::Bass);
-        assert!(r.prompt().head.contains("Hands off"));
-        let mut r = r;
-        let mut t = 0.0;
-        while r.phase != Phase::Count {
-            r.feed_at(t, lin(-80.0), lin(-70.0), 0);
-            t += 0.02;
-        }
-        assert!(r.prompt().sub.contains("Pluck"));
-    }
-
     #[test]
     fn hum_is_told_from_noise() {
         let rate = 48_000;
@@ -1241,7 +1110,7 @@ mod tests {
     fn a_hot_modeller_is_turned_down_not_failed() {
         // a modeller over USB peaking at full scale: the "interface clipped" in every window
         let m = measure(-80.0, -0.2, 40, None);
-        let o = recommend_device(&m, Kind::Auto, Instrument::Guitar, Kind::Modeller);
+        let o = recommend_device(&m, Kind::Auto, Kind::Modeller);
         assert_eq!(o.verdict, Verdict::HotDevice);
         assert!(!o.verdict.retry());
         let c = o.cal.clone().unwrap();
@@ -1249,7 +1118,7 @@ mod tests {
         assert!(c.calibrated());
         assert!(o.advice.contains("USB") && !o.advice.contains("gain knob"));
         // a dry guitar with real clip windows still clips
-        let o = recommend_device(&m, Kind::Dry, Instrument::Guitar, Kind::Dry);
+        let o = recommend_device(&m, Kind::Dry, Kind::Dry);
         assert_eq!(o.verdict, Verdict::Clipping);
         assert!(o.advice.contains("gain knob"));
     }

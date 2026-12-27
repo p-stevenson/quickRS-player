@@ -2,7 +2,7 @@
 //! plucks against clicks, a robust estimate of how late they land, whether to trust it, and what to set.
 //!
 //! The three offsets (config.json, seconds):
-//! - `input_offset` (shown as the Guitar / Bass delay, -input_offset, D132): the scorer counts a pluck heard at song time `st` at `st - av_offset +
+//! - `input_offset` (shown as the Guitar delay, -input_offset, D132): the scorer counts a pluck heard at song time `st` at `st - av_offset +
 //!   input_offset` (`chart_pluck`); + counts your playing later.
 //! - `display_offset` (Screen): the picture only, `draw_now = position - av_offset + display_offset`; + draws the
 //!   notes that much further on (a screen that lags).
@@ -606,7 +606,7 @@ pub enum Diagnosis {
 #[cfg(test)]
 impl Diagnosis {
     /// The line it says.
-    pub fn words(&self, bass: bool) -> String {
+    pub fn words(&self) -> String {
         let name = |m: f64| qrs_analysis::pitch::note_label(m);
         match self {
             Diagnosis::AllGood => "Every note heard, in tune and on time: quickRS hears you well.".into(),
@@ -615,11 +615,10 @@ impl Diagnosis {
                                    the line."
                     .into()
             }
-            Diagnosis::Sensitivity => format!(
-                "Played too softly for the note sensitivity: your {} was heard, just under it. Raise Note \
-                 sensitivity (back at Your input settings, or Settings > Sound).",
-                if bass { "bass" } else { "guitar" }
-            ),
+            Diagnosis::Sensitivity => (
+                "Played too softly for the note sensitivity: your guitar was heard, just under it. Raise Note \
+                 sensitivity (back at Your input settings, or Settings > Sound).")
+                .into(),
             Diagnosis::Tuning(e, h) => {
                 let cents = ((h - h.round()) * 100.0).round();
                 format!(
@@ -636,10 +635,9 @@ impl Diagnosis {
             // (it only reports: the Timing step after it measures the delay and sets it, D132)
             Diagnosis::Offset(o) => format!(
                 "Your notes land {:.0} ms {} every time: that's your setup's delay, not you. The next step, \
-                 Timing, measures it and sets {} delay.",
+                 Timing, measures it and sets Guitar delay.",
                 (o * 1000.0).abs(),
                 if *o > 0.0 { "late" } else { "early" },
-                if bass { "Bass" } else { "Guitar" }
             ),
             Diagnosis::Player => "Detection and latency look fine; the timing varies note to note, which is \
                                   practice."
@@ -1061,15 +1059,15 @@ mod tests {
             Diagnosis::Offset(o) => assert!((o - 0.035).abs() < 1e-9),
             d => panic!("{d:?}"),
         }
-        assert!(diagnose(&late).words(false).contains("35 ms late"));
+        assert!(diagnose(&late).words().contains("35 ms late"));
         // one wrong pitch: tuning (D#3 for D3)
         let mut tune: Vec<_> = NOTES.iter().map(|&m| note(m, Some(0.004))).collect();
         tune[2].heard = Some(50.98);
         assert_eq!(diagnose(&tune), Diagnosis::Tuning(50, 50.98));
         assert!(
-            diagnose(&tune).words(false).contains("for D3"),
+            diagnose(&tune).words().contains("for D3"),
             "{}",
-            diagnose(&tune).words(false)
+            diagnose(&tune).words()
         );
         // an octave off isn't a wrong note
         tune[2].heard = Some(62.0);

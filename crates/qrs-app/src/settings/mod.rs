@@ -547,7 +547,7 @@ impl SettingsView {
             "input" | "output" | "ch" | "buffer" | "exclusive" | "rs_setup" | "devrescan" => {
                 self.audio_act(st, verb, arg)
             }
-            "cal" | "settrim" | "setpluck" | "trimstep" | "pluckstep" | "calrec" | "calkind" | "calinst" => {
+            "cal" | "settrim" | "setpluck" | "trimstep" | "pluckstep" | "calrec" | "calkind" => {
                 self.cal_act(st, verb, arg)
             }
             "setup" => self.guide_act(st, arg),

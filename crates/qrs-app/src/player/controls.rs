@@ -811,7 +811,7 @@ impl PlayerView {
 
     /// Your guitar, pitch, the stems, timing. Returns the page's bottom.
     fn draw_sound_page(&mut self, ui: &Ui, st: &mut AppState, x: f32, y: f32, w: f32) -> f32 {
-        let y = self.draw_guitar_card(ui, st, x, y, w) + px(GAP);
+        let y = self.draw_guitar_card(ui, x, y, w) + px(GAP);
         let y = self.draw_pitch_card(ui, x, y, w) + px(GAP);
         let y = if self.mixer.stems.is_some() {
             self.draw_stems_card(ui, x, y, w) + px(GAP)
@@ -822,7 +822,7 @@ impl PlayerView {
     }
 
     /// YOUR GUITAR: hear it. Returns its bottom.
-    fn draw_guitar_card(&mut self, ui: &Ui, st: &AppState, x: f32, y: f32, w: f32) -> f32 {
+    fn draw_guitar_card(&mut self, ui: &Ui, x: f32, y: f32, w: f32) -> f32 {
         let p = ui.painter().clone();
         let row_h = px(36.0);
         let Some(e) = self.engine().cloned() else {
@@ -830,11 +830,10 @@ impl PlayerView {
             let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
             card(&p, r);
             let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
-            let inst = st.instrument();
-            let yy = self.card_top(&p, &inst.say("YOUR GUITAR"), lx, rx, y + px(PAD), "", &[]);
+            let yy = self.card_top(&p, "YOUR GUITAR", lx, rx, y + px(PAD), "", &[]);
             note(
                 &p,
-                &inst.say("Hearing your guitar needs the audio engine"),
+                "Hearing your guitar needs the audio engine",
                 pos2(lx, yy + px(10.0)),
                 Align2::LEFT_CENTER,
                 Some(rx - lx),
@@ -854,20 +853,19 @@ impl PlayerView {
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         card(&p, r);
         let (lx, rx) = (x + px(PAD), r.max.x - px(PAD));
-        let inst = st.instrument();
         let yy = self.card_top(
             &p,
-            &inst.say("YOUR GUITAR"),
+            "YOUR GUITAR",
             lx,
             rx,
             y + px(PAD),
-            &inst.say("its level: the GUITAR knob below"),
+            "its level: the GUITAR knob below",
             &[],
         );
         self.switch_row(
             ui,
             Rect::from_min_max(pos2(lx, yy), pos2(rx, yy + row_h)),
-            &inst.say("Hear my guitar"),
+            "Hear my guitar",
             "M",
             "",
             e.monitor(),

@@ -318,13 +318,7 @@ pub(super) fn device_status(st: &AppState, audio: &Audio, input: bool) -> (Optio
         } else if audio.prefs().input == Choice::Off {
             (None, "No input: nothing is scored".into())
         } else {
-            (
-                None,
-                format!(
-                    "Plug your {} in: it's picked up by itself",
-                    st.instrument().noun()
-                ),
-            )
+            (None, "Plug your guitar in: it's picked up by itself".to_string())
         }
     } else if silent {
         (None, "Silent mode: the song plays on a timer".to_string())
@@ -468,20 +462,19 @@ impl SettingsView {
             knobs::led_meter(&p, pk, mr, 10);
         }
         let route_ch = plan.route.input.as_ref().map(|i| i.channel);
-        let n = st.instrument().noun();
         let hint = match (route_ch, prefs.channel) {
             (None, _) => "Pick an input above to set its channel.".to_string(),
             (Some(_), Some(_)) | (Some(_), None) if n_ch == 1 => {
-                format!("Your input has one channel: that's the {n}.")
+                "Your input has one channel: that's the guitar.".to_string()
             }
             (Some(_), Some(_)) => {
-                format!("RS-style cables and most interfaces put the {n} on channel 1.")
+                "RS-style cables and most interfaces put the guitar on channel 1.".to_string()
             }
             (Some(_), None) if !plan.channel_fixed => {
-                format!("Pluck a string: the channel your {n} is on is found by itself.")
+                "Pluck a string: the channel your guitar is on is found by itself.".to_string()
             }
             (Some(-1), None) => "Listening to every channel mixed.".into(),
-            (Some(c), None) => format!("Your {n} is on channel {}: found by itself.", c + 1),
+            (Some(c), None) => format!("Your guitar is on channel {}: found by itself.", c + 1),
         };
         caption_lines(&p, &hint, x, seg.max.y + px(14.0), w, 13.0, 2)
     }
@@ -651,15 +644,10 @@ impl SettingsView {
 
         // the guided setup (P23.8): how this input stands, and the way in
         y = self.draw_setup_entry(ui, st, body, y) + gap;
-        // SLOT: the Instrument card (bass mode, P32)
-        let after = self.draw_instrument_card(ui, st, body, y);
-        if after > y {
-            y = after + gap;
-        }
         // the devices: each the chosen one, Change… for the list
         y = self.draw_devices(ui, st, body, y) + gap;
         // hearing yourself: a line pointing at the song's Controls (P54.5)
-        y = self.draw_hearing(ui, st, &engine, body, y - px(10.0)) + gap;
+        y = self.draw_hearing(ui, &engine, body, y - px(10.0)) + gap;
         // the input level: the meter, Check level, what kind of input; the trim folded
         y = self.draw_input_level(ui, st, body, y) + gap;
 
@@ -676,70 +664,6 @@ impl SettingsView {
         y += Self::h_heading(&ctx);
         y = self.draw_rs_fold(ui, st, body, y) + px(12.0);
         self.draw_all_devices_fold(ui, st, body, y)
-    }
-
-    /// The "Instrument on this input" card (bass mode, P32.1, D89): Guitar / Bass / 5-string bass, kept per input
-    /// (`input_cal[id].instrument`; what the tuner's strings, the parts opened first and the notes heard follow). The
-    /// Sound page's second card, under the guided setup. Returns the card's bottom.
-    pub(super) fn draw_instrument_card(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect, y: f32) -> f32 {
-        use crate::calibrate;
-        use qrs_analysis::instrument::Instrument;
-        let p = ui.painter().clone();
-        let ctx = ui.ctx().clone();
-        let (pad, hh) = (px(20.0), Self::h_heading(&ctx));
-        let input = calibrate::current_input(st);
-        let cal = input
-            .as_ref()
-            .map(|(id, _)| calibrate::load(&st.config, id))
-            .unwrap_or_else(|| calibrate::load(&st.config, ""));
-        let seg_h = px(40.0);
-        let card_h = 2.0 * pad + hh + seg_h.max(3.0 * line_h(&ctx, 13.0));
-        let card = Rect::from_min_size(pos2(body.min.x, y), vec2(body.width(), card_h));
-        paint::card(&p, card, 24.0, false);
-        let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
-        let note = match &input {
-            Some((_, name)) => format!("{name}  \u{b7}  each input keeps its own"),
-            None => "no input yet: the setup's pick".into(),
-        };
-        let yy = self.heading(
-            &p,
-            "INSTRUMENT",
-            x,
-            card.min.y + pad,
-            Some(card.max.x - pad),
-            &note,
-            "",
-        );
-        let labels = ["Guitar", "Bass", "5-string bass"];
-        let sel = Instrument::ALL.iter().position(|i| *i == cal.instrument);
-        let seg_w = snap(wd * 0.42);
-        let seg = Rect::from_min_size(pos2(x, yy), vec2(seg_w, seg_h));
-        let mut so = Segmented::new(&labels, sel);
-        so.size = 13.0;
-        so.pad = 4.0;
-        so.r = 14.0;
-        so.inner_r = 10.0;
-        let (_, clicked) = widgets::segmented(ui, seg, "set-calinst", &so);
-        if let Some(i) = clicked {
-            self.acts.push(format!("calinst:{}", Instrument::ALL[i].key()));
-        }
-        let words = match cal.instrument {
-            Instrument::Bass5 => {
-                "Notes are read as a bass's, down to the low B; bass parts open first, and the tuner has your five \
-                 strings. Check its level as a bass."
-            }
-            Instrument::Bass => {
-                "Notes are read as a bass's, down to the low E; bass parts open first, and the tuner has your four \
-                 strings. Check its level as a bass."
-            }
-            Instrument::Guitar => {
-                "Playing a bass? Pick Bass: its notes are read a bass's way and bass parts open first. A guitar can \
-                 still play bass parts."
-            }
-        };
-        let hx = seg.max.x + px(20.0);
-        caption_lines(&p, words, hx, yy, x + wd - hx, 13.0, 3);
-        card.max.y
     }
 
     /// GUITAR INPUT and OUTPUT side by side: each the chosen device (its light and what's running) with Change…,
@@ -784,10 +708,9 @@ impl SettingsView {
             + 2.0 * line_h(&ctx, 13.0)
             + pad;
         let card_h = in_h.max(out_h);
-        let inst = st.instrument();
         let (in_title, in_note) = (
-            inst.say("GUITAR INPUT"),
-            format!("what your {} plugs into", inst.noun()),
+            "GUITAR INPUT".to_string(),
+            "what your guitar plugs into".to_string(),
         );
         for (c, (kind, title, note, rows_, cur, stat, open)) in [
             (
@@ -936,17 +859,14 @@ impl SettingsView {
     fn draw_hearing(
         &mut self,
         ui: &mut Ui,
-        st: &mut AppState,
         engine: &std::sync::Arc<qrs_audio::Engine>,
         body: Rect,
         y: f32,
     ) -> f32 {
         let p = ui.painter().clone();
         let words = format!(
-            "{} {}  \u{b7}  M switches it, 7 8 and 9 0 set the {} and song volumes; in a song: Controls \u{203a} Sound.",
-            st.instrument().say("Hear guitar:"),
-            if engine.monitor() { "on" } else { "off" },
-            st.instrument().noun(),
+            "Hear guitar: {}  \u{b7}  M switches it, 7 8 and 9 0 set the guitar and song volumes; in a song: Controls \u{203a} Sound.",
+            if engine.monitor() { "on" } else { "off" }
         );
         caption_lines(
             &p,
@@ -1134,11 +1054,10 @@ impl SettingsView {
             .map(|(id, _)| crate::calibrate::load(&st.config, id))
             .filter(|c| c.peak_db.is_some());
         // ("Set up my guitar again", P54.8: the guided guitar setup on its own, any time)
-        let noun = st.instrument().noun();
         let label = if cal.is_some() {
-            format!("Set up my {noun} again")
+            format!("Set up my guitar again")
         } else {
-            format!("Set up my {noun}")
+            format!("Set up my guitar")
         };
         let label = label.as_str();
         let bw = widgets::button_width(&ctx, label, "", 14.0, false).max(px(190.0));
@@ -1179,7 +1098,7 @@ impl SettingsView {
                     .to_string(),
             ),
             (None, _) => (
-                format!("Set up your {}, step by step", st.instrument().noun()),
+                "Set up your guitar, step by step".to_string(),
                 "About a minute: input and output, a level check, calibration and a short tune to play."
                     .to_string(),
             ),
@@ -1315,7 +1234,7 @@ impl SettingsView {
             Some(Kind::Modeller) => "Auto: amp",
             _ => "Auto: dry",
         };
-        let dry = format!("Dry {}", st.instrument().noun());
+        let dry = "Dry guitar".to_string();
         let labels = [auto_label, dry.as_str(), "Amp / modeller", "Mic"];
         let sel = match cal.kind {
             Kind::Auto => 0,
@@ -1371,13 +1290,6 @@ impl SettingsView {
             (
                 format!("Level checked: peaks at {pk:.0} dB, noise at {fl:.0} dB; {pluck}{own}"),
                 th.text_2,
-            )
-        } else if cal.instrument.is_bass() {
-            (
-                "Calibrate: turn the bass's volume all the way up, keep still for 2 seconds, then pluck the open \
-                 strings as hard as you can until the bar fills."
-                    .into(),
-                th.caption,
             )
         } else {
             (
@@ -1465,7 +1377,7 @@ impl SettingsView {
         match (verb, arg) {
             ("cal", "start") => {
                 let clips = st.audio.as_ref().map(|a| a.engine.meters().clips).unwrap_or(0);
-                let mut run = Run::for_instrument(id, clips, cal.kind, cal.instrument);
+                let mut run = Run::new(id, clips, cal.kind);
                 run.device = match cal.kind {
                     calibrate::Kind::Auto => calibrate::auto_kind(st, &name),
                     k => k,
@@ -1481,7 +1393,6 @@ impl SettingsView {
                     return;
                 };
                 c.kept = true;
-                c.instrument = cal.instrument;
                 calibrate::save(&mut st.config, &id, &c);
                 st.save_config();
                 calibrate::apply(st);
@@ -1525,20 +1436,6 @@ impl SettingsView {
                 }
                 cal.restore_recommended();
                 self.say(format!("{name}: back to the recommended settings"));
-            }
-            ("calinst", k) => {
-                let was = cal.instrument;
-                cal.instrument = qrs_analysis::instrument::Instrument::parse(k);
-                if cal.instrument == was {
-                    return;
-                }
-                self.say(match cal.instrument {
-                    qrs_analysis::instrument::Instrument::Guitar => format!("{name}: a guitar"),
-                    i => format!(
-                        "{name}: a {}, its notes read as a bass's; calibrate it as one",
-                        i.label().to_lowercase()
-                    ),
-                });
             }
             ("calkind", k) => {
                 cal.kind = Kind::parse(k);
@@ -1610,7 +1507,7 @@ impl SettingsView {
                         prefs.channel = None; // a new device: find its channel again
                     }
                     prefs.input = choice;
-                    self.say(format!("{} input: {what}", st.instrument().noun_cap()));
+                    self.say(format!("Guitar input: {what}"));
                 } else {
                     // (Automatic picked: it follows the guitar's interface from now on, D232)
                     if choice == Choice::Auto {

@@ -135,17 +135,15 @@ pub enum View {
     /// round-3 long-term review #8, D599; `UserData::due_again`).
     Due,
     Tuning(String),
-    /// Songs with a bass part (P37.6a: listed when the input is a bass).
-    Bass,
     Playlist(String),
     /// An automatic playlist (owner request, 2026-11-02): every song with a run at full speed of at least this
     /// accuracy (70, 80 or 90 percent), so 70% holds the 80% and 90% songs too.
     Over(u8),
     /// Songs by difficulty (P37.6b, D137): a band of `levels::BANDS` (Easy, Medium, Hard).
     Level(usize),
-    /// Songs played with a capo (P54.14): a guitar part with one (a bass part on a bass).
+    /// Songs played with a capo (P54.14): a guitar part with one.
     Capo,
-    /// Songs whose part (a bass part on a bass, else a guitar part) has a technique or is a bonus / alternate part
+    /// Songs whose part (a guitar part) has a technique or is a bonus / alternate part
     /// (P54.10, D252): a `qrs_library::parttags::TAGS` id.
     Tag(String),
 }
@@ -291,7 +289,6 @@ impl View {
             View::Unplayed => "Not played yet".into(),
             View::Due => "Due again".into(),
             View::Tuning(t) => t.clone(),
-            View::Bass => "Has a bass part".into(),
             View::Playlist(n) => n.clone(),
             View::Over(pc) => format!("{pc}% and up"),
             View::Level(b) => format!("{} songs", levels::BANDS[(*b).min(2)].0),
@@ -374,19 +371,6 @@ pub fn main_tuning(e: &qrs_library::SongEntry) -> String {
         .unwrap_or_else(|| "?".into())
 }
 
-/// The tuning a row shows: on a bass (P37.6a) its bass part's, when it has one; else `main_tuning`.
-pub fn shown_tuning(st: &AppState, e: &qrs_library::SongEntry) -> String {
-    tuning_for(e, st.instrument().is_bass())
-}
-
-/// `shown_tuning` for an instrument that is (`bass`) or isn't a bass.
-pub fn tuning_for(e: &qrs_library::SongEntry, bass: bool) -> String {
-    match bass_part(e).filter(|_| bass) {
-        Some(b) => b.tuning.clone(),
-        None => main_tuning(e),
-    }
-}
-
 /// What a row opens up by: its song's file and its song in that file. Not `SongEntry::id` (file name and song key):
 /// the same file in two library folders is two rows of one id, and both opened, the unselected one a plain row in an
 /// empty block (P53.2). Not the file alone either: a multi-song pack (rs1compatibilitydlc_p.psarc, songs.psarc) is one
@@ -400,13 +384,8 @@ fn song_row_key(e: &qrs_library::SongEntry) -> String {
 }
 
 /// The part you'd play by default: the kind you played last (lead, rhythm, bass...), else the first that isn't a
-/// bonus. On a bass (P32.1) the song's bass part first.
+/// bonus.
 pub fn last_part<'a>(st: &AppState, e: &'a qrs_library::SongEntry) -> Option<&'a qrs_library::PartEntry> {
-    if st.instrument().is_bass()
-        && let Some(b) = bass_part(e)
-    {
-        return Some(b);
-    }
     let want = st.config.str("last_arrangement", "lead");
     e.arrangements
         .iter()
@@ -415,57 +394,36 @@ pub fn last_part<'a>(st: &AppState, e: &'a qrs_library::SongEntry) -> Option<&'a
         .or(e.arrangements.first())
 }
 
-/// A song's bass part (its main one: not a bonus, when there's one).
-/// The capo a row shows (P54.14): its shown part's (`tuning_for`'s), 0 for none.
-pub fn capo_for(e: &qrs_library::SongEntry, bass: bool) -> i32 {
-    let main = || {
-        e.arrangements
-            .iter()
-            .find(|a| a.name.to_lowercase() != "bass")
-            .or(e.arrangements.first())
-    };
-    bass_part(e)
-        .filter(|_| bass)
-        .or_else(main)
+/// The capo a row shows (P54.14): its shown part's (`main_tuning`'s), 0 for none.
+pub fn capo_for(e: &qrs_library::SongEntry) -> i32 {
+    e.arrangements
+        .iter()
+        .find(|a| a.name.to_lowercase() != "bass")
+        .or(e.arrangements.first())
         .map_or(0, |a| a.capo.max(0))
 }
 
-/// Whether a song is played with a capo (P54.14, the Capo songs page): one of its guitar parts has one, or on a bass,
-/// its bass part.
-pub fn has_capo(e: &qrs_library::SongEntry, bass: bool) -> bool {
-    match bass_part(e).filter(|_| bass) {
-        Some(b) => b.capo > 0,
-        None => e
-            .arrangements
-            .iter()
-            .any(|a| a.capo > 0 && !a.name.to_lowercase().starts_with("bass")),
-    }
+/// Whether a song is played with a capo (P54.14, the Capo songs page): one of its guitar parts has one.
+pub fn has_capo(e: &qrs_library::SongEntry) -> bool {
+    e.arrangements
+        .iter()
+        .any(|a| a.capo > 0 && !a.name.to_lowercase().starts_with("bass"))
 }
 
 /// A row's tuning with its capo: "E Standard · capo 2" (P54.14).
-pub fn tuning_with_capo(e: &qrs_library::SongEntry, bass: bool) -> String {
-    match capo_for(e, bass) {
-        0 => tuning_for(e, bass),
-        c => format!("{} · capo {c}", tuning_for(e, bass)),
+pub fn tuning_with_capo(e: &qrs_library::SongEntry) -> String {
+    match capo_for(e) {
+        0 => main_tuning(e),
+        c => format!("{} · capo {c}", main_tuning(e)),
     }
 }
 
-/// Whether the song's part has a technique tag (`parttags::TAGS`, P54.10): on a bass its bass parts, otherwise its
-/// guitar parts.
-pub fn has_tag(e: &qrs_library::SongEntry, tag: &str, bass: bool) -> bool {
+/// Whether the song's part has a technique tag (`parttags::TAGS`, P54.10): its guitar parts.
+pub fn has_tag(e: &qrs_library::SongEntry, tag: &str) -> bool {
     e.arrangements
         .iter()
-        .filter(|a| a.name.to_lowercase().starts_with("bass") == bass)
+        .filter(|a| !a.name.to_lowercase().starts_with("bass"))
         .any(|a| a.tags.iter().any(|t| t == tag))
-}
-
-pub fn bass_part(e: &qrs_library::SongEntry) -> Option<&qrs_library::PartEntry> {
-    let bass = |a: &&qrs_library::PartEntry| a.name.to_lowercase().starts_with("bass");
-    e.arrangements
-        .iter()
-        .filter(bass)
-        .find(|a| !a.bonus)
-        .or_else(|| e.arrangements.iter().find(bass))
 }
 
 /// The sidebar well and the main column, for Home and the library pages.
@@ -678,8 +636,6 @@ pub struct Counts {
     pub over: [usize; 3],
     /// Songs in each difficulty band (`levels::BANDS`).
     pub level: [usize; 3],
-    /// Songs with a bass part.
-    pub bass: usize,
     /// Songs played with a capo (`has_capo`).
     pub capo: usize,
     /// Songs with each technique tag (`parttags::TAGS` order, only the ones some song has).
@@ -738,8 +694,7 @@ impl LibView {
     }
 
     pub fn tuning_counts(&mut self, st: &AppState) -> Vec<(String, usize)> {
-        // (a bass shows its parts' tunings: the key holds which, P37.6a)
-        let key = st.version.wrapping_mul(2) | st.instrument().is_bass() as u64;
+        let key = st.version;
         if let Some((v, tc)) = &self.tunings
             && *v == key
         {
@@ -748,7 +703,7 @@ impl LibView {
         let mut m: HashMap<String, usize> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
         for g in Self::rows(st) {
-            let tn = shown_tuning(st, st.song(g));
+            let tn = main_tuning(st.song(g));
             if !m.contains_key(&tn) {
                 order.push(tn.clone());
             }
@@ -761,10 +716,7 @@ impl LibView {
     }
 
     pub fn counts(&mut self, st: &AppState) -> Counts {
-        // (the instrument too: the difficulty bands count a bass's parts on a bass, P53.2)
-        let key = st.version.wrapping_mul(1_000_003)
-            ^ st.userdata.version
-            ^ ((st.instrument().is_bass() as u64) << 63);
+        let key = st.version.wrapping_mul(1_000_003) ^ st.userdata.version;
         if let Some((k, c)) = &self.counts
             && *k == key
         {
@@ -776,7 +728,6 @@ impl LibView {
             ..Default::default()
         };
         let mut row_ids: Vec<Vec<String>> = Vec::new();
-        let bass = st.instrument().is_bass();
         let mut tag_n = vec![0usize; qrs_library::parttags::TAGS.len()];
         let now = now_s();
         for g in Self::rows(st) {
@@ -794,10 +745,7 @@ impl LibView {
             if ud.best(&ids, None).is_some() || slow_played(st, &ids) {
                 c.played += 1;
             }
-            if bass_part(st.song(g)).is_some() {
-                c.bass += 1;
-            }
-            if has_capo(st.song(g), bass) {
+            if has_capo(st.song(g)) {
                 c.capo += 1;
             }
             if let Some(acc) = ud.best_full_speed_acc(&ids) {
@@ -805,13 +753,13 @@ impl LibView {
                     *n += reached(acc, pc) as usize;
                 }
             }
-            if let Some(lv) = levels::song_level(st.song(g), bass) {
+            if let Some(lv) = levels::song_level(st.song(g)) {
                 for (n, b) in c.level.iter_mut().zip(levels::BANDS) {
                     *n += (b.1..=b.2).contains(&lv) as usize;
                 }
             }
             for (k, (id, _)) in qrs_library::parttags::TAGS.iter().enumerate() {
-                tag_n[k] += has_tag(st.song(g), id, bass) as usize;
+                tag_n[k] += has_tag(st.song(g), id) as usize;
             }
             row_ids.push(ids);
         }
@@ -849,9 +797,7 @@ impl LibView {
             self.rows_of = st.regroups;
         }
         let key = (
-            st.version.wrapping_mul(1_000_003)
-                ^ st.userdata.version
-                ^ ((st.instrument().is_bass() as u64) << 63),
+            st.version.wrapping_mul(1_000_003) ^ st.userdata.version,
             self.query.clone(),
             self.sort,
             self.view.clone(),
@@ -865,7 +811,6 @@ impl LibView {
             return;
         }
         let ud = &st.userdata;
-        let bass = st.instrument().is_bass();
         let top_tunings: Vec<String> = self.tuning_counts(st).into_iter().take(6).map(|t| t.0).collect();
         let now = now_s();
         let mut items: Vec<usize> = Self::rows(st)
@@ -877,18 +822,17 @@ impl LibView {
                     View::Played => ud.best(&ids, None).is_some() || slow_played(st, &ids),
                     View::Unplayed => ud.last_played(&ids).is_none(),
                     View::Due => ud.due_again(&ids, now),
-                    View::Bass => bass_part(st.song(g)).is_some(),
-                    View::Capo => has_capo(st.song(g), bass),
-                    View::Tag(id) => has_tag(st.song(g), id, bass),
+                    View::Capo => has_capo(st.song(g)),
+                    View::Tag(id) => has_tag(st.song(g), id),
                     View::Tuning(tn) => {
-                        let mt = shown_tuning(st, st.song(g));
+                        let mt = main_tuning(st.song(g));
                         mt == *tn || (tn == "Other" && !top_tunings.contains(&mt))
                     }
                     View::Playlist(name) => ud.in_playlist(name, &ids),
                     View::Over(pc) => ud.best_full_speed_acc(&ids).is_some_and(|a| reached(a, *pc)),
                     View::Level(b) => {
                         let (_, lo, hi) = levels::BANDS[(*b).min(2)];
-                        levels::song_level(st.song(g), bass).is_some_and(|l| (lo..=hi).contains(&l))
+                        levels::song_level(st.song(g)).is_some_and(|l| (lo..=hi).contains(&l))
                     }
                     _ => true,
                 }
@@ -954,7 +898,7 @@ impl LibView {
             items.sort_by_cached_key(|&g| {
                 let s = st.song(g);
                 (
-                    levels::song_level(s, bass).unwrap_or(u8::MAX),
+                    levels::song_level(s).unwrap_or(u8::MAX),
                     s.artist.to_lowercase(),
                     s.display_title().to_lowercase(),
                 )
@@ -2063,7 +2007,6 @@ impl LibView {
     fn draw_list(&mut self, ui: &Ui, st: &mut AppState, area: Rect, well: Rect) {
         let p = ui.painter().clone();
         let th = t();
-        let bass_input = st.instrument().is_bass();
         paint::display(&p, well, Some(24.0), 6.0);
         let mut r = Rect::from_min_size(
             pos2(well.min.x + px(12.0), well.min.y + px(10.0) + px(34.0)),
@@ -2080,7 +2023,6 @@ impl LibView {
         };
         r.max.y -= legend_h;
         self.list = Some(r);
-        let bass = st.instrument().is_bass();
         let hy = well.min.y + px(10.0) + px(17.0);
         // the column heads: a click on SONG, LEVEL, BEST or LENGTH sorts by it (SONG: artist, again: title)
         let mut sort_to: Option<usize> = None;
@@ -2299,20 +2241,15 @@ impl LibView {
                 Align2::LEFT_CENTER,
                 Some((tw - fw).max(px(40.0))),
             );
+            // the file's format only on the row under the pointer or the selected one (P37.6b: on every row it was
+            // noise to a newcomer)
             let mx = if sub.is_empty() {
                 c_song
             } else {
                 sr.max.x + px(8.0)
             };
-            // the file's format only on the row under the pointer or the selected one (P37.6b: on every row it was
-            // noise to a newcomer); on a bass (P37.6a, D134) NO BASS on the few songs without a bass part
-            let mut mx = mx;
             if (hot || chosen) && mx + fw <= c_song + tw + px(8.0) {
-                mx = format_mark(&lp, &fmt, pos2(mx, cy + px(10.0)), 10.0).max.x + px(6.0);
-            }
-            let bw = format_mark_width(&st.ctx, "NO BASS", 10.0);
-            if bass_input && bass_part(&e).is_none() && mx + bw <= c_song + tw + px(8.0) {
-                format_mark(&lp, "NO BASS", pos2(mx, cy + px(10.0)), 10.0);
+                format_mark(&lp, &fmt, pos2(mx, cy + px(10.0)), 10.0);
             }
             if c_tun > c_parts {
                 // the parts it has, as letters
@@ -2344,7 +2281,7 @@ impl LibView {
             }
             txt(
                 &lp,
-                &tuning_with_capo(&e, bass_input),
+                &tuning_with_capo(&e),
                 pos2(c_tun, cy),
                 13.0,
                 th.text_2,
@@ -2354,7 +2291,7 @@ impl LibView {
             );
             if c_best > c_lvl {
                 let cell = Rect::from_min_max(pos2(c_lvl, row.min.y), pos2(c_best - px(6.0), row.max.y));
-                match levels::song_level(&e, bass) {
+                match levels::song_level(&e) {
                     Some(lv) => {
                         let pr = levels::draw_pips(&lp, pos2(c_lvl, cy), lv);
                         txt(
@@ -2382,7 +2319,7 @@ impl LibView {
                     }
                 }
                 if hot && ui.rect_contains_pointer(cell.intersect(clip)) {
-                    resp.clone().on_hover_text(levels::level_tip(&e, bass));
+                    resp.clone().on_hover_text(levels::level_tip(&e));
                 }
             }
             let best = st.userdata.best(&ids, None);
@@ -2684,7 +2621,7 @@ impl LibView {
                 1..=9 => "1 to 9 plays".into(),
                 _ => "Never played".into(),
             },
-            "difficulty" => match levels::song_level(s, st.instrument().is_bass()) {
+            "difficulty" => match levels::song_level(s) {
                 Some(l) => format!("{} ({l}/10)", qrs_library::PartLevel::word(l)),
                 None => "Not worked out yet".into(),
             },
@@ -2830,8 +2767,8 @@ impl LibView {
             Some(tw),
         );
         let parts: Vec<&str> = e.arrangements.iter().map(|a| a.name.as_str()).collect();
-        let mut bits = vec![parts.join(", "), tuning_with_capo(e, st.instrument().is_bass())];
-        if let Some(lv) = levels::song_level(e, st.instrument().is_bass()) {
+        let mut bits = vec![parts.join(", "), tuning_with_capo(e)];
+        if let Some(lv) = levels::song_level(e) {
             bits.push(format!("{} {lv}/10", qrs_library::PartLevel::word(lv)));
         }
         if let Some((score, acc, _)) = st.userdata.best(&ids, None) {
@@ -3085,11 +3022,10 @@ impl LibView {
                 Some(View::Level(_)) => resp.on_hover_text(
                     "By difficulty, worked out from each part's chart: notes a second, chords, techniques, how high up the neck, tempo (1 easiest, 10 hardest)",
                 ),
-                Some(View::Tag(_)) => resp.on_hover_text(if st.instrument().is_bass() {
-                    "Songs whose bass part has it: RS's own list for the part, or what its chart holds"
-                } else {
-                    "Songs whose guitar part has it: RS's own list for the part, or what its chart holds"
-                }),
+                Some(View::Tag(_)) => resp.on_hover_text(
+                    "Songs whose guitar part has it: RS's own list for the part, or what its chart holds",
+                ),
+
                 _ => resp,
             };
             if resp.clicked() {
@@ -3128,16 +3064,6 @@ impl LibView {
             None,
             36.0,
         );
-        if st.instrument().is_bass() {
-            item(
-                &mut y,
-                "Has a bass part",
-                Some(View::Bass),
-                Some(counts.bass),
-                None,
-                36.0,
-            );
-        }
         // your own playlists right under LIBRARY, so a new one is easy to spot (P54.20, D344); then the groups
         header(&mut y, "PLAYLISTS");
         for (name, n) in &counts.playlists {
@@ -4353,35 +4279,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// P53.2: the sidebar's difficulty counts follow a switch to bass (they kept the guitar's).
-    #[test]
-    fn difficulty_counts_follow_the_instrument() {
-        use qrs_library::{PartEntry, PartLevel, SongEntry};
-        let part = |name: &str, level: u8| PartEntry {
-            key: name.to_lowercase(),
-            name: name.into(),
-            level: Some(PartLevel {
-                level,
-                ..Default::default()
-            }),
-            ..PartEntry::default()
-        };
-        let ctx = egui::Context::default();
-        let dir = std::env::temp_dir().join(format!("qrs-lib-bass-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let e = SongEntry {
-            path: "a/song.feedpak".into(),
-            arrangements: vec![part("Lead", 2), part("Bass", 8)],
-            ..SongEntry::default()
-        };
-        let mut st = crate::state::AppState::for_test(&ctx, dir.clone(), e);
-        let mut lv = super::LibView::default();
-        assert_eq!(lv.counts(&st).level, [1, 0, 0]);
-        st.config.set("instrument", "bass");
-        assert_eq!(lv.counts(&st).level, [0, 0, 1]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// P53.2: the same file in two library folders is two rows of one song id; selecting one opens only it.
     #[test]
     fn only_the_selected_copy_of_a_song_opens() {
@@ -4473,33 +4370,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// P32.1: a song's bass part (its main one before a bonus bass), none in a song without one.
-    #[test]
-    fn a_songs_bass_part() {
-        use qrs_library::{PartEntry, SongEntry};
-        let part = |key: &str, name: &str, bonus: bool| PartEntry {
-            key: key.into(),
-            name: name.into(),
-            bonus,
-            ..PartEntry::default()
-        };
-        let mut e = SongEntry {
-            arrangements: vec![
-                part("lead", "Lead", false),
-                part("bass2", "Bass", true),
-                part("bass", "Bass", false),
-            ],
-            ..SongEntry::default()
-        };
-        assert_eq!(super::bass_part(&e).map(|a| a.key.as_str()), Some("bass"));
-        e.arrangements.truncate(2);
-        assert_eq!(super::bass_part(&e).map(|a| a.key.as_str()), Some("bass2"));
-        e.arrangements.truncate(1);
-        assert!(super::bass_part(&e).is_none());
-    }
-
     /// P54.14: a capo shows on the row with the part it's for, and a song with any guitar part on a capo is a capo
-    /// song (on a bass, only its bass part counts).
+    /// song.
     #[test]
     fn capo_songs_are_known() {
         use qrs_library::{PartEntry, SongEntry};
@@ -4518,37 +4390,14 @@ mod tests {
             ],
             ..SongEntry::default()
         };
-        assert_eq!(super::tuning_with_capo(&e, false), "E Standard");
-        assert!(super::has_capo(&e, false), "the rhythm part has one");
-        assert!(!super::has_capo(&e, true), "not its bass part");
+        assert_eq!(super::tuning_with_capo(&e), "E Standard");
+        assert!(super::has_capo(&e), "the rhythm part has one");
         let e = SongEntry {
             arrangements: vec![part("lead", "Lead", 2), part("bass", "Bass", 2)],
             ..SongEntry::default()
         };
-        assert_eq!(super::tuning_with_capo(&e, false), "E Standard · capo 2");
-        assert_eq!(super::tuning_with_capo(&e, true), "E Standard · capo 2");
-        assert!(super::has_capo(&e, true));
+        assert_eq!(super::tuning_with_capo(&e), "E Standard · capo 2");
         assert_eq!(super::View::Capo.title(), "Capo songs");
-    }
-
-    /// P37.6a: on a bass the row's tuning is its bass part's; a song without one shows its guitar part's.
-    #[test]
-    fn a_bass_sees_the_bass_parts_tuning() {
-        use qrs_library::{PartEntry, SongEntry};
-        let part = |key: &str, name: &str, tuning: &str| PartEntry {
-            key: key.into(),
-            name: name.into(),
-            tuning: tuning.into(),
-            ..PartEntry::default()
-        };
-        let mut e = SongEntry {
-            arrangements: vec![part("lead", "Lead", "Drop D"), part("bass", "Bass", "E Standard")],
-            ..SongEntry::default()
-        };
-        assert_eq!(super::tuning_for(&e, false), "Drop D");
-        assert_eq!(super::tuning_for(&e, true), "E Standard");
-        e.arrangements.truncate(1);
-        assert_eq!(super::tuning_for(&e, true), "Drop D");
     }
 
     /// P27.2: the smooth scroll gets there without overshooting, and a touchpad's small deltas add up instead of

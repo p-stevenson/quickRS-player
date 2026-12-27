@@ -1,5 +1,5 @@
 //! The first-time setup's panel (P23.14, owner request; new code, no Python source): a modal panel over the app,
-//! the size of Settings', with the steps along its top (Your songs, Your guitar (Your bass once Bass is picked),
+//! the size of Settings', with the steps along its top (Your songs, Your guitar ,
 //! Done; P54.8, D230), the page's words and controls on the left, a picture of what it's about on the right, and
 //! Close / Back / Skip / Next at the bottom (Esc, Backspace, S, Enter). The summary's EXTRAS card opens the optional
 //! pages (Look, Note widget, Low latency), each with one way
@@ -59,19 +59,17 @@ fn theme_words(t: ThemeName) -> &'static str {
     }
 }
 
-/// A page's words under its heading, a paragraph each, for what you play (`inst`) and on an output that's ASIO
+/// A page's words under its heading, a paragraph each, on an output that's ASIO
 /// already (`asio`: the low-latency page has nothing to set then, P37.6a).
-fn intro(page: Page, inst: qrs_analysis::instrument::Instrument, asio: bool) -> Vec<String> {
+fn intro(page: Page, asio: bool) -> Vec<String> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<String>>();
-    let n = inst.noun();
     match page {
         Page::Look => v(&["Three looks, the same app. Pick one and the whole app changes as you pick."]),
         Page::Guitar => vec![
-            format!(
-                "quickRS listens to your {n}: it scores your playing as you go. A \
-                 few short parts set it up: a level check, a strum or two, the open strings and a short tune."
-            ),
-            format!("About two minutes. Have your {n} plugged in and tuned."),
+            "quickRS listens to your guitar: it scores your playing as you go. A few short parts set it up: a level \
+             check, a strum or two, the open strings and a short tune."
+                .to_string(),
+            "About two minutes. Have your guitar plugged in and tuned.".to_string(),
         ],
         Page::Latency if asio => v(&[
             "Your sound goes out through ASIO, which already talks to your sound device directly: there's nothing \
@@ -271,7 +269,6 @@ impl FirstSetup {
                 self.view.open_guide_embedded(step, self.staged);
                 self.view.guide_for_cable(super::guide::real_tone_cable(st));
             }
-            "instrument" => set_instrument(st, qrs_analysis::instrument::Instrument::parse(arg)),
             "close" => self.close(st),
             "finish" => self.finish(st),
             "theme" => {
@@ -407,7 +404,6 @@ impl FirstSetup {
         if !self.only_extra {
             self.draw_steps(
                 ui,
-                st.instrument(),
                 Rect::from_min_max(pos2(tr.max.x + px(28.0), head.min.y), head.max),
             );
         }
@@ -432,7 +428,7 @@ impl FirstSetup {
 
     /// The steps along the top: a well with a key each (the page on it raised), a light for each page left done
     /// (green) or skipped (amber); a click goes to it.
-    fn draw_steps(&mut self, ui: &Ui, inst: qrs_analysis::instrument::Instrument, room: Rect) {
+    fn draw_steps(&mut self, ui: &Ui, room: Rect) {
         let th = t();
         let p = ui.painter().clone();
         let pages = self.flow.pages();
@@ -469,7 +465,7 @@ impl FirstSetup {
             }
             text::draw(
                 &p,
-                &format!("{}  {}", i + 1, pg.short_for(inst)),
+                &format!("{}  {}", i + 1, pg.short()),
                 pos2(c.x + px(14.0), centre_y(r)),
                 Align2::LEFT_CENTER,
                 Style::new(
@@ -530,11 +526,7 @@ impl FirstSetup {
         } else if last {
             "Finish"
         } else if page == Page::Guitar && !guitar_ready(st) {
-            if st.instrument().is_bass() {
-                "Set up my bass"
-            } else {
-                "Set up my guitar"
-            }
+            "Set up my guitar"
         } else {
             "Next"
         };
@@ -613,7 +605,7 @@ impl FirstSetup {
             if asio {
                 "Low latency: already on"
             } else {
-                page.title_for(st.instrument())
+                page.title()
             },
             pos2(x, cr.max.y + px(8.0)),
             Align2::LEFT_TOP,
@@ -624,7 +616,7 @@ impl FirstSetup {
         .y;
         let mut y = title_bottom + px(10.0);
         let ist = Style::new(15.0, 500, th.text_2);
-        let paras = intro(page, st.instrument(), asio);
+        let paras = intro(page, asio);
         // (the folders page is tight: its words in one line less)
         for (k, para) in paras.iter().enumerate() {
             if k > 0 {
@@ -809,40 +801,6 @@ impl FirstSetup {
             paint::dot(&p, c, px(4.0), th.track);
         }
         y = sr.max.y + px(18.0);
-        // what you play (P32.1): a guitar unless you say bass; Settings > Audio has it per input
-        {
-            use qrs_analysis::instrument::Instrument;
-            let labels = ["Guitar", "Bass", "5-string bass"];
-            let now = st.instrument();
-            let sel = Instrument::ALL.iter().position(|i| *i == now);
-            let seg = Rect::from_min_size(pos2(x, y), vec2(px(360.0).min(w), px(40.0)));
-            let mut so = widgets::Segmented::new(&labels, sel);
-            so.size = 13.0;
-            so.pad = 4.0;
-            so.r = 14.0;
-            so.inner_r = 10.0;
-            let (_, clicked) = widgets::segmented(ui, seg, "first-setup-instrument", &so);
-            if let Some(i) = clicked {
-                self.acts.push(format!("instrument:{}", Instrument::ALL[i].key()));
-            }
-            let cr = text::draw(
-                &p,
-                match now {
-                    Instrument::Bass5 => {
-                        "A 5-string bass: its notes are read down to the low B, and songs open on their bass part."
-                    }
-                    Instrument::Bass => {
-                        "A bass: its notes are read down to the low E, and songs open on their bass part."
-                    }
-                    Instrument::Guitar => "What you play. A guitar can play bass parts too.",
-                },
-                pos2(x, seg.max.y + px(8.0)),
-                Align2::LEFT_TOP,
-                Style::new(13.0, 500, th.caption),
-                Some(w),
-            );
-            y = cr.max.y + px(18.0);
-        }
         // (not set up yet, the footer's amber key starts it: two amber "Set up my guitar" keys before, P54.13)
         let label = "Set it up again";
         let bw = widgets::button_width(&ctx, label, "", 15.0, false).max(px(220.0));
@@ -1439,7 +1397,7 @@ impl FirstSetup {
         } else {
             gs.trim_start_matches("Now: ").to_string()
         };
-        rows.push((Page::Guitar.short_for(st.instrument()), gs, gok));
+        rows.push((Page::Guitar.short(), gs, gok));
         let timing = super::timing_tool::summary(st);
         rows.push((
             "Timing",
@@ -1757,19 +1715,6 @@ fn guitar_ready(st: &AppState) -> bool {
     calibrate::current_input(st).is_some_and(|(id, _)| calibrate::load(&st.config, &id).calibrated())
 }
 
-/// How the guitar stands, in a line, and whether it's set up.
-/// What you play, from the setup's pick (P32.1): the default for inputs never set, and the input listening now.
-fn set_instrument(st: &mut AppState, inst: qrs_analysis::instrument::Instrument) {
-    st.config.set("instrument", serde_json::json!(inst.key()));
-    if let Some((id, _)) = calibrate::current_input(st) {
-        let mut c = calibrate::load(&st.config, &id);
-        c.instrument = inst;
-        calibrate::save(&mut st.config, &id, &c);
-    }
-    st.save_config();
-    calibrate::apply(st);
-}
-
 fn guitar_status(st: &AppState) -> (String, bool) {
     match calibrate::current_input(st) {
         Some((id, name)) if calibrate::load(&st.config, &id).calibrated() => {
@@ -1784,10 +1729,7 @@ fn guitar_status(st: &AppState) -> (String, bool) {
         ),
         Some((_, name)) => (format!("Now: {name}, its level not set yet"), false),
         None if st.audio.is_none() => ("The audio engine isn't running".into(), false),
-        None => (
-            format!("No input found yet: plug your {} in", st.instrument().noun()),
-            false,
-        ),
+        None => ("No input found yet: plug your guitar in".to_string(), false),
     }
 }
 

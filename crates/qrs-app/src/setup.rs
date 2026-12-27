@@ -88,25 +88,9 @@ impl Page {
         }
     }
 
-    /// Its name in the step indicator for what you play (P37.6a): "Your bass" once Bass is picked.
-    pub fn short_for(self, inst: qrs_analysis::instrument::Instrument) -> &'static str {
-        match self {
-            Page::Guitar if inst.is_bass() => "Your bass",
-            _ => self.short(),
-        }
-    }
-
     /// One of the extras (opened from the summary, not a step).
     pub fn is_extra(self) -> bool {
         matches!(self, Page::Look | Page::Latency | Page::Widget)
-    }
-
-    /// Its heading for what you play (as `short_for`).
-    pub fn title_for(self, inst: qrs_analysis::instrument::Instrument) -> &'static str {
-        match self {
-            Page::Guitar if inst.is_bass() => "Your bass",
-            _ => self.title(),
-        }
     }
 
     /// Where Settings has it (the page's "change it later" line); None for the summary.
@@ -425,16 +409,6 @@ pub fn picture(ctx: &egui::Context, pic: Pic) -> Option<(TextureId, [usize; 2])>
 
 #[cfg(test)]
 mod tests {
-    /// P37.6a: the step is "Your guitar" until Bass is picked, then "Your bass"; no acronyms in the steps (D230).
-    #[test]
-    fn the_instrument_page_is_named_for_what_you_play() {
-        use qrs_analysis::instrument::Instrument;
-        assert_eq!(super::Page::Guitar.short_for(Instrument::Guitar), "Your guitar");
-        assert_eq!(super::Page::Guitar.title_for(Instrument::Guitar), "Your guitar");
-        assert_eq!(super::Page::Guitar.short_for(Instrument::Bass5), "Your bass");
-        assert_eq!(super::Page::Guitar.title_for(Instrument::Bass), "Your bass");
-        assert_eq!(super::Page::Look.short_for(Instrument::Bass), "Look");
-    }
 
     use super::*;
     use qrs_library::config::songs_in;

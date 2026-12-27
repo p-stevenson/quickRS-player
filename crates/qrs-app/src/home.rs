@@ -107,11 +107,8 @@ pub struct HomeView {
 
 impl HomeView {
     fn shelves(&mut self, st: &AppState) -> Shelves {
-        // (the instrument too: Good to start with is a bass's songs on a bass, P53.2)
         let key = (
-            st.version.wrapping_mul(1_000_003)
-                ^ st.userdata.version
-                ^ ((st.instrument().is_bass() as u64) << 63),
+            st.version.wrapping_mul(1_000_003) ^ st.userdata.version,
             Local::now().num_days_from_ce(),
         );
         if let Some((k, s)) = &self.shelves
@@ -145,18 +142,13 @@ impl HomeView {
     /// Songs good to start with (D137): the easy ones (level 1-3 for your instrument), those not played yet or
     /// not yet played to 80% first, then by level, the same order all day.
     fn starters(st: &AppState, n: usize) -> Vec<usize> {
-        let bass = st.instrument().is_bass();
         let day = Local::now().num_days_from_ce() as u64;
         let mut v: Vec<(bool, u8, u64, usize)> = (0..st.groups.len())
             .filter(|&g| st.listed(g) && st.song(g).playable())
-            // (a part for your instrument: the bass exercises aren't a guitarist's first songs)
-            .filter(|&g| {
-                levels::part_letters(st.song(g))
-                    .iter()
-                    .any(|c| (*c == 'B') == bass)
-            })
+            // (a guitar part: the bass exercises aren't a guitarist's first songs)
+            .filter(|&g| levels::part_letters(st.song(g)).iter().any(|c| *c != 'B'))
             .filter_map(|g| {
-                let lv = levels::song_level(st.song(g), bass)?;
+                let lv = levels::song_level(st.song(g))?;
                 (lv <= levels::STARTER_MAX).then(|| {
                     let done = st
                         .userdata
@@ -756,8 +748,7 @@ impl HomeView {
         }
         // the newcomer's way in (P37.6b, D136): the easy songs
         // (P37.6a: named for what you play)
-        let noun = st.instrument().noun();
-        let (new_label, new_view) = (format!("New to {noun}? Start with easy songs"), View::Level(0));
+        let (new_label, new_view) = (format!("New to guitar? Start with easy songs"), View::Level(0));
         // no songs at all: the main key adds a folder of them (P54.7), not easy songs there aren't
         let empty = st.songs.is_empty() && !st.scanning();
         let new_label = if empty {
@@ -1004,7 +995,7 @@ impl HomeView {
                 ),
                 None => "no score yet".into(),
             };
-            let btxt = match levels::song_level(&e, st.instrument().is_bass()) {
+            let btxt = match levels::song_level(&e) {
                 Some(lv_) if start => format!("{} {lv_}/10  ·  {btxt}", qrs_library::PartLevel::word(lv_)),
                 _ => btxt,
             };
@@ -1068,9 +1059,8 @@ pub fn shot_warning(on: bool) {
 /// input or output (or one that failed), no song folder. None when all is well (songs waiting for keys have their own
 /// line by the heading).
 fn warning(st: &AppState) -> Option<(String, &'static str)> {
-    let noun = st.instrument().noun();
     if SHOT_WARNING.load(std::sync::atomic::Ordering::Relaxed) {
-        return Some((format!("No {noun} input: pick one in Settings › Sound"), "sound"));
+        return Some((format!("No guitar input: pick one in Settings › Sound"), "sound"));
     }
     let Some(a) = &st.audio else {
         return Some((
@@ -1080,9 +1070,9 @@ fn warning(st: &AppState) -> Option<(String, &'static str)> {
     };
     let s = a.engine.status();
     let audio = if let Some(e) = &s.input_error {
-        Some(format!("No {noun} input: {e}"))
+        Some(format!("No guitar input: {e}"))
     } else if s.input.is_none() {
-        Some(format!("No {noun} input: pick one in Settings \u{203a} Sound"))
+        Some(format!("No guitar input: pick one in Settings \u{203a} Sound"))
     } else if let Some(e) = &s.output_error {
         Some(format!("No sound out: {e}"))
     } else if s.silent_output {

@@ -863,14 +863,10 @@ fn the_tuner_is_the_songs_and_each_string_can_be_set() {
     h.p.tuner_custom = Some(vec![38, 45, 50, 55, 57, 62]);
     assert_eq!(h.p.tuner_targets().0, "Your tuning");
     h.p.tuner_custom = None;
-    // a bass part with the settings on guitar: a bass tuner (four strings, the bass detector)
+    // a bass part: a bass tuner (four strings, the bass detector)
     h.p.chart.arr.is_bass = true;
     h.p.chart.opens = vec![28, 33, 38, 43];
     assert_eq!(h.p.tuner_inst(), Instrument::Bass);
-    // a 5-string bass set in the settings: five strings
-    h.p.instrument = Instrument::Bass5;
-    assert_eq!(h.p.tuner_inst(), Instrument::Bass5);
-    assert_eq!(h.p.tuner_targets().1.len(), 5);
 }
 
 /// P54.14 (D270): a capo song says where the capo goes (the count-in's card, the header), scores its open strings

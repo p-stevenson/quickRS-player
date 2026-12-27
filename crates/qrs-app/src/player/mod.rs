@@ -786,8 +786,6 @@ pub struct PlayerView {
     tuner_hist: VecDeque<f64>,
     pub tuner_midi: Option<f64>,
     tuner_seen: Instant,
-    /// What the input plays (P32): followed each frame; the scorer, the tuner and the pitch reading use it.
-    pub(super) instrument: qrs_analysis::instrument::Instrument,
     inst_hinted: bool,
     pub tuner_text: String,
     /// The tuner's tuning card (D136) hidden for this song (its ×).
@@ -902,22 +900,9 @@ pub struct PlayerView {
     backdrop: crate::backdrop::Backdrop,
 }
 
-/// A bass part on a guitar, or a guitar part on a bass, says so once (P32.1; config.json `instrument_hints` keeps
-/// which were said).
-fn instrument_hint(st: &mut AppState, inst: qrs_analysis::instrument::Instrument, part_is_bass: bool) {
-    let (key, msg) = match (inst.is_bass(), part_is_bass) {
-        (false, true) => (
-            "guitar_on_bass",
-            "A bass part: play it on your guitar's low strings (scored an octave up too). Playing a bass? \
-             Settings > Sound > Instrument",
-        ),
-        (true, false) => (
-            "bass_on_guitar",
-            "A guitar part on your bass: notes count at pitch or an octave down. The bass part opens first when \
-             there is one",
-        ),
-        _ => return,
-    };
+/// A bass part says once how a guitar plays it (P32.1; config.json `instrument_hints` keeps that it was said).
+fn bass_part_hint(st: &mut AppState) {
+    let key = "guitar_on_bass";
     let mut said: Vec<serde_json::Value> = st
         .config
         .get("instrument_hints")
@@ -930,7 +915,7 @@ fn instrument_hint(st: &mut AppState, inst: qrs_analysis::instrument::Instrument
     said.push(serde_json::json!(key));
     st.config.set("instrument_hints", serde_json::Value::Array(said));
     st.save_config();
-    st.say(msg);
+    st.say("A bass part: play it on your guitar's low strings (scored an octave up too)");
 }
 
 impl PlayerView {
@@ -1097,7 +1082,6 @@ impl PlayerView {
             tuner_hist: VecDeque::new(),
             tuner_midi: None,
             tuner_seen: Instant::now(),
-            instrument: qrs_analysis::instrument::Instrument::Guitar,
             inst_hinted: false,
             tuner_text: String::new(),
             retune_hidden: false,
@@ -2447,11 +2431,7 @@ impl PlayerView {
                     st.config.set("input_offset", self.input_offset);
                     st.save_config();
                     self.say(
-                        format!(
-                            "{} delay {}",
-                            st.instrument().noun_cap(),
-                            crate::settings::delay_label(self.input_offset)
-                        ),
+                        format!("Guitar delay {}", crate::settings::delay_label(self.input_offset)),
                         "",
                     );
                 }
@@ -2467,11 +2447,7 @@ impl PlayerView {
                 st.config
                     .set("input_offset", (self.input_offset * 1000.0).round() / 1000.0);
                 self.say(
-                    format!(
-                        "{} delay {}",
-                        st.instrument().noun_cap(),
-                        crate::settings::delay_label(self.input_offset)
-                    ),
+                    format!("Guitar delay {}", crate::settings::delay_label(self.input_offset)),
                     "",
                 );
             }
@@ -2491,12 +2467,11 @@ impl PlayerView {
                     let on = !e.monitor();
                     e.set_monitor(on);
                     st.config.set(st.monitor_key().0, on);
-                    let inst = st.instrument();
                     self.say(
                         if on {
-                            format!("Hearing your {}", inst.noun())
+                            "Hearing your guitar".to_string()
                         } else {
-                            format!("{} sound off", inst.noun_cap())
+                            "Guitar sound off".to_string()
                         },
                         "",
                     );
@@ -2506,14 +2481,7 @@ impl PlayerView {
                 if let Some(e) = self.engine().cloned() {
                     let v = (e.guitar_gain() + if name == "gvol+" { 0.1 } else { -0.1 }).clamp(0.0, 2.0);
                     self.set_volume(st, "gvol", v);
-                    self.say(
-                        format!(
-                            "{} volume {}%",
-                            st.instrument().noun_cap(),
-                            (v * 100.0).round() as i64
-                        ),
-                        "",
-                    );
+                    self.say(format!("Guitar volume {}%", (v * 100.0).round() as i64), "");
                 }
             }
             "vol-" | "vol+" => {
@@ -2936,21 +2904,14 @@ impl PlayerView {
             self.record_completion(st);
             self.dd_save();
         }
-        // what the input plays (P32): a bass's notes are read as a bass's
-        let inst = st.instrument();
-        if inst != self.instrument || !self.inst_hinted {
+        if !self.inst_hinted {
             self.inst_hinted = true;
-            instrument_hint(st, inst, self.chart.arr.is_bass);
-        }
-        self.instrument = inst;
-        if self.scorer.instrument() != inst {
-            self.scorer.set_instrument(inst);
+            if self.chart.arr.is_bass {
+                bass_part_hint(st);
+            }
         }
         // the guitar: plucks to the scorer, the pitch to the tuner
         let e = self.engine().cloned();
-        if let Some(e) = &e {
-            e.set_onset_bass(inst.is_bass());
-        }
         if let Some(e) = e
             && e.status().input.is_some()
             && !crate::timing_cal::onsets_held()
@@ -3066,8 +3027,7 @@ impl PlayerView {
         self.drift.hear(midi, &expected);
         if let Some((text, tail)) = self.drift.warning_for(self.chart.arr.cent_offset) {
             self.drift_said = true;
-            let inst = self.instrument;
-            self.say_for(inst.say(&text), tail, 8.0);
+            self.say_for(text, tail, 8.0);
         }
     }
 
@@ -5006,11 +4966,7 @@ impl PlayerView {
                     None => {
                         led = th.miss;
                         let why = s.input_error.clone().unwrap_or_else(|| "not connected".into());
-                        items.push(It::Text(
-                            format!("{}: {why}", st.instrument().noun_cap()),
-                            th.text_2,
-                            700,
-                        ));
+                        items.push(It::Text(format!("Guitar: {why}"), th.text_2, 700));
                         items.push(It::Key("F2"));
                     }
                     Some(inp) => {
@@ -5022,16 +4978,9 @@ impl PlayerView {
                         }
                         if e.monitor() {
                             hearing = Some(items.len());
-                            items.push(It::Text(
-                                format!("hearing {}", st.instrument().noun()),
-                                th.caption,
-                                500,
-                            ));
+                            items.push(It::Text("hearing guitar".to_string(), th.caption, 500));
                         } else {
-                            items.push(It::Chip(
-                                format!("{} muted  ·  M", st.instrument().noun()),
-                                hud::Lit::Red,
-                            ));
+                            items.push(It::Chip("guitar muted  ·  M".to_string(), hud::Lit::Red));
                         }
                     }
                 }
@@ -5047,11 +4996,7 @@ impl PlayerView {
         }
         if self.input_offset.abs() >= 0.0005 {
             items.push(It::Chip(
-                format!(
-                    "{} delay {}",
-                    st.instrument().noun(),
-                    crate::settings::delay_label(self.input_offset)
-                ),
+                format!("guitar delay {}", crate::settings::delay_label(self.input_offset)),
                 hud::Lit::Amber,
             ));
         }
@@ -5414,7 +5359,7 @@ impl PlayerView {
         let gtr = self.draw_knob_unit(
             ui,
             "gvol",
-            st.instrument().noun_upper(),
+            "GUITAR",
             &gtxt,
             ipos(song.min.x - px(24.0), cy),
             muted.then_some(hud::Lit::Red),
@@ -6781,11 +6726,7 @@ impl PlayerView {
                 (v * 1000.0).abs(),
                 if v < 0.0 { "late" } else { "early" }
             );
-            let label = format!(
-                "Set {} delay to {}",
-                st.instrument().noun(),
-                crate::settings::delay_label(target)
-            );
+            let label = format!("Set guitar delay to {}", crate::settings::delay_label(target));
             let bw = widgets::button_width(&ctx, &label, "", 13.0, false);
             let plate = Rect::from_min_size(
                 pos2(panel.min.x, panel.max.y + px(14.0)),

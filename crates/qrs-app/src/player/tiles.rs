@@ -446,13 +446,11 @@ impl PlayerView {
     }
 
     /// The instrument the tuner listens for and draws strings for (P48.1, owner: it works out guitar or bass by
-    /// itself): the settings' bass (4 or 5 strings) when it's set; else a bass part means a bass in hand (its bass
+    /// itself): a bass part means a bass in hand (its bass
     /// detector, not the guitar's: a guitar's reading of a low E1 came out an octave or more off); else a guitar.
     pub(super) fn tuner_inst(&self) -> qrs_analysis::instrument::Instrument {
         use qrs_analysis::instrument::Instrument;
-        if self.instrument.is_bass() {
-            self.instrument
-        } else if self.chart.arr.is_bass {
+        if self.chart.arr.is_bass {
             Instrument::Bass
         } else {
             Instrument::Guitar
@@ -460,8 +458,7 @@ impl PlayerView {
     }
 
     /// (name, MIDI note of each open string) the tuner tunes to: the strings set by hand (P48.1) when there are,
-    /// else the song's own tuning as it sounds. On a bass (P32.5): a 5-string's low B under a bass part's four, and a
-    /// guitar part's low four strings an octave down (what a bass plays it on); a guitar's are the part's.
+    /// else the song's own tuning as it sounds.
     pub(super) fn tuner_targets(&self) -> (String, Vec<i32>) {
         if let Some(c) = &self.tuner_custom {
             return (self.custom_tuning_name(c), c.clone());
@@ -481,17 +478,7 @@ impl PlayerView {
                 super::songaudio::pitch_short(self.mixer.pitch)
             )
         };
-        let opens = self.sounding_opens();
-        let inst = self.tuner_inst();
-        if !inst.is_bass() {
-            return (name, opens);
-        }
-        if self.chart.arr.is_bass {
-            (name, inst.strings_for(&opens))
-        } else {
-            let low: Vec<i32> = opens.iter().take(4).map(|o| o - 12).collect();
-            (format!("{name}, on bass"), inst.strings_for(&low))
-        }
+        (name, self.sounding_opens())
     }
 
     /// A hand-set tuning's name: a known one when it is ("Drop D (yours)"), else "Your tuning".
@@ -2108,9 +2095,7 @@ impl PlayerView {
             },
         )
         .on_hover_text(
-            self.instrument.say(
-                "Shifts the song's pitch (and the scoring) to match your guitar; the tab stays as written",
-            ),
+            "Shifts the song's pitch (and the scoring) to match your guitar; the tab stays as written",
         )
         .clicked()
         {

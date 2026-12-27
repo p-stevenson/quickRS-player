@@ -38,8 +38,6 @@ pub struct Listen {
     last: Option<Instant>,
     /// Screenshots: a level and note to show instead of the input's.
     fake: Option<(f32, f64)>,
-    /// What the input plays (P32.5): a bass's notes are read lower, over a longer window.
-    instrument: qrs_analysis::instrument::Instrument,
 }
 
 impl Default for Listen {
@@ -60,7 +58,6 @@ impl Default for Listen {
             lamp_until: None,
             last: None,
             fake: None,
-            instrument: qrs_analysis::instrument::Instrument::Guitar,
         }
     }
 }
@@ -122,8 +119,7 @@ impl Listen {
             self.pitch_at = Some(now);
             let rate = e.capture().rate();
             if e.capture().latest(&mut self.buf).is_some() {
-                let (hz, clarity) =
-                    qrs_analysis::instrument::pitch_for(self.instrument, &mut self.sp, &self.buf, rate);
+                let (hz, clarity) = qrs_analysis::pitch::pitch(&mut self.sp, &self.buf, rate);
                 if hz > 0.0 && clarity > 0.85 {
                     self.hist.push_back(69.0 + 12.0 * (hz / 440.0).log2());
                     while self.hist.len() > 5 {

@@ -402,14 +402,6 @@ impl AppState {
         }
     }
 
-    /// The guitar input is a microphone (an acoustic guitar played to a webcam or laptop mic, RS's
-    /// "microphone" mode, PLAN.md section 4.1): as you set the input's kind (Settings > Audio, D33), else by the
-    /// device's kind.
-    /// What the input now listening plays (P32.1): a guitar unless Settings > Audio says bass.
-    pub fn instrument(&self) -> qrs_analysis::instrument::Instrument {
-        crate::calibrate::instrument(self)
-    }
-
     pub fn mic_input(&self) -> bool {
         use crate::calibrate::{self, Kind};
         let device = || {

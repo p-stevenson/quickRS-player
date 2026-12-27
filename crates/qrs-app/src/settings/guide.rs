@@ -227,8 +227,8 @@ fn kind_rows(guess: Kind) -> [(String, String); 4] {
             format!("quickRS decides from the device's name and kind: it looks like {guess_word}."),
         ),
         (
-            "Instrument straight in (guitar or bass DI)".into(),
-            "A guitar or bass cable into an audio interface, a Real Tone Cable, or a bass's DI out.".into(),
+            "Instrument straight in (guitar DI)".into(),
+            "A guitar cable into an audio interface, or a Real Tone Cable.".into(),
         ),
         (
             "Amp modeller or processed".into(),
@@ -289,7 +289,7 @@ fn pluck_words(c: &InputCal, mic: bool) -> String {
     }
 }
 
-/// A step's line under its heading, written for a guitar (`Instrument::say` words it for a bass).
+/// A step's line under its heading.
 fn intro(step: Step, only_cal: bool) -> &'static str {
     match step {
         Step::Input => {
@@ -642,7 +642,7 @@ impl SettingsView {
                 gs::record(&mut st.config, "done");
                 st.save_config();
                 self.say(match calibrate::current_input(st) {
-                    Some((_, name)) => format!("Your {} is set up: saved for {name}", st.instrument().noun()),
+                    Some((_, name)) => format!("Your guitar is set up: saved for {name}"),
                     None => "Setup done".into(),
                 });
                 return;
@@ -681,7 +681,6 @@ impl SettingsView {
         let finished = self.feed_calibration(st, &ctx);
         let engine = st.audio.as_ref().map(|a| a.engine.clone());
         let input = calibrate::current_input(st);
-        let inst = st.instrument();
         let Some(g) = &mut self.setup else {
             return body.min.y;
         };
@@ -748,9 +747,9 @@ impl SettingsView {
                         "CALIBRATE YOUR INPUT  \u{b7}  STEP".to_string()
                     } else if embedded {
                         // (inside the first-time setup, its own step "Your instrument": these are its parts)
-                        format!("YOUR {}  \u{b7}  PART", inst.noun_upper())
+                        "YOUR GUITAR  \u{b7}  PART".to_string()
                     } else {
-                        format!("SET UP YOUR {}  \u{b7}  STEP", inst.noun_upper())
+                        "SET UP YOUR GUITAR  \u{b7}  STEP".to_string()
                     },
                     si + 1
                 )
@@ -786,9 +785,9 @@ impl SettingsView {
                 // (and not when Calibrate or the play-along were passed by with Next, P54.39d)
                 // (and the count is the "Left to do" line's, under it: 0.6.0's QA saw "8 parts left" over two)
                 gs::done_title(self.left_to_do(st).iter().filter(|l| **l).count())
-                    .unwrap_or_else(|| inst.say(step.title()))
+                    .unwrap_or_else(|| step.title().to_string())
             } else {
-                inst.say(step.title())
+                step.title().to_string()
             },
             pos2(x, y),
             Align2::LEFT_TOP,
@@ -797,10 +796,7 @@ impl SettingsView {
         );
         y = tr.max.y + px(6.0);
         let ist = Style::new(14.0, 500, th.text_2);
-        for line in text::wrap(&ctx, &inst.say(intro(step, only_cal)), ist, w)
-            .iter()
-            .take(2)
-        {
+        for line in text::wrap(&ctx, intro(step, only_cal), ist, w).iter().take(2) {
             y = text::draw(&p, line, pos2(x, y), Align2::LEFT_TOP, ist, None)
                 .max
                 .y;
@@ -927,7 +923,7 @@ impl SettingsView {
         let (a, b) = self.two_cards(&p, area, left_h.max(right_h).min(area.height()));
         let yy = self.heading(
             &p,
-            &st.instrument().say("GUITAR INPUT"),
+            "GUITAR INPUT",
             a.min.x + pad,
             a.min.y + pad,
             Some(a.max.x - pad),
@@ -960,10 +956,8 @@ impl SettingsView {
         let yy = self.draw_channel(ui, st, b.min.x + pad, yy, b.width() - 2.0 * pad) + px(16.0);
         super::caption_lines(
             &p,
-            &st.instrument().say(
-                "Automatic listens to every channel and picks the one your guitar is on from the first clear \
+            "Automatic listens to every channel and picks the one your guitar is on from the first clear \
                  notes. On a two-input interface, pick the input your cable is in.",
-            ),
             b.min.x + pad,
             yy,
             b.width() - 2.0 * pad,
@@ -1038,7 +1032,7 @@ impl SettingsView {
         }
         let mut yy = self.heading(
             &p,
-            &st.instrument().say("HEARING YOUR GUITAR"),
+            "HEARING YOUR GUITAR",
             b.min.x + pad,
             b.min.y + pad,
             None,
@@ -1049,17 +1043,16 @@ impl SettingsView {
         let engine = st.audio.as_ref().map(|a| a.engine.clone());
         let monitor = engine.as_ref().is_some_and(|e| e.monitor());
         let mic = st.mic_input();
-        let inst = st.instrument();
         yy += self.switch_row(
             ui,
             bx,
             yy,
             bw,
-            &inst.say("Hear guitar"),
+            "Hear guitar",
             &if mic {
                 "a microphone: off at first, it can feed back".to_string()
             } else {
-                inst.say("play your guitar through the app")
+                "play your guitar through the app".to_string()
             },
             monitor,
             "monitor",
@@ -1073,7 +1066,7 @@ impl SettingsView {
             bx,
             yy,
             bw,
-            &inst.say("Guitar volume"),
+            "Guitar volume",
             &format!("{}%", (gvol * 100.0).round() as i64),
             gvol / 2.0,
             "gvol",
@@ -1081,10 +1074,8 @@ impl SettingsView {
         ) + px(20.0);
         let lines = text::wrap(
             &ctx,
-            &inst.say(
-                "Through an amp modeller with its own speaker or headphones, you may want Hear guitar off: you'd \
+            "Through an amp modeller with its own speaker or headphones, you may want Hear guitar off: you'd \
                  hear it twice.",
-            ),
             Style::new(13.0, 500, th.caption),
             bw,
         );
@@ -1127,8 +1118,7 @@ impl SettingsView {
             }
             w => w,
         };
-        let inst = st.instrument();
-        let (head, detail) = (inst.say(head), inst.say(detail));
+        let (head, detail) = (head.to_string(), detail.to_string());
         let lines = text::wrap(&ctx, &detail, detail_st, area.width() - 2.0 * pad - px(40.0));
         // (room for the longest advice, three lines, so the card doesn't jump as the verdict changes)
         let ch = pad
@@ -1242,48 +1232,10 @@ impl SettingsView {
         let cur = KINDS.iter().position(|k| *k == cal.kind);
         let row_h = px(64.0);
         let list_h = 2.0 * px(8.0) + 4.0 * row_h + 3.0 * px(4.0);
-        // what it plays first (P36.6, the review's Bass section): Level, Calibrate, the note check and the timing
-        // step all follow it
-        // (not inside the first-time setup: its page before this one asked already, P54.13)
-        let ask_inst = !self.setup.as_ref().is_some_and(|g| g.embedded);
-        let inst_h = if ask_inst {
-            Self::h_heading(&ctx) + px(40.0) + pad
-        } else {
-            0.0
-        };
-        let card_h = pad + inst_h + Self::h_heading(&ctx) + list_h + px(16.0) + line_h(&ctx, 13.0) + pad;
+        let card_h = pad + Self::h_heading(&ctx) + list_h + px(16.0) + line_h(&ctx, 13.0) + pad;
         let card = Rect::from_min_size(area.min, vec2(area.width(), card_h.min(area.height())));
         paint::card(&p, card, 24.0, false);
         let (x, wd) = (card.min.x + pad, card.width() - 2.0 * pad);
-        if ask_inst {
-            use qrs_analysis::instrument::Instrument;
-            let iy = self.heading(
-                &p,
-                "IT PLAYS",
-                x,
-                card.min.y + pad,
-                Some(card.max.x - pad),
-                match cal.instrument {
-                    Instrument::Bass5 => "read down to the low B; songs open on their bass part",
-                    Instrument::Bass => "read down to the low E; songs open on their bass part",
-                    Instrument::Guitar => "a bass reads lower and opens songs on their bass part",
-                },
-                "",
-            );
-            let labels = ["Guitar", "Bass", "5-string bass"];
-            let sel = Instrument::ALL.iter().position(|i| *i == cal.instrument);
-            let seg = Rect::from_min_size(pos2(x, iy), vec2(px(380.0).min(wd), px(40.0)));
-            let mut so = widgets::Segmented::new(&labels, sel);
-            so.size = 13.0;
-            so.pad = 4.0;
-            so.r = 14.0;
-            so.inner_r = 10.0;
-            let (_, clicked) = widgets::segmented(ui, seg, "setup-instrument", &so);
-            if let Some(i) = clicked {
-                self.acts.push(format!("calinst:{}", Instrument::ALL[i].key()));
-            }
-        }
-        let card = Rect::from_min_max(pos2(card.min.x, card.min.y + inst_h), card.max);
         let yy = self.heading(
             &p,
             "THIS INPUT IS",
@@ -1421,8 +1373,7 @@ impl SettingsView {
             }
             ry += px(16.0);
         }
-        // (what to do for the kind of input and the instrument, P36.6)
-        let bass = st.instrument().is_bass();
+        // (what to do for the kind of input, P36.6)
         let kind = match self.shown_cal(st).kind {
             Kind::Auto => calibrate::auto_kind(st, name),
             k => k,
@@ -1433,14 +1384,10 @@ impl SettingsView {
                  the green."
             }
             Kind::Mic => "Put the microphone 20-30 cm from the 12th fret, or in front of your amp.",
-            _ if bass => "Turn your bass's volume knobs all the way up.",
             _ => "Turn your guitar's volume and tone knobs all the way up.",
         };
-        let go = if bass {
-            "When it says Go, pluck the open strings as hard as you play, again and again, until the bar fills."
-        } else {
-            "When it says Go, strum as hard as you can on all strings, again and again, until the bar fills."
-        };
+        let go =
+            "When it says Go, strum as hard as you can on all strings, again and again, until the bar fills.";
         let items = [
             first,
             "Take your hands off the strings: it listens to the quiet for 2 seconds.",
@@ -2036,7 +1983,7 @@ impl SettingsView {
     fn check_strings(&self, st: &AppState) -> gs::CheckStrings {
         let pick = self.setup.as_ref().map_or(0, |g| g.tuning);
         let song = st.song_tuning.as_ref().map(|(t, c, b)| (t.as_slice(), *c, *b));
-        gs::check_strings(st.instrument(), song, pick)
+        gs::check_strings(song, pick)
     }
 
     fn guide_notes(&mut self, ui: &mut Ui, area: Rect, strings: &gs::CheckStrings) -> f32 {
@@ -2283,10 +2230,7 @@ impl SettingsView {
             Step::Notes,
             (heard > 0 || g.any_note).then_some(true),
             if heard > 0 {
-                format!(
-                    "{heard} of {} open strings heard",
-                    gs::open_strings(st.instrument()).0.len()
-                )
+                format!("{heard} of {} open strings heard", gs::OPEN.len())
             } else if g.any_note {
                 "notes heard".into()
             } else if skipped(Step::Notes) {
@@ -2424,11 +2368,8 @@ impl SettingsView {
         let mut ly = yy;
         for line in text::wrap(
             &ctx,
-            &format!(
-                "Changed devices, or notes still late or early in a song? Settings > Timing > Calibrate timing \
-                 measures it again, and {} delay there moves them by hand. Crackles: raise the Buffer there.",
-                st.instrument().noun_cap()
-            ),
+            "Changed devices, or notes still late or early in a song? Settings > Timing > Calibrate timing \
+                 measures it again, and Guitar delay there moves them by hand. Crackles: raise the Buffer there.",
             cst,
             wd - bw - px(32.0),
         )
@@ -2762,26 +2703,6 @@ fn choice_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// P37.6a: the open-strings boxes fill the row for 6, 5 or 4 strings (no empty slots), each as wide as the
-    /// row allows, a 4-string's no wider than 1.5 of a guitar's.
-    #[test]
-    fn the_string_boxes_fit_the_string_count() {
-        let (w, gap) = (600.0, 10.0);
-        for inst in qrs_analysis::instrument::Instrument::ALL {
-            let n = gs::open_strings(inst).0.len();
-            assert_eq!(n, inst.open_strings().len());
-            let cw = string_box_w(w, gap, n);
-            let used = n as f32 * cw + (n - 1) as f32 * gap;
-            assert!(used <= w + 1.0, "{inst:?}: {used}");
-            if n >= 5 {
-                assert!(used >= w - n as f32, "{inst:?} fills the row: {used}");
-            }
-        }
-        let six = string_box_w(w, gap, 6);
-        assert!(string_box_w(w, gap, 4) <= six * 1.5 + 1.0);
-        assert!(string_box_w(w, gap, 5) > six);
-    }
 
     /// P53.5: inside the first-time setup, the timing part points at Settings > Timing, the others at Sound.
     #[test]

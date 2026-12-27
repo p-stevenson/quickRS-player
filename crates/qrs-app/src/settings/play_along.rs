@@ -21,7 +21,6 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use egui::{Align2, Color32, Rect, Ui, pos2, vec2};
-use qrs_analysis::instrument::Instrument;
 use qrs_analysis::{Pluck, Scorer};
 use qrs_audio::rt::Clip;
 use qrs_audio::{Engine, PreviewState};
@@ -50,15 +49,15 @@ struct Hear {
 }
 
 impl Hear {
-    fn start(engine: Arc<Engine>, inst: Instrument) -> Hear {
+    fn start(engine: Arc<Engine>) -> Hear {
         let ready = Arc::new(Mutex::new(None));
         let rate = engine.rate();
-        let tone = qrs_audio::synth::synth_tone(&engine.tone(), inst.is_bass());
+        let tone = qrs_audio::synth::synth_tone(&engine.tone(), false);
         let slot = ready.clone();
         let _ = std::thread::Builder::new()
             .name("qrs-tune".into())
             .spawn(move || {
-                let samples = pc::render(inst, rate, Some(tone));
+                let samples = pc::render(rate, Some(tone));
                 if let Ok(mut s) = slot.lock() {
                     *s = Some(Clip { rate, samples });
                 }
@@ -119,12 +118,10 @@ struct Run {
 }
 
 impl Run {
-    fn start(engine: Arc<Engine>, inst: Instrument) -> Run {
-        engine.set_onset_bass(inst.is_bass());
-        let arr = pc::arrangement(inst);
-        let mut scorer = Scorer::new(&arr);
-        scorer.set_instrument(inst);
-        let tune = pc::tune(inst);
+    fn start(engine: Arc<Engine>) -> Run {
+        let arr = pc::arrangement();
+        let scorer = Scorer::new(&arr);
+        let tune = pc::tune();
         let n = tune.len();
         Run {
             live: Live::start_at(engine, Mode::Guitar, pc::BPM, true),
@@ -304,7 +301,6 @@ impl SettingsView {
     pub(super) fn play_act(&mut self, st: &mut AppState, arg: &str) {
         let engine = st.audio.as_ref().map(|a| a.engine.clone());
         let input = crate::calibrate::current_input(st).is_some();
-        let inst = st.instrument();
         let io = st.config.f64("input_offset", 0.0);
         let disp = st.config.f64("display_offset", 0.0);
         let Some(g) = self.setup.as_mut() else { return };
@@ -337,12 +333,12 @@ impl SettingsView {
                 tool.play.stop();
                 tool.play.note = None;
                 if arg == "listen" {
-                    tool.play.hear = Some(Hear::start(e, inst));
+                    tool.play.hear = Some(Hear::start(e));
                 } else {
                     tool.was.get_or_insert((io, disp));
                     tool.play.outcome = None;
                     tool.play.set = None;
-                    tool.play.run = Some(Run::start(e, inst));
+                    tool.play.run = Some(Run::start(e));
                 }
             }
             _ => {}
@@ -353,7 +349,6 @@ impl SettingsView {
     /// timing set when it's trusted.
     fn play_tick(&mut self, st: &mut AppState, ctx: &egui::Context) {
         let io = st.config.f64("input_offset", 0.0);
-        let inst = st.instrument();
         let mic = st.mic_input();
         let onset = crate::calibrate::current_input(st)
             .map(|(id, _)| crate::calibrate::load(&st.config, &id).onset_or_default(mic))
@@ -364,7 +359,7 @@ impl SettingsView {
         let play = &mut g.timing.play;
         if play.staged.as_ref().is_some_and(|s| s.beat > 90.0) && play.outcome.is_none() {
             // (screenshots: the result, for the instrument shown)
-            let o = pc::example(inst);
+            let o = pc::example();
             play.set = Some(tc::guitar_offset(o.fit.offset));
             play.outcome = Some(o);
         }
@@ -395,8 +390,7 @@ impl SettingsView {
         self.play_tick(st, &ctx);
         let th = t();
         let p = ui.painter().clone();
-        let inst = st.instrument();
-        let tune = pc::tune(inst);
+        let tune = pc::tune();
         let Some(g) = self.setup.as_ref() else { return };
         let staged = g.staged;
         let play = &g.timing.play;
@@ -420,7 +414,7 @@ impl SettingsView {
         let can_undo = g.timing.was.is_some();
         let running = beat.is_some() && !listening;
         let pad = px(20.0);
-        let n_strings = inst.open_strings().len();
+        let n_strings = qrs_formats::model::GUITAR_OPEN_MIDI.len();
         let gap = px(22.0);
         let tab_h = px(44.0) + (n_strings - 1) as f32 * gap + px(40.0);
         let row_h = px(72.0);
@@ -445,7 +439,7 @@ impl SettingsView {
             "",
         );
         let well = Rect::from_min_size(pos2(x, yy), vec2(w, tab_h));
-        draw_tab(&p, well, inst, &tune, beat, listening, &marks);
+        draw_tab(&p, well, &tune, beat, listening, &marks);
         // what to do: the picture, the words, Listen first and Play it
         let ry = well.max.y + px(16.0);
         let pic = Rect::from_min_size(pos2(x, ry), vec2(px(190.0), row_h));
@@ -524,14 +518,8 @@ impl SettingsView {
             ),
             None => (
                 "Play the notes as the line reaches them.".to_string(),
-                format!(
-                    "The numbers are frets: 0 is the open string. Don't worry about mistakes. {}",
-                    if inst.is_bass() {
-                        "On the D, G and A strings."
-                    } else {
-                        "All on the G and B strings."
-                    }
-                ),
+                "The numbers are frets: 0 is the open string. Don't worry about mistakes. All on the G and B strings."
+                    .to_string(),
             ),
         };
         let hr = text::draw(
@@ -555,12 +543,9 @@ impl SettingsView {
         if let Some(o) = &outcome {
             let delay = delay_label(set.unwrap_or(st.config.f64("input_offset", 0.0)));
             let lines = [
+                (pc::timing_words(o, &delay), if o.ok() { th.hit } else { th.warn }),
                 (
-                    pc::timing_words(o, inst, &delay),
-                    if o.ok() { th.hit } else { th.warn },
-                ),
-                (
-                    pc::notes_words(o, inst),
+                    pc::notes_words(o),
                     if o.heard() == o.total() {
                         th.text_2
                     } else {
@@ -646,7 +631,6 @@ impl SettingsView {
         let th = t();
         let p = ui.painter().clone();
         let ctx = ui.ctx().clone();
-        let inst = st.instrument();
         let pad = px(18.0);
         let card = Rect::from_min_size(area.min, vec2(area.width(), px(64.0)));
         paint::card(&p, card, 20.0, false);
@@ -680,11 +664,7 @@ impl SettingsView {
         let set = self.setup.as_ref().and_then(|g| g.timing.play.set);
         let (line, col) = match &outcome {
             Some(o) => (
-                pc::timing_words(
-                    o,
-                    inst,
-                    &delay_label(set.unwrap_or(st.config.f64("input_offset", 0.0))),
-                ),
+                pc::timing_words(o, &delay_label(set.unwrap_or(st.config.f64("input_offset", 0.0)))),
                 if o.ok() { th.hit } else { th.warn },
             ),
             None => (
@@ -721,7 +701,6 @@ fn beat_x(x0: f32, bw: f32, beat: f64) -> f32 {
 fn draw_tab(
     p: &egui::Painter,
     well: Rect,
-    inst: Instrument,
     tune: &[TuneNote],
     beat: Option<f64>,
     listening: bool,
@@ -729,7 +708,7 @@ fn draw_tab(
 ) {
     let th = t();
     paint::display(p, well, Some(16.0), 3.0);
-    let opens = inst.open_strings();
+    let opens = qrs_formats::model::GUITAR_OPEN_MIDI;
     let n = opens.len();
     let gap = px(22.0);
     let y0 = well.min.y + px(44.0);
@@ -758,7 +737,7 @@ fn draw_tab(
     }
     // strings and their names ("E A D G B e")
     let names = qrs_formats::model::open_names(&opens);
-    let labels = qrs_formats::model::string_labels(&names, inst.is_bass());
+    let labels = qrs_formats::model::string_labels(&names, false);
     for s in 0..n {
         let y = ys(s);
         p.hline(left..=right, y, (1.0, th.line));
