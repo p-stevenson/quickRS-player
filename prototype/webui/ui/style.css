@@ -125,19 +125,24 @@ body.no-side aside { display: none; }
 #rows svg { display: block; overflow: visible; }
 #rows line { stroke: var(--string); shape-rendering: crispEdges; }
 #rows line.bar { stroke: var(--barline); }
-#rows text { fill: var(--ink); font-family: var(--tab-font); font-weight: 650; font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; }
+#rows text { fill: var(--ink); font-family: var(--tab-font); font-weight: 650; font-variant-numeric: tabular-nums; text-anchor: middle; }
 #rows text.bg { stroke: var(--page); stroke-width: 6px; stroke-linejoin: round; }
 #rows g.here text.bg { stroke: var(--lit); }
 #rows text.lit { fill: var(--acc); }
-#rows text:is(.string, .number, .chord, .section) { dominant-baseline: alphabetic; text-anchor: start; }
-#rows text.string { font-size: 12.5px; font-weight: 500; fill: var(--muted); dominant-baseline: central; }
+#rows text:is(.number, .chord, .section) { text-anchor: start; }
+#rows text.string { font-size: 12.5px; font-weight: 500; fill: var(--muted); }
 #rows text.number { font-family: "JetBrains Mono", monospace; font-size: 12.5px; font-weight: 400; fill: var(--muted); }
 #rows text.section { font-family: "Inter", sans-serif; font-size: 13px; font-weight: 500; fill: var(--muted); }
 #rows text.chord { font-family: "Inter", sans-serif; }
 #rows g.here text.chord { fill: var(--acc); }
+#rows g.banded text:is(.number, .chord, .section) { fill: var(--ink); }
 #now { position: absolute; left: 0; top: 0; border-radius: 7px; background: var(--lit); pointer-events: none; }
-#range div { position: absolute; border-top: 2px solid var(--acc); z-index: 1; pointer-events: none; }
-#range div.lead { opacity: 0.55; }
+#range div { position: absolute; border-top: 3px solid var(--acc); pointer-events: none; }
+#range .loop { background: var(--loop); }
+#range .lead { border-top-color: color-mix(in srgb, var(--acc) 50%, var(--page)); background: color-mix(in srgb, var(--loop) 40%, transparent); }
+#range .first { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+#range .last { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+#range .lead.last { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 #range div.dragged { background: color-mix(in srgb, var(--acc) 14%, transparent); }
 .head { position: absolute; left: 0; top: 0; width: 3px; margin-left: -1.5px; border-radius: 1px; background: var(--acc); will-change: transform; pointer-events: none; }
 

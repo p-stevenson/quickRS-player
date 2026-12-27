@@ -43,6 +43,16 @@ function widthOf(text, font) {
   return ruler.measureText(text).width;
 }
 
+/** Where to put a text's baseline so that its letters, as high as `like`, are centred on `y`: on a whole screen pixel,
+ * as the browser would round it anyway, and not always the same way. */
+function centred(like, weight, px, family, y) {
+  // (measured large, since the measures come in whole pixels)
+  ruler.font = `${weight} 1000px ${family}`;
+  const high = (ruler.measureText(like).actualBoundingBoxAscent * px) / 1000;
+  const dots = window.devicePixelRatio || 1;
+  return Math.round((y + high / 2) * dots) / dots;
+}
+
 /** What's written over a bar: its number, the chords where they come (pushed right rather than over one another),
  * and a section's name after them, or before them when it wouldn't fit. */
 function barWords(bar, chords, section) {
@@ -79,12 +89,16 @@ function drawTab() {
   if (!chart || !width) return;
   layout = new Layout(chart, width, SIZES[look.size]);
   const { rowH, top, bottom, size } = layout;
+  // (a string's line fills the pixel under its y: its middle is half a pixel down)
+  const family = getComputedStyle($("rows")).getPropertyValue("--tab-font");
+  const names = chart.strings.map((s, i) => centred(s === s.toLowerCase() ? "x" : "E", 500, 12.5, family, layout.stringY(i) + 0.5));
+  const digits = chart.strings.map((_, i) => centred("1", 650, size.digits, family, layout.stringY(i) + 0.5));
   const rows = layout.rows.map((r) => {
     const s = svg(null, "svg", { width, height: rowH });
     for (let i = 0; i < chart.strings.length; i++) {
       const y = layout.stringY(i);
-      svg(s, "line", { x1: LEFT, x2: r.right, y1: y, y2: y });
-      svg(s, "text", { x: 0, y, class: "string" }, chart.strings[i]);
+      svg(s, "line", { x1: LEFT, x2: r.right, y1: y + 0.5, y2: y + 0.5 });
+      svg(s, "text", { x: 5, y: names[i], class: "string" }, chart.strings[i]);
     }
     return s;
   });
@@ -110,7 +124,7 @@ function drawTab() {
   });
   noteEls = chart.notes.map((n) => {
     const i = layout.barIndex(n.t);
-    const at = { x: layout.xIn(layout.bars[i], n.t), y: layout.stringY(n.string), "font-size": size.digits };
+    const at = { x: layout.xIn(layout.bars[i], n.t), y: digits[n.string], "font-size": size.digits };
     svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, n.token);
     return svg(barEls[i], "text", at, n.token);
   });
@@ -131,17 +145,20 @@ function drawRange(dragged = null) {
   if (!layout) return;
   const range = dragged ?? state.range;
   turn = state.range ? leadStart(lead, state.range[0], chart.beats, chart.bars.map((b) => b.start)) : 0;
-  const lines = (a, b, cls) =>
-    layout.spans(a, b).map((s) => {
+  // a band behind the bar numbers and names
+  const bands = (a, b, cls) =>
+    layout.spans(a, b).map((s, i, all) => {
       const d = document.createElement("div");
-      d.className = cls;
-      d.style.cssText = `left:${s.x}px;width:${s.w}px;top:${s.row * layout.rowH}px;height:${layout.rowH - 14}px`;
+      d.className = `${cls}${i === 0 ? " first" : ""}${i === all.length - 1 ? " last" : ""}`;
+      d.style.cssText = `left:${s.x}px;width:${s.w}px;top:${s.row * layout.rowH}px;height:${dragged ? layout.rowH - 14 : layout.top - 10}px`;
       return d;
     });
-  const out = range ? lines(...range, dragged ? "dragged" : "") : [];
+  const out = range ? bands(...range, dragged ? "dragged" : "loop") : [];
   if (range && !dragged) {
-    if (turn < range[0] - 0.01) out.push(...lines(turn, range[0], "lead"));
+    if (turn < range[0] - 0.01) out.push(...bands(turn, range[0], "lead"));
   }
+  const [a, b] = range && !dragged ? [layout.barIndex(turn + 0.01), layout.barIndex(range[1] - 0.01)] : [0, -1];
+  barEls.forEach((g, i) => g.classList.toggle("banded", i >= a && i <= b));
   $("range").replaceChildren(...out);
 }
 

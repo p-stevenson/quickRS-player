@@ -1,9 +1,9 @@
 // Bars packed into rows, and time to place and back. No page in here (tests/clock.test.mjs).
 
-/** The tab sizes: between strings, over the top string (bar number, chord and section names), and the digits. */
+/** The tab sizes, in whole pixels so every string is drawn alike: between strings, over the top string (bar number, chord and section names), and the digits. */
 export const SIZES = {
   small: { gap: 13, top: 32, digits: 13.5, name: 14 },
-  medium: { gap: 16.5, top: 36, digits: 17, name: 16 },
+  medium: { gap: 17, top: 36, digits: 17, name: 16 },
   large: { gap: 20, top: 42, digits: 20.5, name: 18 },
 };
 const FOOT = 30; // under the bottom string, the space between rows included

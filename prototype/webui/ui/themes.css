@@ -118,5 +118,6 @@
   --edge: color-mix(in srgb, var(--ink) 18%, transparent);
   --body: color-mix(in srgb, var(--ink) 88%, transparent);
   --string: color-mix(in srgb, var(--ink) 20%, var(--page));
+  --loop: color-mix(in srgb, var(--acc) 30%, transparent);
   --barline: color-mix(in srgb, var(--ink) 38%, var(--page));
 }
