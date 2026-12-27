@@ -67,6 +67,8 @@ pub struct AudioView {
     pub outputs: Vec<DeviceRow>,
     pub input: Option<usize>,
     pub output: Option<usize>,
+    /// The song's volume, 0..1.
+    pub volume: f32,
     /// What's playing now, or why nothing is.
     pub says: String,
     pub log: String,
@@ -356,6 +358,7 @@ impl Session {
             outputs: rows(false),
             input: find(&prefs.input, true),
             output: find(&prefs.output, false),
+            volume: self.engine.song_gain(),
             says,
             log: self.log.display().to_string(),
         }

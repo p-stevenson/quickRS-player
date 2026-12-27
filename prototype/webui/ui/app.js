@@ -461,6 +461,8 @@ async function start() {
   setInterval(() => void syncClock(4).catch(() => {}), 10_000);
   setInterval(() => void showAudio().catch(() => {}), 2000);
   await showAudio();
+  // (the slider where quickRS's saved volume is, so touching it doesn't jump)
+  el.volume.value = Math.round((await invoke("audio")).volume * 100);
   await loadSongs();
   const seconds = await invoke("selftest_seconds");
   if (seconds !== null) {
