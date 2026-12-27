@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 use qrs_audio::backend::{Backend, BufferSize, DeviceId, null};
 use qrs_audio::decode::SongBuffer;
 use qrs_audio::devices::{Audio, AudioPrefs, Choice};
+use qrs_audio::stretch::StretchJob;
 use qrs_audio::{Engine, InputRoute, Route};
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -207,4 +208,37 @@ fn a_slow_device_listing_holds_nothing_up() {
     }
     null::set_slow(0, 0);
     assert!(worst < AT_ONCE, "a frame waited {worst:?}");
+}
+
+/// A slowed copy finished at the old rate when the output reopens at another isn't played (44.1k audio on a 48k
+/// output is 8.8% fast), and the engine's own copy of the song is at the new rate, to make the next one from.
+#[test]
+fn a_slowed_copy_at_an_old_rate_is_not_played() {
+    let _one = ONE_AT_A_TIME.lock();
+    let e = start(route("null", "null"));
+    let old = StretchJob::start(e.song().unwrap(), 0.5, 0.0);
+    e.set_speed(0.5, Some(old.buffer.clone()));
+    assert_eq!(e.speed(), 0.5);
+    e.open(route("null:44100", "null:44100"));
+    assert!(e.settle(Duration::from_secs(10)));
+    assert_eq!(e.rate(), 44100);
+    assert_eq!(e.speed(), 1.0, "dropped with the old output");
+    e.set_speed(0.5, Some(old.buffer.clone()));
+    assert_eq!(e.speed(), 1.0, "and not taken again");
+
+    let song = e.song().unwrap();
+    assert_eq!(song.rate, 44100);
+    let new = StretchJob::start(song, 0.5, 0.0);
+    e.set_speed(0.5, Some(new.buffer.clone()));
+    assert_eq!(e.speed(), 0.5);
+    let t0 = Instant::now();
+    while !new.ready_at(0.0) && t0.elapsed() < Duration::from_secs(20) {
+        sleep(10);
+    }
+    e.play(Some(0.0));
+    sleep(300);
+    let (a, w0) = (heard(&e), Instant::now());
+    sleep(1000);
+    let ran = (heard(&e) - a) / w0.elapsed().as_secs_f64();
+    assert!((ran - 0.5).abs() < 0.03, "the song runs at {ran} of its speed");
 }

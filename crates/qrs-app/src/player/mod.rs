@@ -2843,6 +2843,7 @@ impl PlayerView {
 
     pub fn update(&mut self, st: &mut AppState) {
         self.clock.tick(self.transport.playing());
+        self.follow_rate(); // (before anything reads the speed)
         self.poll_recording(st);
         self.poll_pdf(st);
         self.sync_click();
