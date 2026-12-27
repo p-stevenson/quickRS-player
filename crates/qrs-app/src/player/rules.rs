@@ -102,9 +102,8 @@ impl PlayerView {
         self.range_from = None;
         self.loop_passes = 0;
         self.loop_acc = None;
-        if self.tab.sel.take().is_some() {
-            self.stop_synth();
-        }
+        self.tab.sel = None;
+        self.stop_synth(); // (also a passage still going round after its selection went)
     }
 
     /// Every frame while playing: the song played out of the range's end goes round. One that jumped past the end

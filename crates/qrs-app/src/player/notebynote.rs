@@ -70,6 +70,9 @@ impl PlayerView {
     /// Turn note by note on or off (off lets go of a note it was waiting at, and the song carries on).
     pub fn set_note_by_note(&mut self, on: bool) {
         self.nbn = on;
+        // (a selection's passage plays apart from the song, with no scoring or waiting: left going round, it sounded
+        // like the song playing on with the cursor stuck)
+        self.stop_synth();
         if on {
             if self.started_playing() {
                 self.run_scored = false;

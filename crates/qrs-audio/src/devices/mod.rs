@@ -368,6 +368,25 @@ fn scan(previous: &[DeviceInfo], asio_busy: bool) -> Vec<DeviceInfo> {
     list
 }
 
+/// The devices as they are now. `state` isn't held while they're listed: a driver or Windows' audio service can take
+/// seconds to answer, and the app reads `state` every frame. (Only the manager's thread, which calls this, changes
+/// the devices and the plan.)
+fn scan_again(state: &Mutex<State>) -> Vec<DeviceInfo> {
+    let (previous, busy) = {
+        let s = state.lock();
+        (s.devices.clone(), route_uses_asio(&s.plan.route))
+    };
+    let t0 = Instant::now();
+    let devices = scan(&previous, busy);
+    if t0.elapsed() > Duration::from_secs(1) {
+        log::warn!(
+            "audio: listing the devices took {:.1} s",
+            t0.elapsed().as_secs_f64()
+        );
+    }
+    devices
+}
+
 impl Audio {
     /// Start on the best devices for these preferences. It returns at once: the devices are listed and the route
     /// opened on the device manager's thread, which says `DevicesChanged` when they are (P54.8, D233: listing the
@@ -558,10 +577,12 @@ fn manager(engine: Arc<Engine>, state: Arc<Mutex<State>>, rx: Receiver<Msg>, eve
                 let _ = events.send(AudioEvent::DevicesChanged);
             }
             Ok(Msg::Rescan) => {
+                let devices = scan_again(&state);
+                let dirs = state.lock().library_dirs.clone();
+                let rs = rs_setup::find_setup(&dirs);
                 let mut s = state.lock();
-                let busy = route_uses_asio(&s.plan.route);
-                s.devices = scan(&s.devices, busy);
-                s.rs_setup = rs_setup::find_setup(&s.library_dirs);
+                s.devices = devices;
+                s.rs_setup = rs;
                 apply(&engine, &mut s, &events, false);
                 let _ = events.send(AudioEvent::DevicesChanged);
             }
@@ -591,9 +612,9 @@ fn manager(engine: Arc<Engine>, state: Arc<Mutex<State>>, rx: Receiver<Msg>, eve
         }
         if pending_since.is_some_and(|t| t.elapsed() > Duration::from_millis(600)) {
             pending_since = None;
+            let devices = scan_again(&state);
             let mut s = state.lock();
-            let busy = route_uses_asio(&s.plan.route);
-            s.devices = scan(&s.devices, busy);
+            s.devices = devices;
             apply(&engine, &mut s, &events, true);
             let _ = events.send(AudioEvent::DevicesChanged);
         }

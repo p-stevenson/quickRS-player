@@ -3,7 +3,7 @@
 //! the engine's silent fallback output, so the song clock keeps running when no output device is available.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -14,6 +14,10 @@ use super::{
 use crate::clock::now_ns;
 
 pub fn enumerate() -> Vec<DeviceInfo> {
+    let ms = LIST_MS.load(Ordering::Acquire);
+    if ms > 0 {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
     let mut ids = vec!["null", "null:sine"];
     if STAND_IN_LISTED.load(Ordering::Acquire) {
         ids.push(STAND_IN);
@@ -76,6 +80,35 @@ impl Drop for NullStream {
 /// `null`, the engine's silent fallback) behave as unplugged: they won't open, and running ones fail on their next
 /// block, as a real interface pulled out does. Cleared, they open again (plugged back in).
 static UNPLUGGED: AtomicBool = AtomicBool::new(false);
+
+/// Test hooks: a driver that takes its time. How long the null "devices" take to open and to be listed, and how long
+/// the output's next block is held up (once), in ms. Like `set_unplugged`, plain `null` opens at once.
+static OPEN_MS: AtomicU64 = AtomicU64::new(0);
+static LIST_MS: AtomicU64 = AtomicU64::new(0);
+static STALL_MS: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_slow(open_ms: u64, list_ms: u64) {
+    OPEN_MS.store(open_ms, Ordering::Release);
+    LIST_MS.store(list_ms, Ordering::Release);
+}
+
+pub fn stall_output(ms: u64) {
+    STALL_MS.store(ms, Ordering::Release);
+}
+
+fn slow_open(d: &DeviceId) {
+    let ms = OPEN_MS.load(Ordering::Acquire);
+    if ms > 0 && d.id != "null" {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
+fn held_up() {
+    let ms = STALL_MS.swap(0, Ordering::AcqRel);
+    if ms > 0 {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
 
 pub fn set_unplugged(on: bool) {
     UNPLUGGED.store(on, Ordering::Release);
@@ -212,6 +245,7 @@ fn spawn(
 }
 
 pub fn open_input(req: &InputRequest, make: MakeInput) -> Result<Box<dyn Stream>, OpenError> {
+    slow_open(&req.device);
     refuse_unplugged(&req.device)?;
     let rate = req.rate.unwrap_or(48000);
     let block = block_of(req.buffer);
@@ -256,6 +290,7 @@ pub fn open_input(req: &InputRequest, make: MakeInput) -> Result<Box<dyn Stream>
 }
 
 pub fn open_output(req: &OutputRequest, make: MakeOutput) -> Result<Box<dyn Stream>, OpenError> {
+    slow_open(&req.device);
     refuse_unplugged(&req.device)?;
     let rate = req.rate.unwrap_or(48000);
     let block = block_of(req.buffer);
@@ -266,6 +301,7 @@ pub fn open_output(req: &OutputRequest, make: MakeOutput) -> Result<Box<dyn Stre
     let failure = Failure::default();
     let unplug = (req.device.id != "null").then(|| failure.clone());
     let thread = spawn(rate, block, stop.clone(), unplug, move |due| {
+        held_up();
         side.process(&mut buf, 2, due)
     });
     Ok(Box::new(NullStream {
@@ -281,6 +317,7 @@ pub fn open_duplex(
     out: &OutputRequest,
     make: MakeDuplex,
 ) -> Result<Box<dyn Stream>, OpenError> {
+    slow_open(&inp.device);
     refuse_unplugged(&inp.device)?;
     refuse_unplugged(&out.device)?;
     let rate = out.rate.or(inp.rate).unwrap_or(48000);

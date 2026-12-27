@@ -1708,3 +1708,19 @@ fn laptop_screens_first_start_draws_setup_and_player_text() {
         );
     }
 }
+
+/// A selection's passage plays apart from the song (the cursor and the scoring stand still under it). Note by note,
+/// a loop's start or clearing the loop end it: left going round, it sounded like the song playing on, stuck.
+#[test]
+fn a_looped_selection_stops_with_note_by_note_and_the_loop_keys() {
+    for act in ["nbn", "loop_start", "clear_loop"] {
+        let mut h = H::new();
+        h.settle();
+        h.p.sel_loop = true;
+        h.select(16.0, 24.0);
+        h.key(Key::P);
+        assert_ne!(h.p.synth.state, SynthState::Idle, "P plays the selection");
+        h.act(act);
+        assert_eq!(h.p.synth.state, SynthState::Idle, "{act} stops it");
+    }
+}
