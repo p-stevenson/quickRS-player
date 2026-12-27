@@ -30,11 +30,7 @@ serde.workspace = true
 serde_json.workspace = true
 # the folder and keys-file pickers (Settings > Library, the welcome)
 rfd = { version = "0.15", default-features = false }
-ureq.workspace = true
 sha2.workspace = true
-ring.workspace = true
-getrandom.workspace = true
-zip.workspace = true
 # the tab's PDF pages (P54.22): their pictures in Flate
 flate2.workspace = true
 

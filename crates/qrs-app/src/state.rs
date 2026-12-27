@@ -48,8 +48,6 @@ pub struct AppState {
     scan_pending: bool,
     /// There was no config.json at the start (the first run: the first-time setup opens, P23.14).
     pub first_run: bool,
-    /// Home shows "run the setup again?" this start: an update to this version (P37.15, `whatsnew`).
-    pub whats_new: bool,
     pub library: Arc<Library>,
     /// The folders scanned (the configured ones, plus a feedpak folder next to a dlc folder).
     pub dirs: Vec<PathBuf>,
@@ -75,8 +73,8 @@ pub struct AppState {
     pub toast: Option<(String, Instant)>,
     /// The last file saved, for its notice over the page.
     pub saved: crate::saved::Saved,
-    /// Checks for a newer release, and installs it (P20.1, D36).
-    pub updater: crate::update::Updater,
+    /// quickRS is to start again (a backup restored).
+    pub restart: bool,
     /// The open song's part: its tuning (offsets per string), capo and whether it's a bass part (P54.39d: the
     /// guitar setup's open strings follow it). None with no song open.
     pub song_tuning: Option<(Vec<i32>, i32, bool)>,
@@ -195,11 +193,6 @@ impl AppState {
             previewer.held = Some((9.0, 30.0));
         }
         let covers = Covers::new(ctx.clone(), data.art(), keys.clone());
-        // a newer release? (in the background, at most once a day; not in the test and screenshot modes)
-        let mut updater = crate::update::Updater::new(Some(ctx.clone()));
-        if audio_mode == AudioMode::Devices {
-            updater.auto_check(&mut config);
-        }
         AppState {
             ctx: ctx.clone(),
             data,
@@ -213,7 +206,6 @@ impl AppState {
             convert: Default::default(),
             scan_pending: false,
             first_run,
-            whats_new: false,
             library,
             dirs,
             songs: Arc::new(Vec::new()),
@@ -250,7 +242,7 @@ impl AppState {
                     Instant::now(),
                 ))
             },
-            updater,
+            restart: false,
             song_tuning: None,
         }
     }
@@ -276,7 +268,6 @@ impl AppState {
             convert: Default::default(),
             scan_pending: false,
             first_run: false,
-            whats_new: false,
             library: Library::new(),
             dirs: Vec::new(),
             songs: Arc::new(vec![entry]),
@@ -298,7 +289,7 @@ impl AppState {
             previewer: Previewer::new(None, keys),
             toast: None,
             saved: Default::default(),
-            updater: crate::update::Updater::new(None),
+            restart: false,
             song_tuning: None,
             data,
         }
@@ -826,7 +817,7 @@ impl AppState {
 const PRUNE_MISSING_AGE: std::time::Duration = std::time::Duration::from_secs(90 * 86_400);
 
 /// config.json's migration steps, in order (P54.39c, D604: `Config::migrate`). 1 stamps the version only; the
-/// earlier one-off rules (`notewidget::keep_note_widget`, `whatsnew::BEFORE_KEY`, the tiles' `OPEN_WHEN_NEW`) stay
+/// earlier one-off rules (`notewidget::keep_note_widget`, the tiles' `OPEN_WHEN_NEW`) stay
 /// where they are; the next default change goes here as step 2.
 pub const CONFIG_STEPS: &[(i64, fn(&mut Config))] = &[(1, |_| {})];
 
@@ -847,12 +838,15 @@ fn daily_backup(data: &DataDir) {
         });
 }
 
-/// A start on a version other than the last one run (`last_run_version`): a backup first, unless Update now made
-/// one for this version in the last day.
+/// config.json: the version last run.
+pub const LAST_RUN_VERSION: &str = "last_run_version";
+
+/// A start on a version other than the last one run (`last_run_version`): a backup first, unless one was made
+/// for this version in the last day.
 fn backup_on_new_version(data: &DataDir, config: &Config) {
     use qrs_library::backup::{self, Why};
     let now = env!("CARGO_PKG_VERSION");
-    let last = config.str(crate::whatsnew::KEY_LAST, "");
+    let last = config.str(LAST_RUN_VERSION, "");
     if last.is_empty() || last == now || config.unreadable.is_some() || crate::drive::on() {
         return;
     }
@@ -887,7 +881,7 @@ pub fn restore_backup(st: &mut AppState, b: &qrs_library::backup::Backup) -> Res
     let why = "restored from a backup: quickRS is starting again".to_string();
     st.config.unreadable = Some(why.clone());
     st.userdata.unreadable = Some(why);
-    st.updater.restart_now();
+    st.restart = true;
     Ok(done.len())
 }
 

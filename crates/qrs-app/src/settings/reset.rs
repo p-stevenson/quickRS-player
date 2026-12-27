@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 
 use crate::player::tiles::TILES;
 use crate::player::tuner_face::Face;
-use crate::update;
 
 /// The config.json keys a page owns (what its reset removes).
 pub fn keys(page: &str) -> &'static [&'static str] {
@@ -44,18 +43,17 @@ pub fn keys(page: &str) -> &'static [&'static str] {
             "note_widget_lock",
         ],
         "library" => &["select_preview", "prefer"],
-        "about" | "updates" => &[update::KEY_CHECK, update::KEY_SKIP],
         _ => &[],
     }
 }
 
 /// The pages Reset all resets.
-pub const ALL: [&str; 6] = ["sound", "timing", "display", "widget", "library", "about"];
+pub const ALL: [&str; 5] = ["sound", "timing", "display", "widget", "library"];
 
 /// Never touched by a reset: folders, keys, scores, calibration, the theme, the first-time setup's record.
 /// (Listed for the tests: no page owns one of them.)
 #[cfg(test)]
-pub const KEPT: [&str; 9] = [
+pub const KEPT: [&str; 8] = [
     "library_dirs",
     "library_dirs_removed",
     qrs_library::config::SEARCH_RS_DLC,
@@ -64,7 +62,6 @@ pub const KEPT: [&str; 9] = [
     "dark_theme",
     "guitar_setup",
     "first_setup",
-    "update_last_check",
 ];
 
 /// The device prefs a page shows, back to their defaults (Sound: the devices, the channel, the RS setup;
@@ -100,7 +97,6 @@ pub fn groups(page: &str) -> &'static [&'static str] {
         "display" => &["display", "widget"],
         "sound" | "audio" => &["sound"],
         "timing" | "practice" => &["timing"],
-        "about" | "updates" => &["about"],
         "library" => &["library"],
         "widget" => &["widget"],
         _ => &[],
@@ -132,7 +128,7 @@ pub fn reset_all(cfg: &mut Config) {
 fn default_of(key: &str) -> Option<Value> {
     Some(match key {
         "volume" | "guitar_volume" => json!(0.8),
-        "monitor" | "lyrics_next" | "select_preview" | "countdown" | "show_fingers" | update::KEY_CHECK => {
+        "monitor" | "lyrics_next" | "select_preview" | "countdown" | "show_fingers" => {
             json!(true)
         }
         "note_widget_scale"
@@ -148,7 +144,6 @@ fn default_of(key: &str) -> Option<Value> {
         "knobs" => json!("amp"),
         "text_size" => json!(100),
         "note_view" => json!("piano"),
-        update::KEY_SKIP => json!(""),
         _ => return None,
     })
 }
@@ -205,7 +200,7 @@ mod tests {
 
     fn full() -> Config {
         let mut c = Config::default();
-        for page in ["sound", "timing", "display", "widget", "library", "about"] {
+        for page in ALL {
             for k in keys(page) {
                 c.set(k, json!(1));
             }
@@ -236,7 +231,7 @@ mod tests {
 
     #[test]
     fn no_page_owns_a_kept_key_and_pages_dont_share() {
-        let pages = ["sound", "timing", "display", "widget", "library", "about"];
+        let pages = ALL;
         for page in pages {
             for k in keys(page) {
                 assert!(!KEPT.contains(k), "{page} resets {k}");
@@ -248,7 +243,6 @@ mod tests {
         // the old ids reset the same as the new
         assert_eq!(keys("audio"), keys("sound"));
         assert_eq!(keys("practice"), keys("timing"));
-        assert_eq!(keys("updates"), keys("about"));
     }
 
     #[test]

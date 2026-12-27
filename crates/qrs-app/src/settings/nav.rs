@@ -10,7 +10,7 @@ pub const PAGES: [(&str, &str, &str); 5] = [
     ("timing", "Timing", "sync, TURBO low latency"),
     ("display", "Display", "look, widget"),
     ("library", "Library", "folders, keys"),
-    ("about", "About", "updates, bugs, setup"),
+    ("about", "About", "backups, log, setup"),
 ];
 
 pub fn pages() -> &'static [(&'static str, &'static str, &'static str)] {

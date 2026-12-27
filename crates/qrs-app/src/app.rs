@@ -51,7 +51,7 @@ pub struct Args {
     pub silent: bool,
     /// Open the first song whose title has this in it and play it (tests, measurements).
     pub play: Option<String>,
-    /// Started by the updater (P20.1): the old app's process id, waited for.
+    /// Started again (P20.1): the old app's process id, waited for.
     pub after_update: Option<u32>,
     /// A new dev build swapped in (D67): the file saying where the old one was, and what it said (main reads it).
     #[cfg(feature = "shots")]
@@ -799,13 +799,8 @@ impl QuickRs {
         let st = &mut self.state;
         let keys = matches!(st.key_state, crate::keyfile::KeyState::Found { .. });
         let due = crate::setup::due(&st.config, st.first_run, keys);
-        // an update: Home asks whether to run the setup again (P37.15); this version is the last run from now on
-        st.whats_new = crate::whatsnew::on_start(
-            &mut st.config,
-            st.first_run,
-            due,
-            &crate::update::Version::current(),
-        );
+        st.config
+            .set(crate::state::LAST_RUN_VERSION, env!("CARGO_PKG_VERSION"));
         st.save_config();
         if due {
             self.open_setup();
@@ -1131,12 +1126,12 @@ impl eframe::App for QuickRs {
         // a new dev build at the exe's path (D67): swapped in (dev builds only, round-3 E7)
         #[cfg(feature = "shots")]
         self.devswap_step(&ctx);
-        // an update is in place: start it, and close this one
-        if self.state.updater.take_restart() {
-            match crate::update::relaunch() {
+        // a backup was restored: start again on it, and close this one
+        if std::mem::take(&mut self.state.restart) {
+            match crate::restart::relaunch() {
                 Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 Err(e) => self.state.say_error(format!(
-                    "Updated; couldn't start it again ({e}): please open quickRS"
+                    "Couldn't start quickRS again ({e}): please open it by hand"
                 )),
             }
         }
@@ -1246,11 +1241,6 @@ impl eframe::App for QuickRs {
                     None => rect,
                 };
                 crate::saved::saved_notice(ui, &mut self.state, area, gap);
-                // a newer version (P20.1): its notice, not over a song
-                if self.loading.is_none() && self.player.is_none() && !self.shooting() && self.setup.is_none()
-                {
-                    crate::update::notice(ui, &mut self.state, rect);
-                }
             }
         }
         // the open song's tuning, for the guitar setup's open strings (P54.39d; set only when it changes)

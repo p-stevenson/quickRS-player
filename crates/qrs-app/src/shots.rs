@@ -47,8 +47,6 @@ pub enum Page {
     Lib(&'static str),
     /// The player in a state (see `PlayerView::prepare_shot`).
     PlayerAt(&'static str),
-    /// Home with the "run the setup again?" card of a start after an update (P37.15).
-    HomeNew,
     /// Home with something standing in the way of playing (no guitar input: the hero's warning, P54.13).
     HomeWarning,
 }
@@ -231,13 +229,12 @@ impl Shots {
             ("20d_settings_low_latency", Page::Settings("audio_lowlat"), mid),
             // (issue #1: All devices open, where an ASIO driver left out is said; QUICKRS_ASIO_CRASH=<driver> shows one)
             ("20f_settings_all_devices", Page::Settings("audio_devices"), mid),
-            ("20c_settings_updates", Page::Settings("updates"), mid),
             // the settings redesign (P35, D92): the new pages, and each in Daylight
             ("20_settings_timing", Page::Settings("timing"), mid),
             // (P54.5: Display's More looks open, where the Custom tone's knobs were: the amp room edits tones)
             ("20e_settings_display_more", Page::Settings("display_more"), mid),
             ("20_settings_about", Page::Settings("about"), mid),
-            // (release 0.6.0: About at its end, YOUR DATA · BACKUPS, for the public docs' updates picture)
+            // (release 0.6.0: About at its end, YOUR DATA · BACKUPS)
             ("20d_settings_about_end", Page::Settings("about_end"), mid),
             // P52.3: the note widget's settings (a card on Display since P54.5)
             ("20g_settings_widget", Page::Settings("widget"), mid),
@@ -535,18 +532,6 @@ impl Shots {
                     pointer: None,
                 });
             }
-        }
-        for th in [mid, ThemeName::Daylight] {
-            plan.push(Shot {
-                name: if th == mid {
-                    "00w_home_whats_new".to_string()
-                } else {
-                    format!("00w_home_whats_new-{}", th.key())
-                },
-                theme: th,
-                page: Page::HomeNew,
-                pointer: None,
-            });
         }
         // the guided guitar setup (P23.8): each step in Settings > Audio, and the first-run prompt, in every theme;
         // the calibration's instructions, measuring and settings, in the setup and on their own (P23.10)

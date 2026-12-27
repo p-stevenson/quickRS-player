@@ -6,7 +6,7 @@
 //!   quickrs --screenshots DIR    render the screens in every theme to PNGs in DIR, then quit (`shots` builds)
 //!   quickrs --pdf SONG OUT.pdf   a song's tab as a PDF ([--part NAME] [--score tab|both|staff] [--png DIR])
 //!           [--size 1440x900]    (physical pixels)
-//!   quickrs --after-update PID   (the updater's restart: waits for the old app to close, P20.1)
+//!   quickrs --after-update PID   (a restart: waits for the old app to close, P20.1)
 //!   quickrs --resume FILE        (a new dev build swapped in: opens where the old one was, D67; dev builds only)
 //!   quickrs --version
 //!   quickrs --selftest [--screen 1366x768] [--songs DIR]   a first start on a fresh data folder (setup, then a song
@@ -52,6 +52,7 @@ mod playcheck;
 mod player;
 mod preview;
 mod repaint;
+mod restart;
 mod saved;
 mod settings;
 mod setup;
@@ -63,8 +64,6 @@ mod shots;
 mod state;
 mod timing_cal;
 mod transport;
-mod update;
-mod whatsnew;
 // (without the `shots` feature: the harness's few calls from ordinary code, as nothing; D445)
 #[cfg(not(feature = "shots"))]
 mod shots_off;
@@ -158,13 +157,13 @@ fn main() -> anyhow::Result<()> {
         resumed: args.resume.as_deref().and_then(devswap::take_resume),
         ..args
     };
-    // started again by the updater: once the old app has closed, its leftovers go (P20.1)
+    // started again (a backup restored, a dev build): once the old app has closed, its leftovers go (P20.1)
     if let Some(pid) = args.after_update {
-        update::wait_for_exit(pid);
+        restart::wait_for_exit(pid);
     }
-    update::cleanup_this();
+    restart::cleanup_this();
     // one quickRS per data folder (P54.39c, D595): a second start brings the first forward and exits. A restart
-    // (update, dev build, restore) waits a little for the old one to let go
+    // (dev build, restore) waits a little for the old one to let go
     let _guard = if instance::guarded(args.screenshots.is_some(), args.gallery, drive::on()) {
         let data = qrs_library::paths::DataDir::locate();
         let wait = std::time::Duration::from_secs(if args.after_update.is_some() { 5 } else { 0 });

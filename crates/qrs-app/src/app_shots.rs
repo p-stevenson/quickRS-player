@@ -93,7 +93,6 @@ impl QuickRs {
             self.devstatus = DevStatus::default(); // (a staged offer stays on its own shot)
         }
         self.state.saved.clear(); // (a staged notice is its shot's only)
-        self.state.whats_new = page == shots::Page::HomeNew; // (the card after an update: its own shot only)
         crate::home::shot_warning(page == shots::Page::HomeWarning);
         // settings the last shot changed go back; this shot's go in
         for (k, v) in std::mem::take(&mut self.shot_saved) {
@@ -199,7 +198,7 @@ impl QuickRs {
         match page {
             shots::Page::Gallery => {}
             shots::Page::Home => self.lib.view = View::Home,
-            shots::Page::HomeNew | shots::Page::HomeWarning => self.lib.view = View::Home,
+            shots::Page::HomeWarning => self.lib.view = View::Home,
             shots::Page::Setup(_) => self.lib.view = View::Home,
             shots::Page::NoteWidget(_) => self.lib.view = View::Home,
             shots::Page::DeviceOffer => {

@@ -12,7 +12,7 @@
 //!               order, the quickRS Widget card; fold: more looks (knobs, note colours and boxes, the lyrics' line)
 //!     Library   song folders (add, remove, RS's dlc folder or not), rescan, the song list, RS's keys
 //!               (folded once found)
-//!     About     this version and its updates, report a bug, the first-time setup again, Reset all settings…
+//!     About     this version, the log file, the first-time setup again, Reset all settings…
 //!
 //! P54.5 (D208): quickRS Widget became Display's card, and a
 //! setting has one home: count-in, Hear guitar and the volumes are the song's Controls', notation on or off too;
@@ -29,6 +29,7 @@
 //! where it truncates a position or halves a length (`a // 2`), pygame's `Rect` arithmetic spelled out where it
 //! matters (`centre_x`, `centre_y`, `centred`, `inflate`).
 
+mod about;
 mod audio;
 mod convert;
 pub mod fastout;
@@ -41,7 +42,6 @@ pub mod reset;
 mod setup;
 mod timing;
 mod timing_tool;
-mod updates;
 mod widget;
 
 pub use setup::FirstSetup;
@@ -208,7 +208,7 @@ pub fn page_intro(section: &str) -> (&'static str, &'static str) {
         ),
         "about" => (
             "About",
-            "This version, updates, reporting a bug and running the setup again.",
+            "This version, the log file, your backups and running the setup again.",
         ),
         _ => (
             "Library",
@@ -562,8 +562,7 @@ impl SettingsView {
                 self.timing_act(st, arg);
                 self.changed(st, player);
             }
-            "update" => crate::update::act(st, arg),
-            "whatsnew" => self.show_whats_new(&st.config),
+            "showlog" => about::show_log(),
             "backups" => self.backups_act(st, arg),
             "textsize" => {
                 if let Ok(pct) = arg.parse::<u32>() {
@@ -661,7 +660,7 @@ impl SettingsView {
             "savekeys" => self.save_keys(st),
             "loadkeys" => self.load_keys_file(st),
             "findkeys" => self.find_keys(st, None),
-            "rsmods" => crate::update::open_url(crate::keyfile::RSMODS_PAGE),
+            "rsmods" => crate::restart::open_url(crate::keyfile::RSMODS_PAGE),
             // (Settings › About: a Desktop shortcut without the kit's PowerShell script, P54.39d)
             "shortcut" => match crate::shortcut::create() {
                 Ok(p) => {
@@ -742,7 +741,7 @@ impl SettingsView {
             "all" => (
                 "Reset all settings?".to_string(),
                 "Every page goes back to its defaults: the devices (Automatic again), volumes, \
-                 timing, low-latency output and the buffer, the display, the note widget, the song list, and updates. \
+                 timing, low-latency output and the buffer, the display, the note widget and the song list. \
                  Kept: your song folders, RS's keys, scores, saved licks, each input's level check and the theme.",
             ),
             "sound" | "audio" => (
@@ -770,10 +769,7 @@ impl SettingsView {
                 "Expand & preview, and which copy of a song in both formats plays. Your song folders and keys are \
                  kept.",
             ),
-            _ => (
-                format!("Reset {name} to defaults?"),
-                "Checking for updates on start, and a version you skipped.",
-            ),
+            _ => return,
         };
         self.confirm = Some(Confirm {
             title,

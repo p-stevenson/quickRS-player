@@ -279,7 +279,7 @@ impl FirstSetup {
                     st.apply_theme(ThemeName::parse(arg));
                 }
             }
-            "rsmods" => crate::update::open_url(keyfile::RSMODS_PAGE),
+            "rsmods" => crate::restart::open_url(keyfile::RSMODS_PAGE),
             "addrsdlc" => {
                 if let Some(d) = st.key_find.rs_dlc.take() {
                     match st.add_folder(&d) {
