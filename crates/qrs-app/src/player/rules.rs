@@ -140,9 +140,8 @@ impl PlayerView {
         self.loop_passes = 0;
         self.loop_acc = None;
         self.continuous = false;
-        if self.tab.sel.take().is_some() {
-            self.stop_synth();
-        }
+        self.tab.sel = None;
+        self.stop_synth(); // (also a passage still going round after its selection went)
         if let Some(r) = self.review.as_mut() {
             r.current = None;
         }
