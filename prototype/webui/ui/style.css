@@ -130,7 +130,7 @@ body.no-side aside { display: none; }
 #rows g.here text.bg { stroke: var(--lit); }
 #rows text.lit { fill: var(--acc); }
 #rows text:is(.number, .chord, .section) { text-anchor: start; }
-#rows text.string { font-size: 12.5px; font-weight: 500; fill: var(--muted); }
+#rows text.string { font-size: 12px; font-weight: 500; fill: var(--muted); }
 #rows text.number { font-family: "JetBrains Mono", monospace; font-size: 12.5px; font-weight: 400; fill: var(--muted); }
 #rows text.section { font-family: "Inter", sans-serif; font-size: 13px; font-weight: 500; fill: var(--muted); }
 #rows text.chord { font-family: "Inter", sans-serif; }

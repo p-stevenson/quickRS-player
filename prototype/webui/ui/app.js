@@ -91,7 +91,7 @@ function drawTab() {
   const { rowH, top, bottom, size } = layout;
   // (a string's line fills the pixel under its y: its middle is half a pixel down)
   const family = getComputedStyle($("rows")).getPropertyValue("--tab-font");
-  const names = chart.strings.map((s, i) => centred(s === s.toLowerCase() ? "x" : "E", 500, 12.5, family, layout.stringY(i) + 0.5));
+  const names = chart.strings.map((s, i) => centred(s === s.toLowerCase() ? "x" : "E", 500, 12, family, layout.stringY(i) + 0.5));
   const digits = chart.strings.map((_, i) => centred("1", 650, size.digits, family, layout.stringY(i) + 0.5));
   const rows = layout.rows.map((r) => {
     const s = svg(null, "svg", { width, height: rowH });
@@ -102,10 +102,11 @@ function drawTab() {
     }
     return s;
   });
+  // (down over the bottom string's line, which is a pixel deep)
   barEls = layout.bars.map((b, i) => {
     const s = rows[b.row];
-    if (i === layout.rows[b.row].first) svg(s, "line", { x1: b.x, x2: b.x, y1: top, y2: bottom, class: "bar" });
-    svg(s, "line", { x1: b.x + b.w, x2: b.x + b.w, y1: top, y2: bottom, class: "bar" });
+    if (i === layout.rows[b.row].first) svg(s, "line", { x1: b.x, x2: b.x, y1: top, y2: bottom + 1, class: "bar" });
+    svg(s, "line", { x1: b.x + b.w, x2: b.x + b.w, y1: top, y2: bottom + 1, class: "bar" });
     return svg(s, "g", {});
   });
   // the names, each in its bar; a chord again only where it changes or a row starts
