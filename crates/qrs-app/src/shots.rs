@@ -607,12 +607,14 @@ impl Shots {
             };
             for (k, what) in [
                 ("90", "look"),
+                ("90", "devices_input"),
+                ("90z", "devices_output"),
                 ("90a", "folders"),
                 ("90a2", "folders_keys"),
                 ("90a3", "folders_convert"),
                 ("90b", "guitar"),
                 ("90b2", "guitar_cable"),
-                ("90c", "guitar_input"),
+                ("90c", "guitar_kind"),
                 ("90d", "guitar_calibrate"),
                 ("90e1", "guitar_timing"),
                 ("90e", "guitar_done"),

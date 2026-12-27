@@ -47,6 +47,7 @@ mod widget;
 pub use setup::FirstSetup;
 pub use timing::{NUDGE_MS, delay_label};
 
+pub use reset::prefs_of as audio_prefs;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -544,9 +545,7 @@ impl SettingsView {
                 knobs::set_style(KnobStyle::parse(arg));
                 st.save_config();
             }
-            "input" | "output" | "ch" | "buffer" | "exclusive" | "rs_setup" | "devrescan" => {
-                self.audio_act(st, verb, arg)
-            }
+            "input" | "output" | "ch" | "buffer" | "exclusive" | "devrescan" => self.audio_act(st, verb, arg),
             "cal" | "settrim" | "setpluck" | "trimstep" | "pluckstep" | "calrec" | "calkind" => {
                 self.cal_act(st, verb, arg)
             }
@@ -740,14 +739,14 @@ impl SettingsView {
         let (title, text) = match page {
             "all" => (
                 "Reset all settings?".to_string(),
-                "Every page goes back to its defaults: the devices (Automatic again), volumes, \
+                "Every page goes back to its defaults: the devices (to pick again), volumes, \
                  timing, low-latency output and the buffer, the display, the note widget and the song list. \
                  Kept: your song folders, RS's keys, scores, saved licks, each input's level check and the theme.",
             ),
             "sound" | "audio" => (
                 format!("Reset {name} to defaults?"),
-                "Song and guitar volume, Hear guitar, the guitar input and the output (Automatic again), the \
-                 channel and the RS2014 setup. Each input's level check is kept.",
+                "Song and guitar volume, Hear guitar, the guitar input, its channel and the output (to \
+                 pick again). Each input's level check is kept.",
             ),
             "timing" | "practice" => (
                 format!("Reset {name} to defaults?"),

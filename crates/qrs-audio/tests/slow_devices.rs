@@ -194,7 +194,7 @@ fn a_slow_device_listing_holds_nothing_up() {
         output: Choice::Off,
         ..AudioPrefs::default()
     };
-    let a = Audio::start(prefs, Vec::new());
+    let a = Audio::start(prefs);
     assert!(a.wait_ready(Duration::from_secs(20)));
     null::set_slow(0, SLOW_MS);
     a.rescan();

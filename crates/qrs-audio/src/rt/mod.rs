@@ -77,6 +77,9 @@ impl Duplex {
     }
 }
 
+/// The guitar's channel when none is chosen: silence is heard, every channel is still metered (to choose by).
+pub const NO_CHANNEL: i32 = -2;
+
 /// Input channels metered individually (the rest are ignored).
 pub const MAX_IN_CHANNELS: usize = 16;
 
@@ -311,7 +314,7 @@ pub enum OutCmd {
 
 /// Commands for the input side.
 pub enum InCmd {
-    /// Which input channel is the guitar (-1 = mix all).
+    /// Which input channel is the guitar (-1 = mix all; `NO_CHANNEL`, or one the input hasn't got = none).
     Channel(i32),
     Tone(Option<Box<dyn ToneProcessor>>),
     /// New knob values for the running tone.
@@ -498,6 +501,44 @@ mod tests {
             4096,
         );
         (inp, out)
+    }
+
+    /// An interface with loopback channels: what the output plays comes back in on channels 3 and 4 a block later.
+    /// A quiet pluck on channel 1, then nothing. How loud the output is `secs` later.
+    fn loopback(channel: i32, gain_db: f32, secs: f32) -> f32 {
+        let shared = Arc::new(Shared::new(16));
+        let (mut inp, out) = sides(&shared, 0);
+        inp.set_for_test(channel, 10f32.powf(gain_db / 20.0));
+        let mut d = Duplex {
+            input: inp,
+            output: out,
+        };
+        let (mut i, mut o) = (vec![0.0f32; 128 * 4], vec![0.0f32; 128 * 2]);
+        let blocks = (secs * 48000.0 / 128.0) as usize;
+        let mut last = 0.0;
+        for b in 0..blocks {
+            for f in 0..128 {
+                let n = (b * 128 + f) as f32;
+                let env = (-n / 4800.0).exp();
+                i[f * 4] = 0.1 * env * (n * std::f32::consts::TAU * 110.0 / 48000.0).sin();
+                i[f * 4 + 2] = o[f * 2];
+                i[f * 4 + 3] = o[f * 2 + 1];
+            }
+            d.process(&i, 4, &mut o, 2, 0, 0);
+            last = o.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        }
+        last
+    }
+
+    /// The mix of every channel, once picked by itself, takes in an interface's loopback channels: with any gain on
+    /// the guitar (a trim, a compressor) that is a howl at full scale. The guitar's own channel, or none chosen, never.
+    #[test]
+    fn a_loopback_only_howls_when_every_channel_is_mixed() {
+        assert!(loopback(-1, 12.0, 2.0) > 0.9);
+        assert!(loopback(0, 24.0, 2.0) < 1e-3);
+        assert_eq!(loopback(NO_CHANNEL, 24.0, 2.0), 0.0);
+        // (a channel this input hasn't got isn't the mix)
+        assert_eq!(loopback(7, 24.0, 2.0), 0.0);
     }
 
     /// P54.41 (D651): a board too heavy for its callback is a glitch whichever side it runs on: in a duplex

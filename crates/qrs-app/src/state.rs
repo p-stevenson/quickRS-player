@@ -154,7 +154,6 @@ impl AppState {
                 AudioPrefs {
                     input: qrs_audio::Choice::Off,
                     output: qrs_audio::Choice::Off,
-                    use_rs_setup: false,
                     ..Default::default()
                 }
             } else if audio == AudioMode::Shots {
@@ -169,7 +168,6 @@ impl AppState {
                     input: qrs_audio::Choice::Device(stand_in.clone()),
                     channel: Some(0),
                     output: qrs_audio::Choice::Device(stand_in),
-                    use_rs_setup: false,
                     ..Default::default()
                 }
             } else {
@@ -178,10 +176,7 @@ impl AppState {
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default()
             };
-            // (RS's own setup is found next to its dlc folder, searched for songs or not)
-            let mut setup_dirs = dirs.clone();
-            setup_dirs.extend(config::rs_dlc_dirs());
-            let a = Audio::start(prefs, setup_dirs);
+            let a = Audio::start(prefs);
             a.engine.set_song_gain(config.f64("volume", 0.8) as f32);
             a.engine.set_guitar_gain(config.f64("guitar_volume", 0.8) as f32);
             a.engine.set_monitor(config.bool("monitor", true));
@@ -650,13 +645,8 @@ impl AppState {
         // (an RS install outside Steam: its dlc folder, when the library doesn't read it yet, P54.13)
         let near = qrs_library::keyfind::rs_dlc_near(&found.sources());
         if let Some(d) = &near {
-            // (and from now on it's RS's everywhere: Settings › Library, the RS2014 setup; 0.6.0 QA, D699)
+            // (and from now on it's RS's everywhere: Settings › Library; 0.6.0 QA, D699)
             config::note_rs_dlc(d);
-            if let Some(a) = &self.audio {
-                let mut setup_dirs = self.dirs.clone();
-                setup_dirs.extend(config::rs_dlc_dirs());
-                a.set_setup_dirs(setup_dirs);
-            }
         }
         self.key_find.rs_dlc = near.filter(|d| !self.dirs.iter().any(|x| config::same_dir(x, d)));
         let mut note = crate::keyfile::found_note(&found, &self.keys);
@@ -956,11 +946,7 @@ pub fn python_audio_prefs(cfg: &Config) -> Option<AudioPrefs> {
             name: name.into(),
         }),
     };
-    let mut p = AudioPrefs {
-        // (the Python app's user keeps the default output for Automatic, as before: D232)
-        output_follows_input: false,
-        ..AudioPrefs::default()
-    };
+    let mut p = AudioPrefs::default();
     if let Some(n) = cfg
         .get("input_device")
         .and_then(|v| v.as_str())

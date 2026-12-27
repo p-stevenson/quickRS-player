@@ -64,7 +64,7 @@ pub const KEPT: [&str; 8] = [
     "first_setup",
 ];
 
-/// The device prefs a page shows, back to their defaults (Sound: the devices, the channel, the RS setup;
+/// The device prefs a page shows, back to their defaults (Sound: the devices, the channel;
 /// Timing: low-latency output and the buffer).
 pub fn reset_prefs(prefs: &mut AudioPrefs, page: &str) {
     let d = AudioPrefs::default();
@@ -73,7 +73,6 @@ pub fn reset_prefs(prefs: &mut AudioPrefs, page: &str) {
             prefs.input = d.input;
             prefs.output = d.output;
             prefs.channel = d.channel;
-            prefs.use_rs_setup = d.use_rs_setup;
         }
         "timing" | "practice" => {
             prefs.exclusive = d.exclusive;
@@ -214,7 +213,6 @@ mod tests {
             channel: Some(1),
             exclusive: true,
             buffer: Some(128),
-            use_rs_setup: false,
             ..Default::default()
         };
         c.set("audio", serde_json::to_value(&prefs).unwrap());
@@ -262,9 +260,8 @@ mod tests {
         assert!(c.get("volume").is_some() && c.get("knobs").is_some());
         reset(&mut c, "sound");
         let p = prefs_of(&c);
-        assert_eq!(p.input, Choice::Auto);
+        assert_eq!(p.input, Choice::Unset);
         assert_eq!(p.channel, None);
-        assert!(p.use_rs_setup);
         assert!(c.get("volume").is_none() && c.get("monitor").is_none());
         // the prefs stay an object (or the Python app's old device keys would be read again)
         assert!(c.get("audio").is_some_and(|v| v.is_object()));

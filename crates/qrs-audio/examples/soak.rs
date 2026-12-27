@@ -1,6 +1,7 @@
-//! Soak test, SILENT: the automatic route with a song playing at volume 0 (and monitoring off) for N minutes,
-//! stats every minute.   cargo run --release -p qrs-audio --features asio --example soak -- CONFIG.json MINUTES [INPUT]
-//! INPUT: part of an input device's name to use instead of the automatic choice (e.g. a webcam mic).
+//! Soak test, SILENT: a song playing at volume 0 (and monitoring off) for N minutes on the devices in config.json's
+//! `audio`, stats every minute.
+//!   cargo run --release -p qrs-audio --features asio --example soak -- CONFIG.json MINUTES [INPUT]
+//! INPUT: part of an input device's name to use instead (e.g. a webcam mic).
 use std::time::{Duration, Instant};
 
 use qrs_audio::decode::SongBuffer;
@@ -8,31 +9,22 @@ use qrs_audio::{Audio, AudioPrefs};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let dirs: Vec<std::path::PathBuf> = std::fs::read_to_string(&a[1])
+    let mut prefs: AudioPrefs = std::fs::read_to_string(&a[1])
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v["library_dirs"].as_array().cloned())
-        .map(|v| v.iter().filter_map(|d| d.as_str().map(Into::into)).collect())
+        .and_then(|v| serde_json::from_value(v["audio"].clone()).ok())
         .unwrap_or_default();
     let minutes: u64 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(30);
-    let input = match a.get(3) {
-        Some(part) => {
-            let p = part.to_lowercase();
-            let dev = qrs_audio::backend::enumerate()
-                .into_iter()
-                .find(|d| d.input_channels > 0 && d.label().to_lowercase().contains(&p))
-                .unwrap_or_else(|| panic!("no input device matching {part:?}"));
-            qrs_audio::Choice::Device(qrs_audio::DevicePref::of(&dev))
-        }
-        None => qrs_audio::Choice::Auto,
-    };
-    let audio = Audio::start(
-        AudioPrefs {
-            input,
-            ..Default::default()
-        },
-        dirs,
-    );
+    if let Some(part) = a.get(3) {
+        let p = part.to_lowercase();
+        let dev = qrs_audio::backend::enumerate()
+            .into_iter()
+            .find(|d| d.input_channels > 0 && d.label().to_lowercase().contains(&p))
+            .unwrap_or_else(|| panic!("no input device matching {part:?}"));
+        prefs.input = qrs_audio::Choice::Device(qrs_audio::DevicePref::of(&dev));
+        prefs.channel = Some(0);
+    }
+    let audio = Audio::start(prefs);
     audio.wait_ready(Duration::from_secs(60));
     let e = &audio.engine;
     e.settle(Duration::from_secs(3));

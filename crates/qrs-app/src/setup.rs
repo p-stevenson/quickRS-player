@@ -1,8 +1,9 @@
 //! The first-time setup (P23.14, owner request; new code, no Python source): one flow over the app the first time
 //! it runs, replacing the getting-started welcome (P20.2) and the guitar setup's fading first-run card (P23.8).
-//! Its pages since P54.8 (D230): your songs (song folders and RS's keys), your guitar (the guided guitar setup of
-//! `settings/guide.rs`, run inside this flow; a Real Tone Cable skips its input, output and "what's plugged in"
-//! parts) and a summary. The rest are extras, never in the way: the look (the theme), low latency (Windows only:
+//! Its pages: your sound devices (the input, its channel and the output, all picked by hand; the first two steps of
+//! `settings/guide.rs`, run inside this flow), your songs (song folders and RS's keys), your guitar (the guided guitar setup of
+//! `settings/guide.rs`, run inside this flow; a Real Tone Cable skips its "what's plugged in"
+//! part) and a summary. The rest are extras, never in the way: the look (the theme), low latency (Windows only:
 //! WASAPI exclusive), the note widget, each opened from the summary's EXTRAS
 //! card (or Settings) as a page of its own that returns to the summary. This module is what it decides: the pages
 //! and how Back / Next / Skip move through them, when it opens by itself, where its choices are saved, and its
@@ -28,9 +29,10 @@ use crate::guitar_setup::Mark;
 /// The config.json key recording how the setup went.
 pub const KEY: &str = "first_setup";
 
-/// The pages: the three steps and the extras.
+/// The pages: the four steps and the extras.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
+    Devices,
     Look,
     Latency,
     Guitar,
@@ -40,7 +42,8 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
+    pub const ALL: [Page; 7] = [
+        Page::Devices,
         Page::Look,
         Page::Latency,
         Page::Guitar,
@@ -51,6 +54,7 @@ impl Page {
 
     pub fn key(self) -> &'static str {
         match self {
+            Page::Devices => "devices",
             Page::Look => "look",
             Page::Guitar => "guitar",
             Page::Latency => "latency",
@@ -67,6 +71,7 @@ impl Page {
     /// Its name in the step indicator and the extras card.
     pub fn short(self) -> &'static str {
         match self {
+            Page::Devices => "Your sound",
             Page::Look => "Look",
             Page::Guitar => "Your guitar",
             Page::Latency => "Low latency",
@@ -79,6 +84,7 @@ impl Page {
     /// Its heading.
     pub fn title(self) -> &'static str {
         match self {
+            Page::Devices => "Your sound devices",
             Page::Look => "Pick a look",
             Page::Guitar => "Your guitar",
             Page::Latency => "Low-latency output",
@@ -97,7 +103,7 @@ impl Page {
     pub fn settings_section(self) -> Option<&'static str> {
         match self {
             Page::Look => Some("Display"),
-            Page::Guitar => Some("Sound"),
+            Page::Devices | Page::Guitar => Some("Sound"),
             Page::Latency => Some("Timing"),
             Page::Widget => Some("Display › Note widget"),
             Page::Folders => Some("Library"),
@@ -114,8 +120,9 @@ impl Page {
     }
 }
 
-/// The steps, the same on every computer (D230): your songs first (nothing works without them), your guitar, done.
-pub const STEPS: [Page; 3] = [Page::Folders, Page::Guitar, Page::Done];
+/// The steps, the same on every computer: the sound devices first (nothing is opened until you pick them), your
+/// songs, your guitar, done.
+pub const STEPS: [Page; 4] = [Page::Devices, Page::Folders, Page::Guitar, Page::Done];
 
 pub fn pages() -> &'static [Page] {
     &STEPS
@@ -264,13 +271,19 @@ pub fn upgrader(cfg: &Config, keys_found: bool) -> bool {
         || cfg.get(crate::guitar_setup::KEY).is_some()
 }
 
+/// Whether the sound devices are still to be picked (or the guitar's channel on them is).
+pub fn devices_unset(cfg: &Config) -> bool {
+    let p = crate::settings::audio_prefs(cfg);
+    p.unset() || (p.input != qrs_audio::Choice::Off && p.channel.is_none())
+}
+
 /// Whether the setup opens by itself: never once it was done or skipped; on a first run (no config.json at the
-/// start); otherwise only for a config with nothing of an existing user's in it.
+/// start); otherwise for a config with nothing of an existing user's in it, or no sound devices picked.
 pub fn due(cfg: &Config, first_run: bool, keys_found: bool) -> bool {
     if cfg.get(KEY).is_some() {
         return false;
     }
-    first_run || !upgrader(cfg, keys_found)
+    first_run || !upgrader(cfg, keys_found) || devices_unset(cfg)
 }
 
 /// Record how it went ("done" or "skipped"); "done" isn't undone by a later skip (a run from Settings closed early).
@@ -366,7 +379,7 @@ impl Pic {
     /// The picture for a page (the look page has its three themes instead).
     pub fn of(page: Page) -> Option<Pic> {
         match page {
-            Page::Look => None,
+            Page::Look | Page::Devices => None,
             Page::Guitar => Some(Pic::Guitar),
             Page::Latency => Some(Pic::Latency),
             Page::Widget => Some(Pic::Widget),
@@ -422,12 +435,36 @@ mod tests {
         let mut bare = Config::default();
         bare.set("theme", "midnight");
         assert!(due(&bare, false, false));
-        // upgrades: song folders, keys, a calibrated input, the old welcome or guitar setup
+        // devices still to pick: due, whatever else is there
         let mut c = Config::default();
+        c.set_library_dirs(&[PathBuf::from("D:/Songs")]);
+        assert!(due(&c, false, false));
+        c.set(
+            "audio",
+            serde_json::json!({"input": {"mode": "auto"}, "output": {"mode": "auto"}}),
+        );
+        assert!(devices_unset(&c) && due(&c, false, false));
+        let picked = |channel: Value| {
+            let d = serde_json::json!({"mode": "device", "backend": "Asio", "id": "F", "name": "F"});
+            serde_json::json!({"input": d, "output": d, "channel": channel})
+        };
+        c.set("audio", picked(Value::Null));
+        assert!(devices_unset(&c));
+        c.set(
+            "audio",
+            serde_json::json!({"input": {"mode": "off"}, "output": {"mode": "off"}}),
+        );
+        assert!(!devices_unset(&c)); // (no guitar and no sound is a choice)
+        let audio = picked(0.into());
+        // upgrades, their devices picked: song folders, keys, a calibrated input, the old welcome or guitar setup
+        let mut c = Config::default();
+        c.set("audio", audio.clone());
+        bare.set("audio", audio.clone());
         c.set_library_dirs(&[PathBuf::from("D:/Songs")]);
         assert!(!due(&c, false, false));
         assert!(!due(&bare, false, true)); // keys found
         let mut c = Config::default();
+        c.set("audio", audio.clone());
         c.set(
             "input_cal",
             serde_json::json!({"Asio:X": {"trim_db": 3.0, "peak_db": -15.0}}),
@@ -438,6 +475,7 @@ mod tests {
             ("guitar_setup", "dismissed".into()),
         ] {
             let mut c = Config::default();
+            c.set("audio", audio.clone());
             c.set(k, v);
             assert!(!due(&c, false, false), "{k}");
         }
@@ -457,11 +495,16 @@ mod tests {
 
     #[test]
     fn the_pages_go_in_order_back_and_skip() {
-        // three steps on every computer: songs, guitar, done (D230)
+        // the same steps on every computer: devices, songs, guitar, done
         let mut f = Flow::default();
-        assert_eq!(f.pages(), [Page::Folders, Page::Guitar, Page::Done]);
-        assert_eq!(f.page, Page::Folders);
+        assert_eq!(
+            f.pages(),
+            [Page::Devices, Page::Folders, Page::Guitar, Page::Done]
+        );
+        assert_eq!(f.page, Page::Devices);
         assert!(!f.back()); // nothing before the first
+        f.next();
+        assert_eq!((f.page, f.mark(Page::Devices)), (Page::Folders, Mark::Done));
         f.next();
         assert_eq!((f.page, f.mark(Page::Folders)), (Page::Guitar, Mark::Done));
         f.skip();
@@ -473,7 +516,7 @@ mod tests {
         assert!(f.back());
         f.skip(); // a skip doesn't undo a page that was done
         assert_eq!(f.mark(Page::Guitar), Mark::Done);
-        assert_eq!(f.place(), (2, 3));
+        assert_eq!(f.place(), (3, 4));
         for _ in 0..10 {
             f.next();
         }
@@ -627,7 +670,10 @@ mod tests {
         }
         assert!(total < 600_000, "the pictures are {total} bytes");
         for p in Page::ALL {
-            assert_eq!(Pic::of(p).is_none(), matches!(p, Page::Look | Page::Done));
+            assert_eq!(
+                Pic::of(p).is_none(),
+                matches!(p, Page::Devices | Page::Look | Page::Done)
+            );
         }
     }
 }

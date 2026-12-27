@@ -123,6 +123,12 @@ impl InputSide {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn set_for_test(&mut self, channel: i32, gain: f32) {
+        self.channel = channel;
+        self.input_gain = gain;
+    }
+
     fn apply_commands(&mut self) {
         while let Ok(cmd) = self.commands.pop() {
             match cmd {
@@ -202,7 +208,7 @@ impl InputSide {
         sh.last_in_ns.store(t0, Ordering::Relaxed);
         sh.in_channels.store(channels as u32, Ordering::Relaxed);
 
-        // meters per channel, and the guitar channel (or all of them mixed)
+        // meters per channel, and the guitar channel (or all of them mixed; or silence, with none chosen)
         let nmeter = channels.min(MAX_IN_CHANNELS);
         let mut blk_peaks = [0.0f32; MAX_IN_CHANNELS];
         let pick = if self.channel >= 0 && (self.channel as usize) < channels {
@@ -210,6 +216,7 @@ impl InputSide {
         } else {
             None
         };
+        let mix = self.channel == -1;
         for f in 0..frames {
             let frame = &data[f * channels..f * channels + channels];
             for (c, s) in frame.iter().take(nmeter).enumerate() {
@@ -217,6 +224,7 @@ impl InputSide {
             }
             self.mono[f] = match pick {
                 Some(c) => frame[c],
+                None if !mix => 0.0,
                 None => frame.iter().sum::<f32>() / channels as f32,
             };
         }
@@ -227,6 +235,7 @@ impl InputSide {
         // the interface clipping: the guitar's raw samples at full scale (before the DC blocker moves them)
         let raw = match pick {
             Some(c) if c < nmeter => blk_peaks[c],
+            _ if !mix => 0.0,
             _ => blk_peaks[..nmeter].iter().fold(0.0f32, |m, &p| m.max(p)),
         };
         if raw >= 0.999 {

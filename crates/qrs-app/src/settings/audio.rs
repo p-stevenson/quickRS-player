@@ -1,17 +1,16 @@
 //! The Sound page (P35.3-P35.6, D92; the Audio page before), designed fresh on `qrs_audio::devices` (the Python
 //! app's page listed device names): the guided setup's status; [the instrument on this input, a slot for bass
-//! mode]; the guitar input and the output, each the chosen device ("Automatic" or one you picked, whether it's
-//! running) with Change… for the list; the guitar's channel, with a meter on each choice (found by itself from the
-//! first clear notes); a line on hearing yourself (a song's Controls hold it, P54.5); the input level (Check level,
-//! the kind of input, the trim folded); folded under Advanced, the RS2014 setup it starts from and every device. Low-latency output and
+//! mode]; the guitar input and the output, each the chosen device (whether it's
+//! running) with Change… for the list, picked by hand; the guitar's channel, with a meter on each choice; a line on hearing yourself (a song's Controls hold it, P54.5); the input level (Check level,
+//! the kind of input, the trim folded); folded under Advanced, every device. Low-latency output and
 //! the buffer are Timing's (timing.rs), the note widget Display's card (widget.rs). Every change is saved as
 //! config.json "audio" (`AudioPrefs`) and the device manager re-plans the route. Whole pixels, as the Python app's pages.
 
 use eframe::egui;
 use egui::{Align2, Rect, Ui, pos2, vec2};
-use qrs_audio::backend::Backend;
+use qrs_audio::backend::{Backend, DeviceInfo};
+use qrs_audio::devices::DevicePref;
 use qrs_audio::devices::rank::{self, InputKind, RankedInput};
-use qrs_audio::devices::{self, DevicePref};
 use qrs_audio::{Audio, AudioPrefs, Choice};
 use qrs_ui::knobs;
 use qrs_ui::paint;
@@ -33,7 +32,7 @@ pub(super) struct Row {
 
 /// How a device's sound goes, in plain words (P54.8, D232): ASIO talks to the device directly, Windows' shared
 /// sound mixes it with every other program's.
-fn way_note(d: &qrs_audio::backend::DeviceInfo) -> &'static str {
+fn way_note(d: &DeviceInfo) -> &'static str {
     match d.id.backend {
         Backend::Asio => "ASIO: lowest delay",
         Backend::Wasapi => "Windows shared",
@@ -59,7 +58,7 @@ fn kind_note(r: &RankedInput) -> String {
 }
 
 /// An output's note: how its sound goes, and whether it's the computer's default.
-fn out_note(d: &qrs_audio::backend::DeviceInfo) -> String {
+fn out_note(d: &DeviceInfo) -> String {
     match (way_note(d), d.is_default_output && d.id.backend != Backend::Asio) {
         (way, true) if !way.is_empty() => format!("{way}, the default"),
         (_, true) => "the default".into(),
@@ -67,63 +66,23 @@ fn out_note(d: &qrs_audio::backend::DeviceInfo) -> String {
     }
 }
 
-/// Automatic, the inputs best first (no test devices; virtual ones only when chosen), a chosen device that isn't
-/// connected, and no input. Returns the rows and the current one.
+/// The inputs, the likeliest guitar inputs first (no test devices; virtual ones only when chosen), a chosen device
+/// that isn't connected, and no input. Returns the rows and the current one (none: not chosen yet).
 pub(super) fn input_rows(audio: &Audio, prefs: &AudioPrefs) -> (Vec<Row>, Option<usize>) {
-    let devices = audio.devices();
-    let rs = audio.rs_setup();
-    let auto = devices::plan(
-        &AudioPrefs {
-            input: Choice::Auto,
-            ..prefs.clone()
-        },
-        &devices,
-        rs.as_ref(),
-    );
-    let chosen = match &prefs.input {
-        Choice::Device(p) => Some(p.clone()),
-        _ => None,
-    };
-    let mut rows = vec![Row {
-        label: "Automatic".into(),
-        note: auto
-            .input
-            .map(|i| i.device.label())
-            .unwrap_or_else(|| "nothing plugged in".into()),
-        choice: Choice::Auto,
-    }];
-    for r in rank::rank_inputs(&devices, rs.as_ref())
-        .into_iter()
+    let ranked = rank::rank_inputs(&audio.devices());
+    let mut rows: Vec<Row> = ranked
+        .iter()
         .filter(|r| r.kind != InputKind::Test)
-        .filter(|r| {
-            r.kind != InputKind::Virtual || chosen.as_ref().is_some_and(|p| same_device(p, &r.device))
-        })
-        .take(6)
-    {
-        rows.push(Row {
-            label: r.device.label(),
-            note: kind_note(&r),
-            choice: Choice::Device(DevicePref::of(&r.device)),
-        });
-    }
-    let mut current = match &prefs.input {
-        Choice::Auto => Some(0),
-        _ => None,
-    };
-    if let Some(p) = &chosen {
-        current = rows.iter().position(|row| match &row.choice {
-            Choice::Device(d) => d.backend == p.backend && (d.id == p.id || d.name == p.name),
-            _ => false,
-        });
-        if current.is_none() {
-            rows.push(Row {
-                label: p.name.clone(),
-                note: "not connected".into(),
-                choice: Choice::Device(p.clone()),
-            });
-            current = Some(rows.len() - 1);
-        }
-    }
+        .filter(|r| r.kind != InputKind::Virtual || is_choice(&prefs.input, &r.device))
+        .take(SHORT_LIST)
+        .map(|r| row(&r.device, kind_note(r)))
+        .collect();
+    let mut current = chosen_row(&mut rows, &prefs.input, || {
+        ranked
+            .iter()
+            .find(|r| is_choice(&prefs.input, &r.device))
+            .map(|r| row(&r.device, kind_note(r)))
+    });
     rows.push(Row {
         label: "No input".into(),
         note: String::new(),
@@ -135,60 +94,77 @@ pub(super) fn input_rows(audio: &Audio, prefs: &AudioPrefs) -> (Vec<Row>, Option
     (rows, current)
 }
 
-/// Automatic (the guitar's interface when it has an output, D232; else the system's default output, followed when
-/// it changes), then the outputs.
+/// The outputs, the guitar input's own device first (the lowest delay, and the only ASIO driver that can run with
+/// it), then ASIO, then the rest as listed. Returns the rows and the current one (none: not chosen yet).
 pub(super) fn output_rows(audio: &Audio, prefs: &AudioPrefs) -> (Vec<Row>, Option<usize>) {
-    let outs = audio.outputs();
-    let chosen = match &prefs.output {
-        Choice::Device(p) => Some(p.clone()),
-        _ => None,
-    };
-    // (what Automatic plays on: as picked now, it follows the interface)
-    let auto = devices::plan(
-        &AudioPrefs {
-            output: Choice::Auto,
-            output_follows_input: true,
-            ..prefs.clone()
-        },
-        &audio.devices(),
-        audio.rs_setup().as_ref(),
-    );
-    let mut rows = vec![Row {
-        label: "Automatic".into(),
-        note: auto.output.map(|d| d.label()).unwrap_or_default(),
-        choice: Choice::Auto,
-    }];
-    for d in outs
+    let mut outs = audio.outputs();
+    order_outputs(&mut outs, &prefs.input);
+    let mut rows: Vec<Row> = outs
         .iter()
-        .filter(|d| !matches!(d.id.backend, Backend::Null | Backend::System))
-        .filter(|d| !rank::is_virtual(d) || chosen.as_ref().is_some_and(|p| same_device(p, d)))
-        .take(6)
-    {
-        rows.push(Row {
-            label: d.label(),
-            note: out_note(d),
-            choice: Choice::Device(DevicePref::of(d)),
-        });
-    }
-    let mut current = match &prefs.output {
-        Choice::Auto => Some(0),
-        _ => None,
-    };
-    if let Some(p) = &chosen {
-        current = rows.iter().position(|row| match &row.choice {
-            Choice::Device(d) => d.backend == p.backend && (d.id == p.id || d.name == p.name),
-            _ => false,
-        });
-        if current.is_none() {
-            rows.push(Row {
-                label: p.name.clone(),
-                note: "not connected".into(),
-                choice: Choice::Device(p.clone()),
-            });
-            current = Some(rows.len() - 1);
-        }
-    }
+        .filter(|d| listed_output(d))
+        .filter(|d| !rank::is_virtual(d) || is_choice(&prefs.output, d))
+        .take(SHORT_LIST)
+        .map(|d| row(d, out_note(d)))
+        .collect();
+    let current = chosen_row(&mut rows, &prefs.output, || {
+        outs.iter()
+            .find(|d| is_choice(&prefs.output, d))
+            .map(|d| row(d, out_note(d)))
+    });
     (rows, current)
+}
+
+/// How many devices the short lists show (Settings' All devices has every one).
+const SHORT_LIST: usize = 7;
+
+fn order_outputs(outs: &mut [DeviceInfo], input: &Choice) {
+    outs.sort_by_key(|d| match d.id.backend {
+        _ if is_choice(input, d) => 0,
+        Backend::Asio => 1,
+        _ => 2,
+    });
+}
+
+/// (Windows lists its own devices; elsewhere they are the System ones.)
+fn listed_output(d: &DeviceInfo) -> bool {
+    d.id.backend != Backend::Null && (d.id.backend != Backend::System || cfg!(not(windows)))
+}
+
+/// Whether the device chosen has a single input channel.
+fn one_channel(audio: &Audio, c: &Choice) -> bool {
+    audio
+        .devices()
+        .iter()
+        .any(|d| d.input_channels == 1 && is_choice(c, d))
+}
+
+fn is_choice(c: &Choice, d: &DeviceInfo) -> bool {
+    matches!(c, Choice::Device(p) if same_device(p, d))
+}
+
+fn row(d: &DeviceInfo, note: String) -> Row {
+    Row {
+        label: d.label(),
+        note,
+        choice: Choice::Device(DevicePref::of(d)),
+    }
+}
+
+/// The chosen device's row; one the list left out is added to it (`full`: its row when it's connected).
+fn chosen_row(rows: &mut Vec<Row>, choice: &Choice, full: impl Fn() -> Option<Row>) -> Option<usize> {
+    let Choice::Device(p) = choice else { return None };
+    let found = rows.iter().position(|row| match &row.choice {
+        Choice::Device(d) => d.backend == p.backend && (d.id == p.id || d.name == p.name),
+        _ => false,
+    });
+    found.or_else(|| {
+        rows.push(full().unwrap_or_else(|| Row {
+            label: p.name.clone(),
+            note: "not connected".into(),
+            choice: choice.clone(),
+        }));
+        Some(rows.len() - 1)
+    })
 }
 
 /// Sound's All devices fold (P35.6): every input (`input`) or output, virtual ones too, with the one chosen; the
@@ -200,8 +176,7 @@ pub(super) fn rows_all(audio: &Audio, prefs: &AudioPrefs, input: bool) -> (Vec<R
     };
     let mut rows = Vec::new();
     if input {
-        let rs = audio.rs_setup();
-        for r in rank::rank_inputs(&audio.devices(), rs.as_ref())
+        for r in rank::rank_inputs(&audio.devices())
             .into_iter()
             .filter(|r| r.kind != InputKind::Test)
         {
@@ -212,11 +187,7 @@ pub(super) fn rows_all(audio: &Audio, prefs: &AudioPrefs, input: bool) -> (Vec<R
             });
         }
     } else {
-        for d in audio
-            .outputs()
-            .iter()
-            .filter(|d| !matches!(d.id.backend, Backend::Null | Backend::System))
-        {
+        for d in audio.outputs().iter().filter(|d| listed_output(d)) {
             rows.push(Row {
                 label: d.label(),
                 note: if rank::is_virtual(d) {
@@ -302,8 +273,10 @@ pub(super) fn device_status(st: &AppState, audio: &Audio, input: bool) -> (Optio
             (None, "Silent mode: no sound device is opened".to_string())
         } else if let Some(err) = &status.input_error {
             (Some(false), err.clone())
-        } else if let Some(n) = plan.notes.iter().find(|n| !n.contains("output")) {
+        } else if let Some(n) = &plan.input_note {
             (Some(false), n.clone())
+        } else if plan.needs_channel() {
+            (None, "Now pick the channel your guitar is on".into())
         } else if let Some(i) = &status.input {
             (
                 Some(true),
@@ -318,13 +291,16 @@ pub(super) fn device_status(st: &AppState, audio: &Audio, input: bool) -> (Optio
         } else if audio.prefs().input == Choice::Off {
             (None, "No input: nothing is scored".into())
         } else {
-            (None, "Plug your guitar in: it's picked up by itself".to_string())
+            (
+                None,
+                "Not chosen yet: pick what your guitar is plugged into".to_string(),
+            )
         }
     } else if silent {
         (None, "Silent mode: the song plays on a timer".to_string())
     } else if let Some(err) = &status.output_error {
         (Some(false), err.clone())
-    } else if let Some(n) = plan.notes.iter().find(|n| n.contains("output")) {
+    } else if let Some(n) = &plan.output_note {
         (Some(false), n.clone())
     } else if let Some(o) = &status.output
         && !status.silent_output
@@ -332,6 +308,11 @@ pub(super) fn device_status(st: &AppState, audio: &Audio, input: bool) -> (Optio
         (
             Some(true),
             format!("Playing on {}  ·  {}  ·  {}", o.device_name, o.mode, khz(o.rate)),
+        )
+    } else if audio.prefs().output == Choice::Unset {
+        (
+            None,
+            "Not chosen yet: songs play silently until you pick one".into(),
         )
     } else {
         (None, "No sound device: the song plays silently".into())
@@ -383,8 +364,8 @@ impl SettingsView {
         2.0 * px(8.0) + n * px(row_h) + (n - 1.0).max(0.0) * px(4.0)
     }
 
-    /// The guitar's channel: a choice for each (Auto, each channel, all mixed), a meter on each, and a line on how
-    /// it's found. Returns the y under it.
+    /// The guitar's channel: a choice for each (and, on a two-channel input, both mixed), a meter on each, and a
+    /// line on how to choose. Returns the y under it.
     pub(super) fn draw_channel(&mut self, ui: &Ui, st: &AppState, x: f32, y: f32, w: f32) -> f32 {
         let Some(audio) = &st.audio else { return y };
         let p = ui.painter().clone();
@@ -393,39 +374,44 @@ impl SettingsView {
         let status = audio.engine.status();
         let meters = audio.engine.meters();
         let silent = st.audio_mode == AudioMode::Silent;
-        let n_ch = status
+        // (the device's own count: on one ASIO driver for both, the stream's is the output's)
+        let n_ch = plan
             .input
             .as_ref()
-            .map(|i| i.channels as usize)
-            .or_else(|| plan.input.as_ref().map(|i| i.device.input_channels as usize))
+            .map(|i| i.device.input_channels as usize)
+            .or_else(|| status.input.as_ref().map(|i| i.channels as usize))
             .unwrap_or(2)
-            .clamp(1, 4);
+            .clamp(1, 8);
         // (label, prefs.channel) for each choice
         let mut opts: Vec<(String, Option<i32>)> = Vec::new();
         if n_ch == 1 {
             opts.push(("Channel 1".into(), Some(0)));
         } else {
-            opts.push(("Auto".into(), None));
             for c in 0..n_ch {
                 opts.push((
                     if n_ch == 2 {
                         format!("Channel {}", c + 1)
+                    } else if n_ch > 5 {
+                        format!("{}", c + 1)
                     } else {
                         format!("In {}", c + 1)
                     },
                     Some(c as i32),
                 ));
             }
-            opts.push((if n_ch == 2 { "Both mixed" } else { "All" }.into(), Some(-1)));
+            // (no mix of more: an interface's loopback channels would be in it, and howl)
+            if n_ch == 2 {
+                opts.push(("Both mixed".into(), Some(-1)));
+            }
         }
         let sel = if n_ch == 1 {
-            0
+            Some(0)
         } else {
-            opts.iter().position(|o| o.1 == prefs.channel).unwrap_or(0)
+            opts.iter().position(|o| o.1 == prefs.channel)
         };
         let seg = Rect::from_min_size(pos2(x, y), vec2(w, px(64.0) + 2.0 * px(6.0)));
         let labels: Vec<&str> = opts.iter().map(|o| o.0.as_str()).collect();
-        let mut so = Segmented::new(&labels, Some(sel));
+        let mut so = Segmented::new(&labels, sel);
         so.size = if opts.len() > 3 { 13.0 } else { 14.0 };
         so.gap = 6.0;
         so.extra = true;
@@ -433,11 +419,9 @@ impl SettingsView {
         let (rects, clicked) = widgets::segmented(ui, seg, "set-inch", &so);
         if let Some(i) = clicked
             && n_ch > 1
+            && let Some(c) = opts[i].1
         {
-            self.acts.push(match opts[i].1 {
-                None => "ch:auto".into(),
-                Some(c) => format!("ch:{c}"),
-            });
+            self.acts.push(format!("ch:{c}"));
         }
         let live = status.input.is_some() && !silent;
         let all_peak = meters.channels[..meters.channel_count.min(meters.channels.len())]
@@ -464,17 +448,15 @@ impl SettingsView {
         let route_ch = plan.route.input.as_ref().map(|i| i.channel);
         let hint = match (route_ch, prefs.channel) {
             (None, _) => "Pick an input above to set its channel.".to_string(),
-            (Some(_), Some(_)) | (Some(_), None) if n_ch == 1 => {
-                "Your input has one channel: that's the guitar.".to_string()
+            (Some(_), _) if n_ch == 1 => "Your input has one channel: that's the guitar.".to_string(),
+            (Some(qrs_audio::rt::NO_CHANNEL), _) => {
+                "Pluck a string and pick the channel whose meter moves. Nothing is heard until you do."
+                    .to_string()
             }
-            (Some(_), Some(_)) => {
-                "RS-style cables and most interfaces put the guitar on channel 1.".to_string()
+            (Some(-1), _) => {
+                "Both channels are heard. If it feeds back, pick the guitar's own channel.".into()
             }
-            (Some(_), None) if !plan.channel_fixed => {
-                "Pluck a string: the channel your guitar is on is found by itself.".to_string()
-            }
-            (Some(-1), None) => "Listening to every channel mixed.".into(),
-            (Some(c), None) => format!("Your guitar is on channel {}: found by itself.", c + 1),
+            (Some(_), _) => "RS-style cables and most interfaces put the guitar on channel 1.".to_string(),
         };
         caption_lines(&p, &hint, x, seg.max.y + px(14.0), w, 13.0, 2)
     }
@@ -651,7 +633,7 @@ impl SettingsView {
         // the input level: the meter, Check level, what kind of input; the trim folded
         y = self.draw_input_level(ui, st, body, y) + gap;
 
-        // advanced, folded: the RS2014 setup, every device
+        // advanced, folded: every device
         text::caps(
             &p,
             "ADVANCED",
@@ -662,7 +644,6 @@ impl SettingsView {
             None,
         );
         y += Self::h_heading(&ctx);
-        y = self.draw_rs_fold(ui, st, body, y) + px(12.0);
         self.draw_all_devices_fold(ui, st, body, y)
     }
 
@@ -743,9 +724,8 @@ impl SettingsView {
             let row = Rect::from_min_size(pos2(x, yy), vec2(wd, chosen_h));
             paint::inset(&p, row, Some(16.0), 3.0, paint::Fill::Base);
             let label = match cur.and_then(|i| rows_.get(i)) {
-                Some(r) if r.choice == Choice::Auto && !r.note.is_empty() => format!("Automatic: {}", r.note),
                 Some(r) => r.label.clone(),
-                None => "Automatic".into(),
+                None => "Not chosen yet".into(),
             };
             let blabel = if open { "Close" } else { "Change\u{2026}" };
             let bw = widgets::button_width(&ctx, blabel, "", 14.0, false).max(px(104.0));
@@ -843,7 +823,7 @@ impl SettingsView {
                         "Audio glitches: {glitches} since quickRS started (the sound wasn't made in time); a bigger buffer helps."
                     )
                 } else {
-                    "A device that comes back is picked again by itself; Automatic follows the system's default."
+                    "Unplugged, the song keeps time in silence until this device is back: no other takes its place."
                         .into()
                 };
                 caption_lines(&p, &words, x, yy + px(14.0), wd, 13.0, 2);
@@ -877,68 +857,6 @@ impl SettingsView {
             12.0,
             2,
         )
-    }
-
-    /// The RS2014 setup, folded: what was found, and the switch to start from it.
-    fn draw_rs_fold(&mut self, ui: &mut Ui, st: &mut AppState, body: Rect, y: f32) -> f32 {
-        let Some(audio) = &st.audio else { return y };
-        let prefs = audio.prefs();
-        let rs_setup = audio.rs_setup();
-        let setup = match &rs_setup {
-            Some(r) => {
-                let mut parts = Vec::new();
-                if let Some(a) = r.rs_asio.as_ref().filter(|a| a.enable_asio) {
-                    if let Some((drv, ch_)) = a.inputs.first() {
-                        parts.push(format!("RS_ASIO: {drv}, channel {}", ch_ + 1));
-                    }
-                    if let Some(b) = a.custom_buffer.filter(|_| a.buffer_mode == "custom") {
-                        parts.push(format!("buffer {b}"));
-                    }
-                } else {
-                    parts.push(format!("input channel {}", r.mono_channel + 1));
-                }
-                if r.exclusive_mode {
-                    parts.push("low-latency output".into());
-                }
-                parts.join("  \u{b7}  ")
-            }
-            None => "the devices and channel RS_ASIO and Rocksmith.ini use, when they're found".into(),
-        };
-        let hint = match &rs_setup {
-            Some(r) => format!(
-                "{}  \u{b7}  found in {}",
-                if prefs.use_rs_setup {
-                    "started from"
-                } else {
-                    "not used"
-                },
-                r.folder.display()
-            ),
-            None => "not found next to your songs or in Steam".into(),
-        };
-        let (h, open) = self.fold(ui, body.min.x, y, body.width(), "rs_setup", "RS2014 setup", &hint);
-        if !prefs.use_rs_setup {
-            Self::changed_dot(ui.painter(), pos2(body.max.x - px(18.0), y + snap(h / 2.0)));
-        }
-        let mut y = y + h;
-        if open {
-            let x = body.min.x + px(42.0);
-            y += px(12.0);
-            y += self.switch_row(
-                ui,
-                x,
-                y,
-                body.max.x - x - px(16.0),
-                "Start on my RS setup",
-                &setup,
-                prefs.use_rs_setup,
-                "rs_setup",
-                "md",
-                "",
-                700,
-            );
-        }
-        y
     }
 
     /// Every device, folded: Look for devices, and the whole lists (a device that isn't plugged in, a virtual one).
@@ -1497,27 +1415,23 @@ impl SettingsView {
                     "dev_output"
                 });
                 let what = match &choice {
-                    Choice::Auto => "automatic".to_string(),
+                    Choice::Unset => "not chosen".to_string(),
                     Choice::Off => "none".into(),
                     Choice::Device(d) => d.name.clone(),
                 };
                 if verb == "input" {
                     if prefs.input != choice {
-                        prefs.channel = None; // a new device: find its channel again
+                        // a new device: its channel is to pick again (with only one, there's nothing to pick)
+                        prefs.channel = one_channel(audio, &choice).then_some(0);
                     }
                     prefs.input = choice;
                     self.say(format!("Guitar input: {what}"));
                 } else {
-                    // (Automatic picked: it follows the guitar's interface from now on, D232)
-                    if choice == Choice::Auto {
-                        prefs.output_follows_input = true;
-                    }
                     prefs.output = choice;
                     self.say(format!("Output: {what}"));
                 }
             }
             "ch" => prefs.channel = arg.parse().ok(),
-            "rs_setup" => prefs.use_rs_setup = !prefs.use_rs_setup,
             "devrescan" => {
                 audio.rescan();
                 self.say("Looking for sound devices…");
@@ -1535,6 +1449,54 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn out(backend: Backend, name: &str) -> DeviceInfo {
+        DeviceInfo {
+            id: qrs_audio::backend::DeviceId {
+                backend,
+                id: name.into(),
+            },
+            name: name.into(),
+            input_channels: 2,
+            output_channels: 2,
+            input_channel_names: vec![],
+            default_rate: 48000,
+            is_default_input: false,
+            is_default_output: false,
+            hardware: Default::default(),
+        }
+    }
+
+    /// The guitar's own interface is at the top of the outputs, however many Windows lists before it.
+    #[test]
+    fn the_input_s_own_device_is_the_first_output() {
+        let mut outs: Vec<DeviceInfo> = (0..9)
+            .map(|i| out(Backend::Wasapi, &format!("Speakers {i}")))
+            .collect();
+        outs.push(out(Backend::Asio, "Rocksmith Audio Bridge ASIO"));
+        outs.push(out(Backend::Asio, "Focusrite USB ASIO"));
+        let focusrite = Choice::Device(DevicePref::of(&outs[10]));
+        order_outputs(&mut outs, &focusrite);
+        let names: Vec<&str> = outs.iter().take(3).map(|d| d.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Focusrite USB ASIO", "Rocksmith Audio Bridge ASIO", "Speakers 0"]
+        );
+    }
+
+    #[test]
+    fn a_chosen_device_that_isnt_listed_is_added_and_none_is_marked_before_a_choice() {
+        let d = out(Backend::Wasapi, "Speakers");
+        let mut rows = vec![row(&d, String::new())];
+        assert_eq!(chosen_row(&mut rows, &Choice::Unset, || None), None);
+        assert_eq!(
+            chosen_row(&mut rows, &Choice::Device(DevicePref::of(&d)), || None),
+            Some(0)
+        );
+        let gone = Choice::Device(DevicePref::of(&out(Backend::Asio, "Focusrite USB ASIO")));
+        assert_eq!(chosen_row(&mut rows, &gone, || None), Some(1));
+        assert_eq!(rows[1].note, "not connected");
+    }
 
     #[test]
     fn a_chosen_device_s_status_leaves_its_name_out() {
