@@ -12,6 +12,7 @@ rust-version = "1.95"
 
 [dependencies]
 qrs-formats = { path = "../../crates/qrs-formats" }
+qrs-analysis = { path = "../../crates/qrs-analysis" }
 qrs-library = { path = "../../crates/qrs-library" }
 qrs-audio = { path = "../../crates/qrs-audio" }
 tauri = { version = "2.13", features = [] }

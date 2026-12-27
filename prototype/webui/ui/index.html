@@ -30,6 +30,7 @@
           <h2>Sound</h2>
           <label class="line">Output <select id="output"></select></label>
           <label class="line">Input <select id="input"></select></label>
+          <label class="line">Guitar channel <select id="channel"></select></label>
           <label class="line">Song volume <input class="volume" type="range" min="0" max="100" value="80" /></label>
           <div class="line tall">
             <label class="spread">Play head timing <output id="picture-says" class="mono">0 ms</output>
@@ -109,6 +110,18 @@
           <div id="shape-now"></div>
           <div id="shape-next"></div>
         </details>
+        <details id="score" open>
+          <summary>Score <span id="score-best" class="quiet mono"></span></summary>
+          <p id="score-off" class="quiet"></p>
+          <div id="score-on" hidden>
+            <p class="score-line"><b id="accuracy">–</b> <span class="quiet">streak <b id="streak">0</b></span></p>
+            <div id="score-bar" aria-hidden="true"><span class="hit"></span><span class="off"></span><span class="missed"></span></div>
+            <p class="score-line counts quiet">
+              <span><b id="n-hit">0</b> hit</span><span><b id="n-off">0</b> early/late</span><span><b id="n-missed">0</b> missed</span>
+            </p>
+            <p id="last-pass" class="quiet" hidden></p>
+          </div>
+        </details>
         <details id="notes" open>
           <summary>Note and neck</summary>
           <p id="note-says"><b id="note-now"></b> <span id="note-where"></span> <span class="quiet">then <b id="note-next"></b></span></p>
@@ -140,6 +153,7 @@
             </select>
           </div>
           <span class="space"></span>
+          <span id="input-level" class="quiet">Input <span class="meter" role="img" aria-label="Guitar level"><span></span></span></span>
           <label id="song-volume" class="quiet">Song <input class="volume" type="range" min="0" max="100" value="80" /></label>
         </div>
       </footer>

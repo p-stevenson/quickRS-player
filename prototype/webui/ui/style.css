@@ -129,6 +129,9 @@ body.no-side aside { display: none; }
 #rows text.bg { stroke: var(--page); stroke-width: 6px; stroke-linejoin: round; }
 #rows g.here text.bg { stroke: var(--lit); }
 #rows text.lit { fill: var(--acc); }
+#rows text.hit { fill: var(--hit); }
+#rows text.off { fill: var(--late); text-decoration: underline; }
+#rows text.missed { fill: var(--bad); text-decoration: line-through; }
 #rows text:is(.number, .chord, .section) { text-anchor: start; }
 #rows text.string { font-size: 12.5px; font-weight: 500; fill: var(--muted); }
 #rows text.number { font-family: "JetBrains Mono", monospace; font-size: 12.5px; font-weight: 400; fill: var(--muted); }
@@ -169,6 +172,19 @@ summary > span { margin-left: auto; font-weight: 400; }
 .diagram text { text-anchor: middle; dominant-baseline: central; font-size: 6px; font-weight: 700; fill: var(--accink); }
 .diagram text.from { font-size: 8px; font-weight: 600; fill: var(--muted); }
 #shape-next .dot { fill: var(--ink); }
+.score-line { display: flex; align-items: baseline; justify-content: space-between; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.score-line b { color: var(--ink); font-weight: 600; }
+#accuracy { font-size: 26px; font-weight: 700; line-height: 1.1; }
+#score-bar { display: flex; gap: 1px; height: 6px; margin: 9px 0; border-radius: 3px; overflow: hidden; background: var(--edge); }
+#score-bar span { flex: 0 0 0; }
+#score-bar .hit { background: var(--hit); }
+#score-bar .off { background: var(--late); }
+#score-bar .missed { background: var(--bad); }
+.counts { font-size: 13px; }
+#n-hit { color: var(--hit); }
+#n-off { color: var(--late); }
+#n-missed { color: var(--bad); }
+#last-pass { margin-top: 8px; font-size: 13px; }
 #note-says { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; white-space: nowrap; overflow: hidden; }
 #note-now { font-size: 26px; font-weight: 700; line-height: 1.1; }
 #note-says .quiet { margin-left: auto; }
@@ -208,6 +224,10 @@ footer { grid-column: 1 / -1; background: var(--chrome); border-top: 1px solid v
 #speed { min-width: 108px; padding: 0 4px; font-weight: 400; }
 #speed .mono { font-size: 13.5px; }
 #loop[aria-pressed="true"] { background: var(--acc); color: var(--accink); font-weight: 600; }
+#input-level { display: flex; align-items: center; gap: 10px; }
+.meter { width: 100px; height: 5px; border-radius: 2px; overflow: hidden; background: var(--edge); }
+.meter span { display: block; height: 5px; background: var(--acc); transform-origin: left; transform: scaleX(0); }
+.meter.loud span { background: var(--bad); }
 #song-volume { display: flex; align-items: center; gap: 10px; }
 #song-volume input { width: 130px; }
 #notice { position: fixed; bottom: 130px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: 70vw; padding: 10px 16px; border: 1px solid var(--edge); border-radius: 8px; background: var(--menu); box-shadow: 0 10px 30px rgb(0 0 0 / 40%); }

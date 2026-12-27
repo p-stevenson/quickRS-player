@@ -7,20 +7,25 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use qrs_analysis::Pluck;
+use qrs_analysis::detect::Live;
 use qrs_audio::clock::now_ns;
 use qrs_audio::decode::{SongBuffer, decode_song};
+use qrs_audio::rt::NO_CHANNEL;
 use qrs_audio::stems::StemSet;
 use qrs_audio::stretch::StretchJob;
 use qrs_audio::{Audio, AudioPrefs, Choice, DevicePref, Engine};
-use qrs_formats::{Keys, Package};
+use qrs_formats::{Arrangement, Keys, Package};
 use qrs_library::art::ArtCache;
 use qrs_library::paths::DataDir;
 use qrs_library::scan::{PartEntry, SongEntry};
+use qrs_library::userdata::UserData;
 use qrs_library::{Config, Library, Prefer, group};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 
 use crate::chart::{self, ChartView};
+use crate::guitar::{Done, Heard, Move, Now, Score, Tally};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
 
 /// What's played before the loop's start on each turn.
@@ -63,6 +68,31 @@ const TICK: Duration = Duration::from_millis(4);
 const SEND_MOVING: Duration = Duration::from_millis(50);
 const SEND_STILL: Duration = Duration::from_millis(500);
 
+/// How often what's played is looked at, and how often the page hears the guitar's level.
+const LISTEN: Duration = Duration::from_millis(8);
+const SEND_LEVEL: Duration = Duration::from_millis(66);
+/// The quietest pluck counted (RMS) on an input quickRS hasn't been calibrated for.
+const PLUCK_FLOOR: f64 = 0.004;
+
+/// What the page is told about the guitar, as it changes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Playing {
+    /// "none" (no input), "channel" (none picked on it) or "on".
+    pub input: &'static str,
+    /// The guitar's peak, 0..1.
+    pub level: f32,
+    /// Counts up with each song opened: marks from before belong to another chart.
+    pub chart: u64,
+    /// The groups whose mark changed: 0 none, 1 hit, 2 late, 3 early, 4 missed.
+    pub marks: Vec<(usize, u8)>,
+    pub tally: Tally,
+    /// 0..1.
+    pub accuracy: Option<f64>,
+    /// The loop pass before this one's, and the best whole run's at full speed.
+    pub last_pass: Option<f64>,
+    pub best: Option<f64>,
+}
+
 /// The song's clock, as the page is sent it: chart time `t` at engine time `ns`, going at `rate`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Update {
@@ -98,6 +128,8 @@ pub struct SongRow {
 pub struct DeviceRow {
     pub index: usize,
     pub label: String,
+    /// Its input channels.
+    pub channels: u16,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -107,6 +139,8 @@ pub struct AudioView {
     pub outputs: Vec<DeviceRow>,
     pub input: Option<usize>,
     pub output: Option<usize>,
+    /// The input's channel the guitar is on, from 0 (-1: both mixed).
+    pub channel: Option<i32>,
     /// The song's volume, 0..1.
     pub volume: f32,
     /// What's playing now, or why nothing is.
@@ -126,6 +160,13 @@ struct Play {
     stretch: Option<StretchJob>,
     speed: f64,
     channel: Option<Channel<Update>>,
+    /// Where the song went, for the guitar's thread.
+    moves: Vec<Move>,
+    /// The page's channel for what's played; `greet`: it hasn't had everything yet.
+    playing: Option<Channel<Playing>>,
+    greet: bool,
+    /// Counts the songs opened.
+    charts: u64,
     sent: Option<(Instant, Update)>,
     track: Track,
 }
@@ -139,9 +180,14 @@ pub struct Session {
     library: Arc<Library>,
     play: Mutex<Play>,
     steady: Mutex<Steady>,
+    /// What the page was last told of the guitar, with every mark (the tests look here).
+    #[cfg(test)]
+    shown: Mutex<(Playing, Vec<u8>, u64)>,
     log: PathBuf,
     /// Seconds the chart runs behind the sound (quickRS's sync setting) and the picture ahead of it (its Screen one).
     offset: f64,
+    /// Seconds added to each pluck's time (quickRS's guitar timing).
+    input_offset: f64,
     /// `config.json`'s, as quickRS's timing tool sets it; the page can change it.
     display_offset: Mutex<f64>,
 }
@@ -211,6 +257,7 @@ impl Session {
             audio,
             engine,
             offset: config.f64("av_offset", 0.0),
+            input_offset: config.f64("input_offset", 0.0),
             display_offset: Mutex::new(config.f64("display_offset", 0.0)),
             data,
             config: Mutex::new(config),
@@ -222,6 +269,8 @@ impl Session {
                 ..Default::default()
             }),
             steady: Default::default(),
+            #[cfg(test)]
+            shown: Default::default(),
             log: logs.join(format!("play-head-{secs}.csv")),
         });
         let weak = Arc::downgrade(&s);
@@ -229,6 +278,11 @@ impl Session {
             .name("webui-session".into())
             .spawn(move || run(weak))
             .expect("the session's thread");
+        let weak = Arc::downgrade(&s);
+        std::thread::Builder::new()
+            .name("webui-guitar".into())
+            .spawn(move || listen(weak))
+            .expect("the guitar's thread");
         s
     }
 
@@ -236,6 +290,12 @@ impl Session {
         let mut p = self.play.lock();
         p.channel = Some(channel);
         p.sent = None;
+    }
+
+    pub fn subscribe_playing(&self, channel: Channel<Playing>) {
+        let mut p = self.play.lock();
+        p.playing = Some(channel);
+        p.greet = true;
     }
 
     /// Which file plays when a song has both kinds, as quickRS picks it.
@@ -310,21 +370,27 @@ impl Session {
         self.audio.wait_ready(Duration::from_secs(20));
         self.engine.settle(Duration::from_secs(10));
         let rate = self.engine.rate();
-        let (view, song) = if path.is_empty() {
+        let (mut view, song, arr) = if path.is_empty() {
             let song = chart::test_audio(rate);
-            let view = ChartView::new(
-                &chart::test_song(),
-                chart::TEST_TITLE,
-                "",
-                "Lead",
-                song.duration(),
-            );
-            (view, song)
+            let arr = chart::test_song();
+            let view = ChartView::new(&arr, chart::TEST_TITLE, "", "Lead", song.duration());
+            (view, song, arr)
         } else {
             read_song(Path::new(path), song_key, part, &self.keys, rate)?
         };
+        let id = if path.is_empty() {
+            String::new()
+        } else {
+            qrs_library::userdata::song_id(Path::new(path), song_key)
+        };
+        let score = Score::new(&arr, id, view.part.clone());
+        view.link(&score.times());
         self.engine.pause();
         let mut p = self.play.lock();
+        p.charts += 1;
+        view.id = p.charts;
+        p.moves.clear();
+        p.moves.push(Move::Open(Box::new(score)));
         if let Some(j) = p.stretch.take() {
             j.cancel();
         }
@@ -346,6 +412,12 @@ impl Session {
 
     /// To chart time `t`.
     fn jump_to(&self, p: &mut Play, t: f64) {
+        p.moves.push(Move::To { t, wall: now_ns() });
+        self.place(p, t);
+    }
+
+    /// The jump itself; what's played hears of it as something else.
+    fn place(&self, p: &mut Play, t: f64) {
         self.engine.seek((t + self.offset).max(0.0));
         p.jump += 1;
         p.prev = None;
@@ -470,6 +542,7 @@ impl Session {
                 .map(|(index, d)| DeviceRow {
                     index,
                     label: d.label(),
+                    channels: d.input_channels,
                 })
                 .collect()
         };
@@ -503,6 +576,7 @@ impl Session {
             outputs: rows(false),
             input: find(&prefs.input, true),
             output: find(&prefs.output, false),
+            channel: prefs.channel,
             volume: self.engine.song_gain(),
             says,
             log: self.log.display().to_string(),
@@ -525,6 +599,16 @@ impl Session {
         }
         prefs.input = new_input;
         prefs.output = pick(output)?;
+        let mut c = self.config.lock();
+        c.set("audio", serde_json::to_value(&prefs).map_err(|e| e.to_string())?);
+        self.audio.set_prefs(prefs);
+        c.save().map_err(|e| format!("the choice couldn't be saved: {e}"))
+    }
+
+    /// The input's channel the guitar is on (-1: both of two, mixed).
+    pub fn set_channel(&self, channel: i32) -> Result<(), String> {
+        let mut prefs = self.audio.prefs();
+        prefs.channel = Some(channel);
         let mut c = self.config.lock();
         c.set("audio", serde_json::to_value(&prefs).map_err(|e| e.to_string())?);
         self.audio.set_prefs(prefs);
@@ -590,8 +674,9 @@ impl Session {
             heard
         } - self.offset;
         let turn = p.turn().filter(|&(start, end)| loop_due(end, start, p.prev, now));
-        if let Some((start, _)) = turn.filter(|_| playing) {
-            self.jump_to(&mut p, start);
+        if let Some((start, end)) = turn.filter(|_| playing) {
+            p.moves.push(Move::Turn { start, end });
+            self.place(&mut p, start);
         } else {
             p.prev = playing.then_some(now);
         }
@@ -645,8 +730,215 @@ impl Session {
         let mut p = self.play.lock();
         if e.playing() && e.finished() {
             e.pause();
-            self.jump_to(&mut p, e.duration() - self.offset);
+            p.moves.push(Move::End);
+            self.place(&mut p, e.duration() - self.offset);
         }
+    }
+}
+
+/// What the guitar's thread keeps between looks.
+#[derive(Default)]
+struct Ear {
+    score: Option<Box<Score>>,
+    chart: u64,
+    /// The input open now, if any: its delay (s), which calibration is on for it, and when that was last asked.
+    delay: Option<f64>,
+    device: String,
+    asked: Option<Instant>,
+    was_playing: bool,
+    marks: Vec<u8>,
+    best: Option<f64>,
+    sent: Playing,
+    level_at: Option<Instant>,
+}
+
+impl Session {
+    /// The input open now; as it changes, quickRS's calibration for it (how loud a pluck has to be).
+    fn ask_input(&self, ear: &mut Ear) {
+        if ear
+            .asked
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(500))
+        {
+            return;
+        }
+        ear.asked = Some(Instant::now());
+        let input = self.engine.status().input;
+        ear.delay = input.as_ref().map(|i| i.latency);
+        let device = input.map_or(String::new(), |i| {
+            format!("{:?}:{}", i.device.backend, i.device.id)
+        });
+        if device != ear.device {
+            let c = self.config.lock();
+            let set = c
+                .get("input_cal")
+                .and_then(|m| m.get(&device))
+                .and_then(|m| m.get("onset"));
+            let floor = set
+                .and_then(|v| v.as_f64())
+                .filter(|&v| v > 0.0)
+                .unwrap_or(PLUCK_FLOOR);
+            self.engine.set_onset_floor(floor as f32);
+            ear.device = device;
+        }
+    }
+
+    /// What was played since the last look.
+    fn hear(&self, ear: &mut Ear) {
+        let e = &self.engine;
+        self.ask_input(ear);
+        // (before the moves: a pluck found is never from after a move not yet known)
+        let heard: Vec<Heard> = e
+            .take_onsets()
+            .iter()
+            .filter_map(|o| {
+                Some(Heard {
+                    pluck: Pluck {
+                        index: o.index,
+                        song_time: o.song_time? - self.offset + self.input_offset,
+                    },
+                    wall: o.wall_ns,
+                })
+            })
+            .collect();
+        let (mut moves, t, playing, full_speed, range, channel, greet) = {
+            let mut p = self.play.lock();
+            (
+                std::mem::take(&mut p.moves),
+                e.position() - self.offset,
+                e.playing(),
+                (p.speed - 1.0).abs() < 1e-6,
+                p.range,
+                p.playing.clone(),
+                std::mem::take(&mut p.greet),
+            )
+        };
+        if let Some(i) = moves.iter().rposition(|m| matches!(m, Move::Open(_))) {
+            if let Move::Open(score) = moves.remove(i) {
+                ear.best = self.best(&score);
+                ear.score = Some(score);
+            }
+            moves.drain(..i);
+            ear.chart = self.play.lock().charts;
+            ear.marks.clear();
+        }
+        let meters = e.meters();
+        let input = match ear.delay {
+            None => "none",
+            Some(_) if e.channel() == NO_CHANNEL => "channel",
+            Some(_) => "on",
+        };
+        let live = ear.delay.filter(|_| input == "on").map(|delay| Live {
+            source: e.capture(),
+            level: meters.level,
+            latency: delay - self.input_offset,
+        });
+        let mut now = Playing {
+            input,
+            level: ear.sent.level,
+            chart: ear.chart,
+            best: ear.best,
+            ..Default::default()
+        };
+        if let Some(score) = &mut ear.score {
+            let at = Now {
+                t,
+                playing,
+                full_speed,
+                range,
+                live,
+                wall: now_ns() as f64 / 1e9,
+            };
+            let done = score.step(&moves, &heard, &at);
+            for d in &done {
+                match d {
+                    Done::Pass { tally, timing } => self.note_score("loop pass", tally, *timing, ear.delay),
+                    Done::Song { tally, whole } => {
+                        self.note_score("song's end", tally, score.timing(), ear.delay);
+                        if *whole {
+                            ear.best = self.keep_run(score, tally);
+                        }
+                    }
+                }
+            }
+            if done.is_empty() && ear.was_playing && !playing && score.tally().judged() > 0 {
+                self.note_score("paused", &score.tally(), score.timing(), ear.delay);
+            }
+            ear.marks.resize(score.marks().count(), 0);
+            for (i, m) in score.marks().enumerate() {
+                if ear.marks[i] != m || (greet && m != 0) {
+                    ear.marks[i] = m;
+                    now.marks.push((i, m));
+                }
+            }
+            now.tally = score.tally();
+            now.accuracy = now.tally.accuracy();
+            now.last_pass = score.last_pass;
+            now.best = ear.best;
+        }
+        ear.was_playing = playing;
+        if ear.level_at.is_none_or(|at| at.elapsed() >= SEND_LEVEL) {
+            ear.level_at = Some(Instant::now());
+            now.level = (meters.peak.clamp(0.0, 1.0) * 500.0).round() / 500.0;
+        }
+        #[cfg(test)]
+        {
+            let last = heard.last().map(|h| h.wall);
+            let mut s = self.shown.lock();
+            *s = (now.clone(), ear.marks.clone(), last.unwrap_or(s.2));
+        }
+        let mut same = ear.sent.clone();
+        same.marks.clear();
+        if greet || now != same {
+            ear.sent = now.clone();
+            if let Some(c) = channel {
+                let _ = c.send(now);
+            }
+        }
+    }
+
+    fn note_score(&self, what: &str, sum: &Tally, timing: Option<f64>, delay: Option<f64>) {
+        let ms = |v: Option<f64>| v.map_or("unknown".into(), |v| format!("{:+.0} ms", v * 1000.0));
+        self.note(&format!(
+            "{what} at {:.1} s: {} hit, {} early or late, {} missed; timing (middle) {}; input delay {}",
+            self.engine.position(),
+            sum.hit,
+            sum.off,
+            sum.missed,
+            ms(timing),
+            ms(delay),
+        ));
+    }
+
+    /// The part's best whole run, in this prototype's own userdata.json.
+    fn best(&self, score: &Score) -> Option<f64> {
+        if score.song.is_empty() {
+            return None;
+        }
+        let runs = UserData::load(self.data.userdata()).top(std::slice::from_ref(&score.song), &score.part);
+        runs.iter().filter_map(|r| r.acc).max_by(f64::total_cmp)
+    }
+
+    fn keep_run(&self, score: &Score, sum: &Tally) -> Option<f64> {
+        if !score.song.is_empty() {
+            let mut data = UserData::load(self.data.userdata());
+            data.completed(
+                &score.song,
+                &score.part,
+                score.points() as i64,
+                sum.accuracy().unwrap_or(0.0),
+                1.0,
+            );
+        }
+        self.best(score)
+    }
+}
+
+fn listen(s: Weak<Session>) {
+    let mut ear = Ear::default();
+    while let Some(s) = s.upgrade() {
+        s.hear(&mut ear);
+        drop(s);
+        std::thread::sleep(LISTEN);
     }
 }
 
@@ -665,7 +957,7 @@ fn read_song(
     part: &str,
     keys: &Keys,
     rate: u32,
-) -> Result<(ChartView, SongBuffer), String> {
+) -> Result<(ChartView, SongBuffer, Arrangement), String> {
     let sk = (!song_key.is_empty()).then_some(song_key);
     let mut pkg = Package::open(path, keys, sk).map_err(|e| e.to_string())?;
     let arr = pkg.load(Some(part), 1.0).map_err(|e| e.to_string())?;
@@ -688,7 +980,7 @@ fn read_song(
         view.warning = format!("Playing without sound: {why}");
         SongBuffer::silent(rate, view.length)
     });
-    Ok((view, song))
+    Ok((view, song, arr))
 }
 
 #[cfg(test)]
@@ -851,6 +1143,68 @@ mod tests {
     }
 
     #[test]
+    fn a_plucked_string_is_heard_and_scored() {
+        let (s, root) = session("guitar");
+        // the test signal: an open A plucked every second
+        let i = s
+            .audio_view()
+            .inputs
+            .iter()
+            .find(|d| d.label.contains("Test signal"))
+            .map(|d| d.index);
+        assert!(i.is_some(), "{:?}", s.audio_view().inputs);
+        s.set_audio(i, None).unwrap();
+        until("the input", || s.shown.lock().0.input == "on");
+        // a chart that wants it on each second, and another note between
+        let mut arr = Arrangement::new("Lead");
+        for k in 1..=4 {
+            arr.notes.push(qrs_formats::model::Note::new(k as f64, 1, 0));
+            arr.notes
+                .push(qrs_formats::model::Note::new(k as f64 + 0.5, 1, 4));
+        }
+        let score = Score::new(&arr, "test".into(), "Lead".into());
+        s.play.lock().moves.push(Move::Open(Box::new(score)));
+        // played so that its plucks fall on the seconds (plucks are only timed while a song plays, so: find one
+        // first, then start the song again a whole number of seconds after it)
+        s.toggle();
+        until("a pluck", || s.shown.lock().2 > 0);
+        s.toggle();
+        s.seek(0.0);
+        let pluck = s.shown.lock().2;
+        let next = pluck + 1_000_000_000 * ((now_ns() - pluck) / 1_000_000_000 + 1);
+        std::thread::sleep(Duration::from_nanos(next - now_ns()));
+        s.toggle();
+        until("four seconds", || s.engine.position() > 5.2);
+        s.engine.pause();
+        let (now, marks, _) = s.shown.lock().clone();
+        assert_eq!(marks, [1, 4, 1, 4, 1, 4, 1, 4], "{now:?}");
+        assert_eq!(now.accuracy, Some(0.5));
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_whole_run_is_kept_as_the_best() {
+        let (s, root) = session("best");
+        let score = Score::new(&chart::test_song(), "a.psarc|x".into(), "Lead".into());
+        assert_eq!(s.best(&score), None);
+        let sum = Tally {
+            hit: 9,
+            missed: 1,
+            ..Default::default()
+        };
+        assert_eq!(s.keep_run(&score, &sum), Some(0.9));
+        let worse = Tally {
+            hit: 5,
+            missed: 5,
+            ..Default::default()
+        };
+        assert_eq!(s.keep_run(&score, &worse), Some(0.9));
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn a_psarc_song_opens_with_its_tab() {
         let dir = std::env::temp_dir().join(format!("qrs-webui-psarc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -859,7 +1213,7 @@ mod tests {
         std::fs::write(&file, qrs_formats::testutil::demo_psarc(keys.psarc.as_ref())).unwrap();
         let songs = qrs_library::scan::read_entries(&file, &keys);
         let e = songs.iter().find(|e| !e.arrangements.is_empty()).expect("a song");
-        let (v, song) = read_song(&file, &e.song_key, &e.arrangements[0].key, &keys, 48_000).unwrap();
+        let (v, song, _) = read_song(&file, &e.song_key, &e.arrangements[0].key, &keys, 48_000).unwrap();
         assert!(!v.notes.is_empty() && !v.bars.is_empty() && !v.title.is_empty());
         assert!(song.duration() > 0.0);
         let _ = std::fs::remove_dir_all(dir);

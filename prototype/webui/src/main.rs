@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod chart;
+mod guitar;
 mod session;
 mod steady;
 
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use qrs_library::paths::{DataDir, PORTABLE_DIR};
-use session::{AudioView, LeadIn, Session, SongRow, Update};
+use session::{AudioView, LeadIn, Playing, Session, SongRow, Update};
 use steady::{Frames, Summary};
 use tauri::ipc::Channel;
 use tauri::{State, WebviewUrl, WebviewWindowBuilder};
@@ -29,6 +30,11 @@ fn clock_now() -> u64 {
 #[tauri::command(async)]
 fn subscribe(s: S, channel: Channel<Update>) {
     s.subscribe(channel);
+}
+
+#[tauri::command(async)]
+fn subscribe_playing(s: S, channel: Channel<Playing>) {
+    s.subscribe_playing(channel);
 }
 
 #[tauri::command(async)]
@@ -109,6 +115,11 @@ fn set_audio(s: S, input: Option<usize>, output: Option<usize>) -> Result<(), St
 }
 
 #[tauri::command(async)]
+fn set_channel(s: S, channel: i32) -> Result<(), String> {
+    s.set_channel(channel)
+}
+
+#[tauri::command(async)]
 fn full_screen(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .is_fullscreen()
@@ -164,6 +175,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             clock_now,
             subscribe,
+            subscribe_playing,
             songs,
             art,
             open_song,
@@ -178,6 +190,7 @@ fn main() {
             set_volume,
             audio,
             set_audio,
+            set_channel,
             full_screen,
             report,
             selftest_seconds,

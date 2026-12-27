@@ -4,6 +4,7 @@ import { ClockMap, SongClock } from "./clock.js";
 import { length, mainPart, remember, setSongs, showHome, startHome } from "./home.js";
 import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest } from "./layout.js";
 import { keep, look, lookMenu, showLook } from "./look.js";
+import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -16,6 +17,8 @@ let layout = null;
 let state = { playing: false, buffering: false, speed: 1, range: null, stretch: null };
 let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
+const marks = new Marks();
+let playing = null; // what the session last said of the guitar
 
 function say(text) {
   $("notice").textContent = text;
@@ -128,6 +131,7 @@ function drawTab() {
     svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, n.token);
     return svg(barEls[i], "text", at, n.token);
   });
+  marks.redraw(noteEls);
   $("rows").replaceChildren(...rows);
   for (const h of [$("head"), $("head-next")]) h.style.height = `${bottom - top + 11}px`;
   $("head-next").hidden = true;
@@ -399,8 +403,22 @@ function heard(u) {
   song.update(u);
   if (state.playing && !u.playing) kept = 0; // (its place is kept at the next look)
   state = u;
-  if (ranged) drawRange();
+  if (ranged) {
+    drawRange();
+    if (playing) played({ ...playing, marks: [] });
+  }
   if (changed) showState();
+}
+
+/** What was played: marks on the notes, the score and the guitar's level. */
+function played(u) {
+  if (chart && u.chart === chart.id && u.marks.length) marks.take(u.marks, noteEls);
+  const { level, marks: _, ...score } = u;
+  if (level !== playing?.level) showLevel($, level);
+  const key = JSON.stringify([score, !!state.range]);
+  if (key !== played.key) showScore($, u, !!state.range);
+  played.key = key;
+  playing = u;
 }
 
 // -- the measurements ----------------------------------------------------------------------------------------------
@@ -498,6 +516,7 @@ async function openSong(row, part = mainPart(row), t = 0) {
   }
   if (mine !== opening) return;
   chart = c;
+  marks.open(c.notes);
   $("opening").hidden = true;
   $("about").textContent = [c.tuning, c.capo ? `capo ${c.capo}` : ""].filter(Boolean).join(" · ");
   $("warning").textContent = c.warning;
@@ -518,6 +537,11 @@ async function showAudio() {
   };
   fill($("output"), a.outputs, a.output, "No sound");
   fill($("input"), a.inputs, a.input, "No input");
+  const channels = a.inputs.find((r) => r.index === a.input)?.channels ?? 0;
+  const rows = Array.from({ length: channels }, (_, i) => ({ index: i, label: String(i + 1) }));
+  if (channels === 2) rows.push({ index: -1, label: "Both, mixed" });
+  fill($("channel"), rows, channels === 1 ? 0 : a.channel, channels ? "Pick one" : "–");
+  $("channel").disabled = channels < 2;
   $("audio-says").textContent = a.ready ? a.says : "Looking for devices…";
 }
 
@@ -639,6 +663,10 @@ for (const v of volumes) {
 }
 $("output").addEventListener("change", pickAudio);
 $("input").addEventListener("change", pickAudio);
+$("channel").addEventListener("change", (e) => {
+  if (e.target.value !== "") send("set_channel", { channel: Number(e.target.value) });
+  e.target.blur();
+});
 $("scroll").addEventListener("wheel", () => (handsOff = performance.now() + 4000), { passive: true });
 
 function toggleSide() {
@@ -776,6 +804,9 @@ async function start() {
   const channel = new Channel();
   channel.onmessage = heard;
   await invoke("subscribe", { channel });
+  const guitar = new Channel();
+  guitar.onmessage = played;
+  await invoke("subscribe_playing", { channel: guitar });
   requestAnimationFrame(frame);
   setInterval(showPlace, 100);
   setInterval(() => void report().catch(() => {}), 1000);

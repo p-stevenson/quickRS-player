@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ClockMap, SongClock } from "../ui/clock.js";
 import { LEFT, Layout, SIZES, leadStart, nearest } from "../ui/layout.js";
+import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
@@ -110,4 +111,27 @@ test("the play head goes over bar lines at a steady speed, and a second one come
       assert.equal(l.runIn(b.start, 1.5), null);
     }
   }
+});
+
+test("a chord's notes share their mark, and a mark taken back is gone", () => {
+  const el = () => {
+    const names = new Set();
+    return { names, classList: { add: (c) => names.add(c), remove: (c) => names.delete(c) } };
+  };
+  const els = [el(), el(), el()];
+  const m = new Marks();
+  m.open([{ group: 0 }, { group: 0 }, { group: 1 }]);
+  m.take([[0, 1], [1, 4]], els);
+  assert.deepEqual(els.map((e) => [...e.names]), [["hit"], ["hit"], ["missed"]]);
+  const again = [el(), el(), el()];
+  m.redraw(again);
+  assert.deepEqual(again.map((e) => [...e.names]), [["hit"], ["hit"], ["missed"]]);
+  m.take([[0, 0], [1, 2]], again);
+  assert.deepEqual(again.map((e) => [...e.names]), [[], [], ["off"]]);
+});
+
+test("the meter goes by decibels, and no score is a dash", () => {
+  assert.deepEqual([along(0), along(1), along(0.001)].map((v) => Math.round(v * 100)), [0, 100, 0]);
+  assert.equal(Math.round(along(0.0316) * 100), 50);
+  assert.deepEqual([percent(null), percent(0.876)], ["–", "88%"]);
 });

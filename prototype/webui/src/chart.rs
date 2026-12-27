@@ -17,6 +17,8 @@ pub struct NoteView {
     /// "Bb", in the tuning's spelling.
     pub name: &'static str,
     pub sustain: f64,
+    /// The scorer's group it's judged in (notes struck together share one).
+    pub group: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -46,6 +48,8 @@ pub struct Shape {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ChartView {
+    /// Which song opened this is (`Playing::chart`).
+    pub id: u64,
     pub title: String,
     pub artist: String,
     pub part: String,
@@ -149,6 +153,7 @@ impl ChartView {
                 fret,
                 name: open.map_or("", |o| note_name_in(o + fret, flats)),
                 sustain,
+                group: None,
             });
         };
         for n in &arr.notes {
@@ -163,6 +168,7 @@ impl ChartView {
         let last = notes.last().map_or(0.0, |n| n.t + 2.0);
         let length = arr.song_length.max(audio_len).max(last);
         ChartView {
+            id: 0,
             title: title.into(),
             artist: artist.into(),
             part: part.into(),
@@ -192,6 +198,14 @@ impl ChartView {
             shapes: shapes(arr),
             notes,
             warning: String::new(),
+        }
+    }
+
+    /// Match the notes to the scorer's groups, by the groups' times.
+    pub fn link(&mut self, groups: &[f64]) {
+        for n in &mut self.notes {
+            let i = groups.partition_point(|&t| t < n.t - 0.016);
+            n.group = groups.get(i).filter(|&&t| t <= n.t + 0.016).map(|_| i);
         }
     }
 }
