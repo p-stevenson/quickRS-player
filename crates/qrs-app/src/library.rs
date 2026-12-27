@@ -3267,6 +3267,24 @@ impl LibView {
                 th.tick,
             );
         }
+        if pick_resp.clicked() {
+            st.toggle_theme();
+        }
+        if let Some(key) = toggle {
+            let open = !self.side_open.get(key).copied().unwrap_or(false);
+            self.side_open.insert(key, open);
+            st.config.set(key, open);
+            st.save_config();
+        }
+        if let Some(v) = go {
+            self.go(st, v);
+        }
+        if new_pl {
+            if self.view == View::Home {
+                self.view = View::All; // the name box is drawn by the library page
+            }
+            self.new_playlist(None, None);
+        }
     }
 
     // -- dialogs ------------------------------------------------------------------------------------------------
@@ -4131,6 +4149,69 @@ mod tests {
         assert!(!super::folds(super::levels::BANDS.len()));
         assert!(!super::folds(4) && super::folds(5) && super::folds(8));
         assert!(!super::folds(0));
+    }
+
+    /// The sidebar's rows do what they say, from Home as from the library: every page opens, New playlist asks for its
+    /// name, a group folds open. (Their clicks were once read and then dropped.)
+    #[test]
+    fn a_click_on_each_sidebar_row_acts() {
+        use super::View;
+        let ctx = egui::Context::default();
+        qrs_ui::text::install(&ctx);
+        let dir = std::env::temp_dir().join(format!("qrs-lib-side-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut st = crate::state::AppState::for_test(&ctx, dir.clone(), Default::default());
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
+        let (side, _) = super::page_rects(area);
+        let mut time = 0.0;
+        let mut click = |from: &View, y: f32| {
+            let at = egui::pos2(side.center().x, y);
+            let b = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mut lv = super::LibView {
+                view: from.clone(),
+                ..Default::default()
+            };
+            for ev in [egui::Event::PointerMoved(at), b(true), b(false)] {
+                time += 0.05;
+                let input = egui::RawInput {
+                    screen_rect: Some(area),
+                    time: Some(time),
+                    events: vec![ev],
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| lv.draw_sidebar(ui, &mut st, side));
+                out.textures_delta.clear();
+            }
+            lv
+        };
+        // down the sidebar, from under the pick and the app's name (that key turns the theme, shared by the tests)
+        let ys = || {
+            (0..)
+                .map(|i| side.min.y + super::px(75.0 + 12.0 * i as f32))
+                .take_while(|y| *y < side.max.y)
+        };
+        for (from, pages) in [
+            (View::Home, [View::Licks, View::All, View::Fav, View::Recent]),
+            (View::All, [View::Licks, View::Home, View::Fav, View::Recent]),
+        ] {
+            let after: Vec<super::LibView> = ys().map(|y| click(&from, y)).collect();
+            for v in pages {
+                assert!(after.iter().any(|lv| lv.view == v), "{from:?} to {v:?}");
+            }
+            assert!(after.iter().any(|lv| lv.text_box.is_some()), "New playlist");
+            assert!(
+                after
+                    .iter()
+                    .any(|lv| lv.side_open.get("side_progress") == Some(&true)),
+                "PROGRESS opens"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// P53.2: a Space typed in the song list isn't a search; inside one it is.

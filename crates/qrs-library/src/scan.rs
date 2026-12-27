@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use qrs_formats::package::Format;
+use qrs_formats::psarc::Platform;
 use qrs_formats::{Keys, Package};
 use serde::{Deserialize, Serialize};
 
@@ -71,9 +72,13 @@ pub struct SongEntry {
     /// A feedpak's provenance: the id of the psarc it was converted from ("file_p.psarc|SongKey").
     #[serde(default)]
     pub source_id: String,
-    /// A psarc that can't be read without RS's keys.
+    /// A psarc that can't be read without RS's keys, or whose charts can't (a Mac edition's without the Mac SNG key:
+    /// it has its title and parts, but doesn't play).
     #[serde(default)]
     pub needs_keys: bool,
+    /// From RS's Mac edition: its charts have a key of their own.
+    #[serde(default)]
+    pub mac: bool,
     /// The `difficulty::LEVEL_VERSION` the parts' levels were worked out with (0: none yet).
     #[serde(default)]
     pub level_v: u32,
@@ -109,6 +114,11 @@ impl SongEntry {
 
     pub fn playable(&self) -> bool {
         self.error.is_empty() && !self.needs_keys && !self.arrangements.is_empty()
+    }
+
+    /// Whether `keys` have what this song needs, for one that `needs_keys`.
+    pub fn readable_with(&self, keys: &Keys) -> bool {
+        keys.can_read_psarc() && (!self.mac || keys.sng_mac.is_some())
     }
 
     pub fn search_text(&self) -> String {
@@ -209,10 +219,14 @@ fn entry_of(pkg: &mut Package, path: &Path, size: u64, mtime: f64, song_key: &st
     e.year = pkg.year();
     e.length = pkg.duration();
     e.source_id = pkg.feedpak_ref().map(|f| f.source_id()).unwrap_or_default();
+    e.mac = pkg.platform() == Platform::Mac;
     let infos = pkg.arrangements.clone();
+    let mut locked = 0; // parts whose chart needs a key there isn't
     for a in &infos {
         // the part's level from its full chart (D137: read once here, kept in the index)
-        let chart = pkg.load_info(a, 1.0).ok();
+        let chart = pkg.load_info(a, 1.0);
+        locked += usize::from(chart.as_ref().is_err_and(|e| e.is_key_missing()));
+        let chart = chart.ok();
         let level = chart.as_ref().map(crate::difficulty::part_level);
         let tags = crate::parttags::part_tags(&a.props, chart.as_ref(), a.bonus, a.custom);
         e.arrangements.push(PartEntry {
@@ -226,6 +240,7 @@ fn entry_of(pkg: &mut Package, path: &Path, size: u64, mtime: f64, song_key: &st
         });
     }
     e.level_v = crate::difficulty::LEVEL_VERSION;
+    e.needs_keys = locked > 0 && locked == infos.len();
     if e.arrangements.is_empty() {
         e.error = "no playable arrangements".into();
     }
@@ -435,14 +450,13 @@ impl Library {
         // songs indexed before their parts had levels (or with older sums): listed as they are, and read again
         let mut relevel: std::collections::HashSet<String> = std::collections::HashSet::new();
         // songs read before the keys were added are read again once they're here
-        let retry_keys = keys.can_read_psarc();
         for f in &files {
             let key = f.to_string_lossy().into_owned();
             match (cached.get(&key), stamp(f)) {
                 (Some(c), Some((size, mtime)))
                     if c[0].size == size
                         && (c[0].mtime - mtime).abs() < 1.0
-                        && !(retry_keys && c.iter().any(|e| e.needs_keys)) =>
+                        && !c.iter().any(|e| e.needs_keys && e.readable_with(keys)) =>
                 {
                     fresh.extend(c.iter().cloned());
                     if c.iter()
@@ -507,7 +521,10 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qrs_formats::testutil::{TEST_PSARC_KEY, demo_psarc, test_keys};
+    use qrs_formats::psarc::{to_mac_name, write_psarc};
+    use qrs_formats::testutil::{
+        TEST_IV, TEST_PSARC_KEY, demo_psarc, demo_psarc_files, demo_sng_plain, test_keys,
+    };
 
     #[test]
     fn a_reader_panic_is_an_error_row() {
@@ -566,6 +583,57 @@ mod tests {
             lib.done.load(Ordering::Acquire),
             lib.total.load(Ordering::Acquire)
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Mac edition's song has its title and parts without the Mac key, but can't be played: it needs keys, is kept
+    /// like that while there's no Mac key, and is read again when there is one.
+    #[test]
+    fn a_mac_song_needs_the_mac_key() {
+        let mac_key = [77u8; 32];
+        let files: Vec<(String, Vec<u8>)> = demo_psarc_files()
+            .into_iter()
+            .map(|(n, d)| {
+                let d = if n.ends_with(".sng") {
+                    qrs_formats::sng::pack_sng(&demo_sng_plain(), &mac_key, &TEST_IV)
+                } else {
+                    d
+                };
+                (to_mac_name(&n), d)
+            })
+            .collect();
+        let dir = std::env::temp_dir().join(format!("qrs-scan-mac-{}", std::process::id()));
+        let songs = dir.join("dlc");
+        std::fs::create_dir_all(&songs).unwrap();
+        std::fs::write(
+            songs.join("demo_m.psarc"),
+            write_psarc(&files, Some(&TEST_PSARC_KEY), 65536, true),
+        )
+        .unwrap();
+        std::fs::write(songs.join("demo_p.psarc"), demo_psarc(Some(&TEST_PSARC_KEY))).unwrap();
+        let index = dir.join("library.json");
+        let lib = Library::new();
+        lib.scan(&test_keys(), std::slice::from_ref(&songs), &index);
+        let found = lib.snapshot();
+        assert_eq!(found.len(), 2);
+        let (mac, pc) = (&found[0], &found[1]);
+        assert!(mac.mac && mac.needs_keys && !mac.playable() && !mac.arrangements.is_empty());
+        assert!(!pc.mac && pc.playable());
+        // one row, and the copy that plays is the one it opens
+        let rows = crate::group::group(&found, crate::group::Prefer::Psarc);
+        assert_eq!((rows.len(), rows[0].preferred), (1, 1));
+
+        // the next start without the Mac key: nothing is read again
+        lib.scan(&test_keys(), std::slice::from_ref(&songs), &index);
+        assert_eq!(*lib.snapshot(), *found);
+        assert!(!mac.readable_with(&test_keys()));
+
+        let keys = Keys {
+            sng_mac: Some(mac_key),
+            ..test_keys()
+        };
+        lib.scan(&keys, std::slice::from_ref(&songs), &index);
+        assert!(lib.snapshot().iter().all(|s| s.playable()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
