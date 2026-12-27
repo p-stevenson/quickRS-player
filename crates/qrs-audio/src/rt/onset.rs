@@ -11,6 +11,10 @@
 //! raises neither the RMS nor the high end, and the live detector found 6-16 of 50-65 strums while the take
 //! analysis (onsets.rs: spectral flux) found nearly all. So the same spectral flux runs here too, as the input
 //! comes (`Flux`: 21 ms frames every 2.7 ms, a peak judged 16 ms later); a pluck either finds is one.
+//!
+//! The thresholds were measured at 48 kHz. At 88.2 kHz and up the hop, the high end's difference and the flux's
+//! magnitudes are scaled to what they are at 48 kHz: with 256 samples at 96 kHz (2.7 ms, well under a low string's
+//! period) a ringing chord and a muted strum made plucks of their own, and more wrong playing was credited.
 
 use std::sync::Arc;
 
@@ -18,6 +22,8 @@ use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
 
 pub const HOP: usize = 256;
+/// The highest rate it's scaled for is 192 kHz.
+const MAX_SCALE: usize = 4;
 /// How far a hop's high end must jump over the hops before it to be a pluck on a ringing chord.
 const HF_RISE: f32 = 2.0;
 
@@ -35,7 +41,10 @@ pub struct Onset {
 
 pub struct OnsetDetector {
     rate: u32,
-    hop: [f32; HOP],
+    /// How many times 48 kHz the rate is (at least 1), and the hop's samples: as long as `HOP` at 48 kHz.
+    scale: usize,
+    hop_size: usize,
+    hop: [f32; HOP * MAX_SCALE],
     hop_len: usize,
     /// Capture index of hop[0].
     hop_start: u64,
@@ -43,13 +52,14 @@ pub struct OnsetDetector {
     hist_pos: usize,
     floor: f32,
     last_onset: i64,
-    /// The high end (RMS of the first difference): this hop's sum, the hops before, its floor, the last sample.
+    /// The high end (RMS of the first difference): this hop's sum, the hops before, its floor, the last samples (a ring).
     hf_sum: f32,
     /// The previous hop's sum of squares.
     last_sum: f32,
     hf_hist: [f32; 4],
     hf_floor: f32,
-    last_sample: f32,
+    last: [f32; MAX_SCALE],
+    last_pos: usize,
     /// Minimum energy for an onset; raised for microphones (room noise). The calibration's pluck threshold.
     pub min_energy: f32,
     /// The loudest hop lately (decays over ~10 s): the threshold used is never above `PLAYING_SHARE` of it, so a
@@ -74,6 +84,8 @@ const FH: usize = 64;
 struct Flux {
     n: usize,
     hop: usize,
+    /// Brings the magnitudes of a longer frame (a higher rate) to a 1024-sample one's.
+    level: f32,
     fft: Arc<dyn RealToComplex<f32>>,
     win: Vec<f32>,
     /// The last n samples (a ring) and where the next goes.
@@ -275,6 +287,7 @@ impl Flux {
         Flux {
             n,
             hop,
+            level: (1024.0 / n as f32).min(1.0),
             win: (0..n)
                 .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos())
                 .collect(),
@@ -346,7 +359,7 @@ impl Flux {
             .fft
             .process_with_scratch(&mut self.input, &mut self.spec, &mut self.scratch);
         for k in self.lo - 1..=self.hi + 1 {
-            self.cur[k] = (1.0 + self.spec[k].norm()).ln();
+            self.cur[k] = (1.0 + self.spec[k].norm() * self.level).ln();
         }
         let mut d = 0.0f32;
         if self.frames > 0 {
@@ -458,9 +471,12 @@ impl Flux {
 
 impl OnsetDetector {
     pub fn new(rate: u32) -> OnsetDetector {
+        let scale = ((rate as f64 / 48_000.0).round() as usize).clamp(1, MAX_SCALE);
         OnsetDetector {
             rate,
-            hop: [0.0; HOP],
+            scale,
+            hop_size: HOP * scale,
+            hop: [0.0; HOP * MAX_SCALE],
             hop_len: 0,
             hop_start: 0,
             hist: [0.0; 4],
@@ -471,7 +487,8 @@ impl OnsetDetector {
             last_sum: 0.0,
             hf_hist: [0.0; 4],
             hf_floor: 0.0005,
-            last_sample: 0.0,
+            last: [0.0; MAX_SCALE],
+            last_pos: 0,
             min_energy: 0.004,
             loud: 0.0,
             flux: Flux::new(rate),
@@ -490,6 +507,7 @@ impl OnsetDetector {
         if self.hop_len == 0 {
             self.hop_start = start_idx;
         }
+        let hop = self.hop_size;
         let min_gap = (0.05 * self.rate as f64) as i64;
         for (k, &s) in x.iter().enumerate() {
             // the spectral flux's plucks (decided 16 ms on), unless one was just found
@@ -510,23 +528,24 @@ impl OnsetDetector {
             }
             self.hop[self.hop_len] = s;
             self.hop_len += 1;
-            let d = s - self.last_sample;
-            self.last_sample = s;
+            let d = s - self.last[self.last_pos];
+            self.last[self.last_pos] = s;
+            self.last_pos = (self.last_pos + 1) % self.scale;
             self.hf_sum += d * d;
-            if self.hop_len < HOP {
+            if self.hop_len < hop {
                 continue;
             }
-            let sum = self.hop.iter().map(|v| v * v).sum::<f32>();
-            let e = (sum / HOP as f32).sqrt();
+            let sum = self.hop[..hop].iter().map(|v| v * v).sum::<f32>();
+            let e = (sum / hop as f32).sqrt();
             // (the loudest lately: down 60 dB over ~10 s of hops)
-            let decay = 10f32.powf(-3.0 * HOP as f32 / (10.0 * self.rate as f32));
+            let decay = 10f32.powf(-3.0 * hop as f32 / (10.0 * self.rate as f32));
             self.loud = (self.loud * decay).max(e);
             // the rise is judged on this hop and the one before (D46: a hop is shorter than a low string's period,
             // so a ringing chord's hop RMS swings by 2-4x and a single hop used to make plucks of its own)
-            let e2 = ((sum + self.last_sum) / (2 * HOP) as f32).sqrt();
+            let e2 = ((sum + self.last_sum) / (2 * hop) as f32).sqrt();
             self.last_sum = sum;
             let prev = self.hist.iter().sum::<f32>() / self.hist.len() as f32;
-            let eh = (self.hf_sum / HOP as f32).sqrt();
+            let eh = (self.hf_sum / hop as f32).sqrt();
             self.hf_sum = 0.0;
             let hf_prev = self.hf_hist.iter().sum::<f32>() / self.hf_hist.len() as f32;
             let idx = self.hop_start as i64;
@@ -553,7 +572,7 @@ impl OnsetDetector {
             self.hf_hist[self.hist_pos] = eh;
             self.hist_pos = (self.hist_pos + 1) % self.hist.len();
             self.hop_len = 0;
-            self.hop_start += HOP as u64;
+            self.hop_start += hop as u64;
         }
     }
 }
@@ -649,6 +668,31 @@ mod tests {
             }
         }
         (x, at)
+    }
+
+    /// Every rate finds a chord's strums and few plucks in how it rings on: at 96 kHz, hops of 256 samples took the
+    /// ringing's swings for plucks (142 for these 12 strums).
+    #[test]
+    fn a_chord_ringing_on_is_not_plucked_again_at_any_rate() {
+        for rate in [44_100, 48_000, 88_200, 96_000, 192_000] {
+            let (x, at) = strums(rate, 12, 1.0);
+            let mut found = Vec::new();
+            let mut d = OnsetDetector::new(rate);
+            for (k, c) in x.chunks(128).enumerate() {
+                d.feed(c, (k * 128) as u64, |i, _| found.push(i as usize));
+            }
+            let near = rate as usize * 3 / 100;
+            let hit = at
+                .iter()
+                .filter(|&&a| found.iter().any(|&f| f.abs_diff(a) <= near))
+                .count();
+            assert_eq!(hit, 12, "at {rate}");
+            assert!(
+                found.len() <= 36,
+                "{} plucks for 12 strums at {rate}",
+                found.len()
+            );
+        }
     }
 
     /// D46: eighth-note strums of a ringing chord (the RMS hardly rises) are found by their pick attacks, and still
