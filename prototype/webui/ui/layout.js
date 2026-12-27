@@ -42,7 +42,7 @@ export class Layout {
         const gap = times[k + 1] - times[k];
         if (gap > 0.02) closest = Math.min(closest, gap);
       }
-      const inner = closest === Infinity ? 60 : (size.digits * 1.75 * (b.end - b.start)) / closest;
+      const inner = closest === Infinity ? 60 : (size.digits * 2.3 * (b.end - b.start)) / closest;
       return Math.min(room, Math.max(size.digits * 8, Math.min(inner, 760)));
     });
     this.bars = [];
