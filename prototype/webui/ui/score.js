@@ -51,7 +51,7 @@ export class Marks {
 
 let shown = {};
 /** The score, touching only what changed. */
-export function showScore($, u, looping) {
+export function showScore($, u) {
   const set = (id, text) => {
     if (shown[id] === text) return;
     shown[id] = text;
@@ -69,8 +69,6 @@ export function showScore($, u, looping) {
   set("n-off", String(off));
   set("n-missed", String(missed));
   [hit, off, missed].forEach((n, i) => ($("score-bar").children[i].style.flexGrow = n));
-  $("last-pass").hidden = !looping;
-  set("last-pass", u.last_pass === null ? "Last time round: –" : `Last time round: ${percent(u.last_pass)}`);
 }
 
 export function showLevel($, peak) {

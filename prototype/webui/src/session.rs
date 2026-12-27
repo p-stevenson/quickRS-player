@@ -27,7 +27,7 @@ use tauri::ipc::Channel;
 use crate::chart::{self, ChartView, Retabbed};
 use crate::guitar::{Done, HOLD_LEAD, Heard, Move, Now, Score, Tally};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
-use crate::teacher::{self, Ask, LEVEL_SPEED, Retab, Teacher, TeacherView};
+use crate::teacher::{Ask, LEVEL_SPEED, Retab, Teacher, TeacherView};
 
 /// What's played before the loop's start on each turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -968,10 +968,10 @@ impl Session {
                 match *m {
                     Move::Teach(ask) => {
                         teacher.ask(ask);
-                        if matches!(ask, Ask::Auto)
-                            && let Err(err) = teacher::keep_auto(&mut self.config.lock(), teacher.auto())
+                        if matches!(ask, Ask::Auto | Ask::Goal { .. })
+                            && let Err(err) = teacher.keep_choices(&mut self.config.lock())
                         {
-                            now.says = Some(format!("Auto couldn't be saved: {err}"));
+                            now.says = Some(format!("The choice couldn't be saved: {err}"));
                         }
                     }
                     Move::To { t, .. } => tabs.extend(teacher.jumped(t)),
@@ -988,18 +988,31 @@ impl Session {
             }
             for d in &done {
                 match d {
-                    Done::Pass { tally, timing } => {
+                    Done::Pass {
+                        tally,
+                        timing,
+                        accuracy,
+                    } => {
                         self.note_score("loop pass", tally, *timing, ear.delay);
-                        let step = range
-                            .filter(|_| !by_note)
-                            .zip(tally.accuracy())
-                            .and_then(|(range, acc)| teacher.loop_pass(range, speed, acc, t));
-                        if let Some((says, tab, to)) = step {
-                            self.note(&format!("teacher: {says}"));
-                            now.says = Some(says);
-                            tabs.extend(tab);
-                            to_speed = to.or(to_speed);
+                        let Some(range) = range else { continue };
+                        let mut passed = teacher.loop_pass(range, speed, by_note, *accuracy, t);
+                        if passed.next {
+                            let on = self.next_loop(range, |bars, length| {
+                                teacher.after(range, bars, length, score.groups())
+                            });
+                            let what = if on {
+                                "On to the next part."
+                            } else {
+                                "That's the last part."
+                            };
+                            passed.says = Some(format!("Goal reached! {what}"));
                         }
+                        if let Some(says) = &passed.says {
+                            self.note(&format!("teacher: {says}"));
+                            now.says = passed.says;
+                        }
+                        tabs.extend(passed.tab);
+                        to_speed = passed.speed.or(to_speed);
                     }
                     Done::Song { tally, whole } => {
                         self.note_score("song's end", tally, score.timing(), ear.delay);
@@ -1097,6 +1110,21 @@ impl Session {
                 let _ = c.send(now);
             }
         }
+    }
+
+    /// Moves the loop on from `range` to where `after` (given the bars and the song's length) says, with its lead-in.
+    /// Whether it did.
+    fn next_loop(&self, range: (f64, f64), after: impl FnOnce(&[f64], f64) -> Option<(f64, f64)>) -> bool {
+        let mut p = self.play.lock();
+        let next = after(&p.bars, self.engine.duration() - self.offset);
+        // (unless the loop was changed by hand just now)
+        if next.is_none() || p.range != Some(range) {
+            return false;
+        }
+        p.range = next;
+        p.prev = None;
+        self.go_to_loop(&mut p);
+        true
     }
 
     /// Note by note: stops the song, seen at `t`, if it has come to a note still to be played.
@@ -1206,6 +1234,7 @@ fn read_song(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::teacher::{Goal, Then};
 
     /// A session on no devices: the engine's silent timer.
     fn session(name: &str) -> (Arc<Session>, PathBuf) {
@@ -1482,6 +1511,50 @@ mod tests {
             until("the first note", || held() == Some(0));
             until("the second", || held() == Some(1));
         }
+        s.engine.pause();
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_goal_moves_the_loop_on() {
+        let (s, root) = session("goal");
+        let i = s
+            .audio_view()
+            .inputs
+            .iter()
+            .find(|d| d.label.contains("Test signal"))
+            .map(|d| d.index);
+        s.set_audio(i, None).unwrap();
+        until("the input", || s.shown.lock().0.input == "on");
+        // an open A every half second for four bars; note by note, the test signal plays them all, right first time
+        let mut arr = Arrangement::new("Lead");
+        for k in 0..16 {
+            arr.notes
+                .push(qrs_formats::model::Note::new(k as f64 * 0.5, 1, 0));
+        }
+        give(&s, arr);
+        let goal = Goal {
+            target: 100,
+            times: 1,
+            then: Then::Next,
+        };
+        s.teach(Ask::Goal { goal });
+        s.set_lead_in(LeadIn::Seconds).unwrap();
+        s.set_by_note(true);
+        s.set_loop(Some((2.0, 4.0)));
+        s.seek(2.0);
+        s.toggle();
+        until("the next bar", || s.play.lock().range == Some((4.0, 6.0)));
+        until("playing there", || {
+            let t = s.engine.position();
+            s.shown.lock().0.held.is_some() && (2.4..6.1).contains(&t)
+        });
+        assert!(
+            std::fs::read_to_string(root.join("config.json"))
+                .unwrap()
+                .contains("\"next\"")
+        );
         s.engine.pause();
         drop(s);
         let _ = std::fs::remove_dir_all(root);

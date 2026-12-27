@@ -20,7 +20,7 @@ export function nextWords(p, { speed, looping, byNote, auto }) {
   if (p.next === "top" && !auto) return "Every note shows";
   if (!["top", "easing", "clean", "clean2"].includes(p.next)) return NEXT[p.next];
   if (byNote) return "Levels hold in note by note";
-  if (looping) return "Clean passes of the loop step it up";
+  if (looping) return "In a loop, the loop's goal decides";
   return speed < LEVEL_SPEED - 1e-6 ? "Below 85% speed the level holds" : NEXT[p.next];
 }
 
@@ -98,5 +98,73 @@ export class TeacherPanel {
     $("phrase-lock").disabled = top <= 0;
     $("phrase-lock").setAttribute("aria-pressed", p.locked);
     $("phrase-next").textContent = words;
+  }
+}
+
+/** The loop's goal in the sidebar: what it is, the passes in a row so far, and the last passes. */
+export class GoalPanel {
+  constructor($, change) {
+    this.$ = $;
+    this.key = "";
+    this.reached = null;
+    const fill = (id, values, words) => $(id).replaceChildren(...values.map((v) => new Option(words(v), v)));
+    fill("goal-target", [100, 95, 90, 85, 80, 75, 70, 60, 50], (v) => `${v}%`);
+    fill("goal-times", [1, 2, 3, 4, 5, 7, 10], (v) => (v === 1 ? "once" : `${v} in a row`));
+    for (const id of ["goal-target", "goal-times", "goal-then"]) {
+      $(id).addEventListener("change", (e) => {
+        change({ target: Number($("goal-target").value), times: Number($("goal-times").value), then: $("goal-then").value });
+        e.target.blur();
+      });
+    }
+  }
+
+  show({ goal, streak, reached, passes }, looping, byNote) {
+    const key = JSON.stringify([goal, streak, reached, passes, looping, byNote]);
+    if (key === this.key) return;
+    this.key = key;
+    const { $ } = this;
+    const choose = (id, v) => {
+      // (one set by hand in config.json has its own line)
+      if (![...$(id).options].some((o) => o.value === String(v))) $(id).append(new Option(v, v));
+      $(id).value = v;
+    };
+    choose("goal-target", goal.target);
+    choose("goal-times", goal.times);
+    choose("goal-then", goal.then);
+    $("goal-count").textContent = reached ? `reached ${reached === 1 ? "once" : `${reached} times`}` : "";
+    $("goal-now").hidden = !looping;
+    const box = (cls) => {
+      const e = document.createElement("span");
+      e.className = cls;
+      return e;
+    };
+    $("goal-dots").replaceChildren(...Array.from({ length: goal.times }, (_, i) => box(i < streak ? "got" : "")));
+    $("goal-dots").setAttribute("aria-label", `${streak} of ${goal.times} in a row`);
+    $("goal-passes").replaceChildren(
+      ...passes.map(([percent, good]) => {
+        const e = box(good ? "good" : "");
+        e.style.height = `${Math.max(6, percent)}%`;
+        e.title = `${percent}%`;
+        return e;
+      }),
+    );
+    $("goal-passes").setAttribute("aria-label", `Last passes: ${passes.map(([p]) => `${p}%`).join(", ") || "none"}`);
+    $("goal-passes").style.setProperty("--target", `${goal.target}%`);
+    const last = passes.at(-1);
+    $("goal-says").textContent = !looping
+      ? "Set a loop to start."
+      : `${last ? `Last time round: ${last[0]}%. ` : ""}${byNote ? "Counts notes right first time." : ""}`;
+    if (this.reached !== null && reached > this.reached) {
+      $("goal-dots").classList.remove("won");
+      void $("goal-dots").offsetWidth; // (so it plays again)
+      $("goal-dots").classList.add("won");
+    }
+    this.reached = reached;
+  }
+
+  /** Another song: its count starts again. */
+  open() {
+    this.reached = null;
+    this.key = "";
   }
 }

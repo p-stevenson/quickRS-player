@@ -1,6 +1,6 @@
 //! Teacher: how much of the chart you're given, phrase by phrase, by quickRS's own rules (`qrs_analysis::dyndiff`).
-//! With Auto on, a phrase played clean gets more notes and one played badly twice gets fewer; in a loop, clean
-//! passes bring the speed up first, and at full speed the notes. It belongs to the guitar's thread (`Ear`), which
+//! With Auto on, a phrase played clean gets more notes and one played badly twice gets fewer. A loop has a goal
+//! instead: passes of so many percent, so many in a row, and what happens then. It belongs to the guitar's thread (`Ear`), which
 //! tells it where the song is and what the scorer made of it.
 
 use std::collections::HashMap;
@@ -47,6 +47,9 @@ pub enum Ask {
     Harder,
     Easier,
     Auto,
+    Goal {
+        goal: Goal,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -66,68 +69,77 @@ pub struct TeacherView {
     /// The song's level, 0..1; None for a chart with one level.
     pub level: Option<f64>,
     pub phrases: Vec<PhraseView>,
+    pub goal: Goal,
+    /// Passes in a row so far that reached the target, and how often the goal was reached since the song was opened.
+    pub streak: u32,
+    pub reached: u32,
+    /// The loop's last passes: percent, and whether it reached the target then.
+    pub passes: Vec<(u32, bool)>,
 }
 
-// -- a loop's steps ------------------------------------------------------------------------------------------------
+// -- a loop's goal and its steps -----------------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Step {
-    Speed(f64),
-    More,
-    Fewer,
+/// What happens when a loop's goal is reached.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Then {
+    /// It's said, and the loop goes on.
+    #[default]
     Stay,
+    /// Faster up to full speed, then more notes; rough passes step it back.
+    Up,
+    /// The loop moves on to the next phrase (or as many bars again).
+    Next,
 }
 
-/// A loop's passes: two clean ones step it up, rough ones back (`Ladder` in quickRS's player/progress.rs).
+/// Loop passes of `target` percent or better, `times` in a row.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Goal {
+    pub target: u32,
+    pub times: u32,
+    pub then: Then,
+}
+
+impl Default for Goal {
+    fn default() -> Goal {
+        Goal {
+            target: 90,
+            times: 3,
+            then: Then::Stay,
+        }
+    }
+}
+
+/// config.json: the goal.
+const GOAL: &str = "webui_goal";
+/// The passes the page shows.
+const PASSES: usize = 10;
+
+/// Where a loop's steps started, and its rough passes (as `Ladder` in quickRS's player/progress.rs).
 #[derive(Clone, Copy, Debug, Default)]
 struct Loop {
-    /// Where it started: it never goes slower than that.
+    /// It never goes slower than this.
     from: Option<f64>,
-    clean: u32,
     rough: u32,
     shaky: u32,
     /// Steps up in notes that rough passes take back before the speed.
     levels: u32,
 }
 
-impl Loop {
-    const CLEAN: f64 = 0.9;
-    const SHAKY: f64 = 0.8;
-    const ROUGH: f64 = 0.6;
-    const STEP: f64 = 0.05;
+/// What a loop pass led to.
+#[derive(Default)]
+pub struct Passed {
+    pub says: Option<String>,
+    /// What's new on the tab, and a speed to go to now.
+    pub tab: Option<Retab>,
+    pub speed: Option<f64>,
+    /// The loop is to move on.
+    pub next: bool,
+}
 
-    fn pass(&mut self, speed: f64, acc: f64) -> Step {
-        let snap = |v: f64| ((v / Self::STEP).round() * Self::STEP * 100.0).round() / 100.0;
-        let from = *self.from.get_or_insert(speed);
-        if acc >= Self::CLEAN {
-            (self.rough, self.shaky) = (0, 0);
-            self.clean += 1;
-            if self.clean < 2 {
-                return Step::Stay;
-            }
-            self.clean = 0;
-            return if speed < 1.0 - 1e-6 {
-                Step::Speed(snap(speed + Self::STEP).min(1.0))
-            } else {
-                Step::More
-            };
-        }
-        self.clean = 0;
-        self.shaky = if acc < Self::SHAKY { self.shaky + 1 } else { 0 };
-        self.rough = if acc < Self::ROUGH { self.rough + 1 } else { 0 };
-        if self.rough < 2 && self.shaky < 3 {
-            return Step::Stay;
-        }
-        (self.rough, self.shaky) = (0, 0);
-        if self.levels > 0 {
-            self.levels -= 1;
-            Step::Fewer
-        } else if speed > from + 1e-6 {
-            Step::Speed(snap(speed - Self::STEP).max(from))
-        } else {
-            Step::Stay
-        }
-    }
+const STEP: f64 = 0.05;
+fn snap(v: f64) -> f64 {
+    ((v / STEP).round() * STEP * 100.0).round() / 100.0
 }
 
 // -- the teacher ---------------------------------------------------------------------------------------------------
@@ -156,6 +168,12 @@ pub struct Teacher {
     speed: Option<(f64, f64)>,
     /// The loop pass going on was started before the last step: it says nothing about it.
     settling: bool,
+    goal: Goal,
+    streak: u32,
+    reached: u32,
+    passes: Vec<(u32, bool)>,
+    /// How the passes in a row were played: the speed, and note by note.
+    how: Option<(f64, bool)>,
     /// progress.json and the part's key in it; None: not kept.
     file: Option<(PathBuf, String)>,
     kept: Saved,
@@ -163,13 +181,6 @@ pub struct Teacher {
 
 fn auto_on(c: &Config) -> bool {
     c.bool(AUTO[0], false) && c.bool(AUTO[1], true) && c.bool(AUTO[2], true)
-}
-
-pub fn keep_auto(c: &mut Config, on: bool) -> std::io::Result<()> {
-    for k in AUTO {
-        c.set(k, on);
-    }
-    c.save()
 }
 
 fn load(file: &(PathBuf, String)) -> Option<Saved> {
@@ -243,12 +254,25 @@ impl Teacher {
             loops: HashMap::new(),
             speed: None,
             settling: false,
+            goal: config
+                .get(GOAL)
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default(),
+            streak: 0,
+            reached: 0,
+            passes: Vec::new(),
+            how: None,
             file,
         }
     }
 
-    pub fn auto(&self) -> bool {
-        self.dd.auto
+    /// Keeps Auto and the goal in config.json.
+    pub fn keep_choices(&self, c: &mut Config) -> std::io::Result<()> {
+        for k in AUTO {
+            c.set(k, self.dd.auto);
+        }
+        c.set(GOAL, json!(self.goal));
+        c.save()
     }
 
     /// The part with its levels as they show.
@@ -300,6 +324,10 @@ impl Teacher {
                     },
                 })
                 .collect(),
+            goal: self.goal,
+            streak: self.streak,
+            reached: self.reached,
+            passes: self.passes.clone(),
         }
     }
 
@@ -315,6 +343,15 @@ impl Teacher {
             Ask::Easier => self.dd.nudge_all(-1),
             Ask::Auto => {
                 self.dd.auto = !self.dd.auto;
+                false
+            }
+            Ask::Goal { goal } => {
+                self.goal = Goal {
+                    target: goal.target.clamp(50, 100),
+                    times: goal.times.clamp(1, 10),
+                    ..goal
+                };
+                self.streak = 0;
                 self.loops.clear();
                 (self.speed, self.settling) = (None, false);
                 false
@@ -421,72 +458,146 @@ impl Teacher {
         self.follow |= self.dd.pass(i, self.shown[i], pass).moved();
     }
 
-    // -- loops, with Auto on --
+    // -- loops --
 
     /// Another loop, or none.
     pub fn new_loop(&mut self) {
         (self.speed, self.settling) = (None, false);
+        self.streak = 0;
+        self.passes.clear();
     }
 
     /// A pass of `range` came to `acc`. Its last notes are judged a little after the turn, so the song is at `t`
-    /// again by now, at `speed`. Returns words for the page, what's new on the tab, and a speed to go to now.
-    pub fn loop_pass(
-        &mut self,
-        range: (f64, f64),
-        speed: f64,
-        acc: f64,
-        t: f64,
-    ) -> Option<(String, Option<Retab>, Option<f64>)> {
-        if !self.dd.auto || std::mem::take(&mut self.settling) {
-            return None;
+    /// again by now, at `speed`.
+    pub fn loop_pass(&mut self, range: (f64, f64), speed: f64, by_note: bool, acc: f64, t: f64) -> Passed {
+        let mut out = Passed::default();
+        // (as it's shown: 89.6% is 90%)
+        let percent = (acc * 100.0).round() as u32;
+        let good = percent >= self.goal.target;
+        if self.passes.len() == PASSES {
+            self.passes.remove(0);
+        }
+        self.passes.push((percent, good));
+        // (passes in a row are all played the same way)
+        if self.how.replace((speed, by_note)) != Some((speed, by_note)) {
+            self.streak = 0;
+        }
+        if std::mem::take(&mut self.settling) {
+            return out;
         }
         let ms = |v: f64| (v * 1000.0).round() as i64;
-        let pc = |v: f64| (v * 100.0).round();
-        let entry = self.loops.entry((ms(range.0), ms(range.1))).or_default();
-        let step = entry.pass(speed, acc);
-        let looped = self.looped(range);
-        let (says, to) = match step {
-            Step::Stay => return None,
-            Step::Speed(v) if v > speed => (format!("Two clean passes: speed up to {}%", pc(v)), Some(v)),
-            Step::Speed(v) => (format!("Rough passes: back to {}% speed", pc(v)), Some(v)),
-            Step::More => {
-                if !self.dd.raise(&looped) {
-                    return None;
-                }
-                let entry = self.loops.entry((ms(range.0), ms(range.1))).or_default();
-                entry.levels += 1;
-                entry.from = Some(entry.from.map_or(LEVEL_SPEED, |f| f.min(LEVEL_SPEED)));
-                let back = (speed > LEVEL_SPEED + 1e-6).then_some(LEVEL_SPEED);
-                (
-                    match back {
-                        Some(v) => format!("Two clean passes: more notes, at {}% speed to learn them", pc(v)),
-                        None => "Two clean passes: more notes".into(),
-                    },
-                    back,
-                )
+        let key = (ms(range.0), ms(range.1));
+        let steps = self.goal.then == Then::Up && !by_note;
+        let entry = self.loops.entry(key).or_default();
+        let from = *entry.from.get_or_insert(speed);
+        if !good {
+            self.streak = 0;
+            entry.shaky = if acc < 0.8 { entry.shaky + 1 } else { 0 };
+            entry.rough = if acc < 0.6 { entry.rough + 1 } else { 0 };
+            if !steps || (entry.rough < 2 && entry.shaky < 3) {
+                return out;
             }
-            Step::Fewer => {
-                if !self.dd.lower(&looped) {
-                    return None;
+            (entry.rough, entry.shaky) = (0, 0);
+            if entry.levels > 0 {
+                entry.levels -= 1;
+                if self.dd.lower(&self.looped(range)) {
+                    out.says = Some("Rough passes: fewer notes again".into());
+                    self.change(range, t, speed, None, true, &mut out);
                 }
-                ("Rough passes: fewer notes again".into(), None)
+            } else if speed > from + 1e-6 {
+                let to = snap(speed - STEP).max(from);
+                out.says = Some(format!("Rough passes: back to {:.0}% speed", to * 100.0));
+                self.change(range, t, speed, Some(to), false, &mut out);
             }
-        };
-        // in the lead-in it can still change this time round; else it waits for the next turn
-        if t <= range.0 - LEAD_LOOP {
-            let tab = self
-                .ladder
-                .phrases
-                .iter()
-                .rposition(|p| p.start <= range.0 + 1e-3)
-                .filter(|&i| self.window(i).0 > t || !self.dd.in_play())
-                .and_then(|i| self.retab(i));
-            self.settling = tab.is_none() && !matches!(step, Step::Speed(_));
-            return Some((says, tab, to));
+            return out;
         }
-        self.speed = to.map(|v| (speed, v));
-        self.settling = true;
-        Some((says, None, None))
+        (entry.rough, entry.shaky) = (0, 0);
+        self.streak += 1;
+        if self.streak < self.goal.times {
+            return out;
+        }
+        self.streak = 0;
+        self.reached += 1;
+        let mut what = String::new();
+        if self.goal.then == Then::Next {
+            out.next = true;
+        } else if steps && speed < 1.0 - 1e-6 {
+            let to = snap(speed + STEP).min(1.0);
+            what = format!(" Speed up to {:.0}%.", to * 100.0);
+            self.change(range, t, speed, Some(to), false, &mut out);
+        } else if steps {
+            if self.dd.raise(&self.looped(range)) {
+                let entry = self.loops.entry(key).or_default();
+                entry.levels += 1;
+                entry.from = Some(from.min(LEVEL_SPEED));
+                let to = (speed > LEVEL_SPEED + 1e-6).then_some(LEVEL_SPEED);
+                what = match to {
+                    Some(v) => format!(" More notes, at {:.0}% speed to learn them.", v * 100.0),
+                    None => " More notes.".into(),
+                };
+                self.change(range, t, speed, to, true, &mut out);
+            } else {
+                what = " That's full speed with every note.".into();
+            }
+        }
+        out.says = Some(format!("Goal reached!{what}"));
+        out
+    }
+
+    /// A loop's step: in the lead-in it's made this time round, else it waits for the next turn, and the pass going
+    /// on doesn't count.
+    fn change(
+        &mut self,
+        range: (f64, f64),
+        t: f64,
+        speed: f64,
+        to: Option<f64>,
+        notes: bool,
+        out: &mut Passed,
+    ) {
+        if t > range.0 - LEAD_LOOP {
+            self.speed = to.map(|v| (speed, v));
+            self.settling = true;
+            return;
+        }
+        out.speed = to;
+        if notes {
+            let p = &self.ladder.phrases;
+            let first = p.iter().rposition(|p| p.start <= range.0 + 1e-3);
+            out.tab = first
+                .filter(|&i| self.window(i).0 > t)
+                .and_then(|i| self.retab(i));
+            self.settling = out.tab.is_none();
+        }
+    }
+
+    /// Where a loop of `range` moves on to: the next phrase with anything to play, or (for a loop that isn't a
+    /// phrase) as many bars again.
+    pub fn after(
+        &self,
+        range: (f64, f64),
+        bars: &[f64],
+        length: f64,
+        groups: &[NoteGroup],
+    ) -> Option<(f64, f64)> {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+        let phrases: Vec<f64> = self.ladder.phrases.iter().map(|p| p.start.max(0.0)).collect();
+        let end = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(length);
+        let is_phrase =
+            (0..phrases.len()).any(|i| near(phrases[i], range.0) && near(end(&phrases, i + 1), range.1));
+        let (starts, n) = if is_phrase {
+            (&phrases[..], 1)
+        } else {
+            let inside = bars
+                .iter()
+                .filter(|&&b| b >= range.0 - 0.05 && b < range.1 - 0.05);
+            (bars, inside.count().max(1))
+        };
+        let first = starts.partition_point(|&s| s < range.1 - 0.05);
+        (first..starts.len())
+            .step_by(n)
+            .map(|i| (starts[i], end(starts, i + n)))
+            .find(|&(a, b)| b - a > 0.2 && groups.iter().any(|g| g.t >= a - 0.02 && g.t < b - 0.02))
     }
 
     /// The loop turned at `speed`: the speed it goes on at, when a step waited for this.
@@ -606,38 +717,96 @@ mod tests {
         assert_eq!(t.view().phrases[11].level, 2);
     }
 
+    fn goal(t: &mut Teacher, target: u32, times: u32, then: Then) {
+        t.ask(Ask::Goal {
+            goal: Goal { target, times, then },
+        });
+    }
+
+    #[test]
+    fn a_goal_is_so_many_passes_in_a_row_at_the_target_or_better() {
+        let mut t = teacher(false);
+        let range = (16.0, 32.0);
+        let pass = |t: &mut Teacher, acc: f64| t.loop_pass(range, 0.7, false, acc, 15.0).says.is_some();
+        // (89.6% shows as 90%)
+        assert!(!pass(&mut t, 0.896) && !pass(&mut t, 0.95));
+        assert_eq!(t.view().streak, 2);
+        // one below it starts again
+        assert!(!pass(&mut t, 0.89) && !pass(&mut t, 0.9) && !pass(&mut t, 0.9));
+        assert!(pass(&mut t, 1.0));
+        let v = t.view();
+        assert_eq!((v.streak, v.reached, v.passes.len()), (0, 1, 6));
+        assert_eq!(v.passes[2], (89, false));
+        // an easier one
+        goal(&mut t, 70, 1, Then::Stay);
+        assert!(!pass(&mut t, 0.69) && pass(&mut t, 0.7));
+        // another speed starts the row again
+        goal(&mut t, 70, 2, Then::Stay);
+        assert!(!pass(&mut t, 0.9));
+        assert!(t.loop_pass(range, 0.8, false, 0.9, 15.0).says.is_none());
+        t.new_loop();
+        assert_eq!((t.view().streak, t.view().passes.len()), (0, 0));
+    }
+
     #[test]
     fn a_loop_speeds_up_then_gets_more_notes_and_rough_passes_take_them_back() {
-        let mut t = teacher(true);
+        let mut t = teacher(false);
+        goal(&mut t, 90, 2, Then::Up);
         let range = (16.0, 32.0);
-        assert!(t.loop_pass(range, 0.95, 1.0, 15.0).is_none());
-        let (_, tab, to) = t.loop_pass(range, 0.95, 0.95, 15.0).unwrap();
-        assert!(tab.is_none());
-        assert_eq!(to, Some(1.0));
-        assert!(t.loop_pass(range, 1.0, 1.0, 15.0).is_none());
-        let (_, tab, to) = t.loop_pass(range, 1.0, 1.0, 15.0).unwrap();
-        assert_eq!((tab.expect("more notes").seam, to), (16.0, Some(LEVEL_SPEED)));
-        assert!(t.loop_pass(range, 0.85, 0.3, 15.0).is_none());
-        let (_, tab, to) = t.loop_pass(range, 0.85, 0.3, 15.0).unwrap();
-        assert!(tab.is_some() && to.is_none());
+        assert!(t.loop_pass(range, 0.95, false, 1.0, 14.0).says.is_none());
+        let p = t.loop_pass(range, 0.95, false, 0.95, 14.0);
+        assert!(p.tab.is_none() && p.says.is_some());
+        assert_eq!(p.speed, Some(1.0));
+        assert!(t.loop_pass(range, 1.0, false, 1.0, 14.0).says.is_none());
+        let p = t.loop_pass(range, 1.0, false, 1.0, 14.0);
+        assert_eq!(
+            (p.tab.expect("more notes").seam, p.speed),
+            (16.0, Some(LEVEL_SPEED))
+        );
+        assert!(t.loop_pass(range, 0.85, false, 0.3, 14.0).says.is_none());
+        let p = t.loop_pass(range, 0.85, false, 0.3, 14.0);
+        assert!(p.tab.is_some() && p.speed.is_none());
         assert_eq!(t.view().phrases[1].level, 0);
+        // note by note has no speed to step
+        t.loop_pass(range, 0.85, true, 1.0, 14.0);
+        let p = t.loop_pass(range, 0.85, true, 1.0, 14.0);
+        assert!(p.says.is_some() && p.speed.is_none() && p.tab.is_none());
     }
 
     #[test]
     fn with_no_lead_in_a_loops_step_waits_for_its_turn() {
-        let mut t = teacher(true);
+        let mut t = teacher(false);
+        goal(&mut t, 90, 2, Then::Up);
         let range = (16.0, 32.0);
-        t.loop_pass(range, 0.7, 1.0, 16.6);
-        let (_, tab, to) = t.loop_pass(range, 0.7, 1.0, 16.6).unwrap();
-        assert!(tab.is_none() && to.is_none());
+        let pass = |t: &mut Teacher, speed: f64| t.loop_pass(range, speed, false, 1.0, 16.6);
+        pass(&mut t, 0.7);
+        let p = pass(&mut t, 0.7);
+        assert!(p.tab.is_none() && p.speed.is_none() && p.says.is_some());
         assert_eq!(t.turned(0.7), Some(0.75));
         assert_eq!(t.turned(0.7), None);
         // the pass that was going on doesn't count toward the next step
-        assert!(t.loop_pass(range, 0.75, 1.0, 16.6).is_none());
-        assert!(t.loop_pass(range, 0.75, 1.0, 16.6).is_none());
-        assert!(t.loop_pass(range, 0.75, 1.0, 16.6).is_some());
+        assert!(pass(&mut t, 0.7).says.is_none());
+        assert!(pass(&mut t, 0.75).says.is_none());
+        assert!(pass(&mut t, 0.75).says.is_some());
         // changed by hand meanwhile: that stands
         assert_eq!(t.turned(0.9), None);
+    }
+
+    #[test]
+    fn a_loop_moves_on_to_the_next_phrase_or_as_many_bars() {
+        let mut t = teacher(false);
+        goal(&mut t, 90, 1, Then::Next);
+        assert!(t.loop_pass((16.0, 32.0), 1.0, false, 1.0, 15.0).next);
+        let mut groups = played(&t, Judgement::Hit);
+        let bars: Vec<f64> = (0..96).map(|i| i as f64 * 2.0).collect();
+        let after = |r, g: &[NoteGroup]| t.after(r, &bars, 192.0, g);
+        assert_eq!(after((16.0, 32.0), &groups), Some((32.0, 48.0)));
+        assert_eq!(after((176.0, 192.0), &groups), None);
+        // two bars, then the two after them
+        assert_eq!(after((4.0, 8.0), &groups), Some((8.0, 12.0)));
+        // a phrase with nothing to play is passed over
+        groups.retain(|g| !(32.0..48.0).contains(&g.t));
+        assert_eq!(after((16.0, 32.0), &groups), Some((48.0, 64.0)));
     }
 
     #[test]
@@ -651,7 +820,7 @@ mod tests {
             Teacher::new(arr, Some(ladder), Some((file.clone(), "b|Lead".into())), &c)
         };
         let mut t = open();
-        assert!(t.full() && !t.auto());
+        assert!(t.full() && !t.view().auto);
         t.ask(Ask::Down { phrase: 3 });
         t.ask(Ask::Lock { phrase: 4 });
         t.save().unwrap();

@@ -6,7 +6,7 @@ import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest } from "./layou
 import { keep, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
-import { TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
+import { GoalPanel, TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -20,6 +20,7 @@ let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 const marks = new Marks();
 const teacher = new TeacherPanel($, (t) => go(t));
+const goal = new GoalPanel($, (goal) => send("teach", { ask: { what: "goal", goal } }));
 let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
 
@@ -445,6 +446,7 @@ function showPlace() {
     s.shown = f;
   }
   teacher.show(t, { speed: state.speed, looping: !!state.range, byNote: state.by_note });
+  if (teacher.view) goal.show(teacher.view, !!state.range, state.by_note);
   showPhraseLoop(t);
   if (kept === 0 || (state.playing && performance.now() - kept > 5000)) keepPlace();
 }
@@ -533,7 +535,7 @@ function played(u) {
   const { level, marks: _, tab: _tab, teacher: _teacher, says: _says, held: _held, wrong: _wrong, ...score } = u;
   if (level !== playing?.level) showLevel($, level);
   const key = JSON.stringify([score, !!state.range]);
-  if (key !== played.key) showScore($, u, !!state.range);
+  if (key !== played.key) showScore($, u);
   played.key = key;
   playing = u;
 }
@@ -640,6 +642,7 @@ async function openSong(row, part = mainPart(row), t = 0) {
   chart = c;
   marks.open(c.notes);
   teacher.open(c);
+  goal.open();
   if (taught?.chart === c.id) teacher.take(taught.view);
   $("opening").hidden = true;
   $("about").textContent = [c.tuning, c.capo ? `capo ${c.capo}` : ""].filter(Boolean).join(" · ");

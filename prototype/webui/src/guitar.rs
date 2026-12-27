@@ -76,12 +76,11 @@ pub enum Done {
     Pass {
         tally: Tally,
         timing: Option<f64>,
+        /// 0..1. Played note by note, only the notes right first time count.
+        accuracy: f64,
     },
     /// The song's end; `whole` when every note was there to be played, at full speed.
-    Song {
-        tally: Tally,
-        whole: bool,
-    },
+    Song { tally: Tally, whole: bool },
 }
 
 /// The song as the scorer needs it for one step.
@@ -105,6 +104,8 @@ struct Tail {
     range: Option<(f64, f64)>,
     /// Whether it was played from the loop's start.
     whole: bool,
+    /// Notes that took more than one try, note by note.
+    fumbled: usize,
     /// Plucks just before the turn that may be the next pass's first note.
     carry: Vec<Pluck>,
 }
@@ -122,6 +123,8 @@ pub struct Score {
     /// Notes just before the place jumped to: never played, so never missed.
     skipped: Vec<usize>,
     recent: Vec<Pluck>,
+    /// The notes a wrong one was played for, as the song waited at them.
+    fumbled: Vec<usize>,
     range: Option<(f64, f64)>,
     /// Played from the song's start at full speed with nothing left out.
     whole: bool,
@@ -187,6 +190,7 @@ impl Score {
             behind: None,
             skipped: Vec::new(),
             recent: Vec::new(),
+            fumbled: Vec::new(),
             range: None,
             whole: true,
             pass: false,
@@ -227,6 +231,7 @@ impl Score {
     fn start_at(&mut self, t: f64) {
         self.scorer.reset_from(t);
         self.recent.clear();
+        self.fumbled.clear();
         self.skipped = self
             .scorer
             .groups
@@ -258,6 +263,11 @@ impl Score {
             shift: end - start,
             range: self.range,
             whole: self.pass,
+            fumbled: self
+                .fumbled
+                .iter()
+                .filter(|&&i| self.other.groups[i].state == Some(Judgement::Hit))
+                .count(),
             carry,
         });
         self.start_at(start);
@@ -282,9 +292,11 @@ impl Score {
     fn sum_up(&mut self, tail: &Tail, done: &mut Vec<Done>) {
         let sum = tally(&self.other, tail.range);
         if tail.whole && sum.judged() > 0 {
-            self.last_pass = sum.accuracy();
+            let accuracy = sum.accuracy().unwrap_or(0.0) - tail.fumbled as f64 / sum.judged() as f64;
+            self.last_pass = Some(accuracy);
             done.push(Done::Pass {
                 tally: sum,
+                accuracy,
                 timing: timing(&self.other, tail.range),
             });
         }
@@ -331,7 +343,11 @@ impl Score {
         };
         self.scorer
             .feed(plucks.iter().map(|&index| Pluck { index, song_time }));
-        self.scorer.wait_on(gi, since, live, wall)
+        let held = self.scorer.wait_on(gi, since, live, wall);
+        if held == Held::Wrong && !self.fumbled.contains(&gi) {
+            self.fumbled.push(gi);
+        }
+        held
     }
 
     /// Past note `gi` without playing it: missed.
@@ -613,7 +629,7 @@ mod tests {
             streak: 3,
             ..Default::default()
         };
-        let [Done::Pass { tally, timing }] = p.done[..] else {
+        let [Done::Pass { tally, timing, .. }] = p.done[..] else {
             panic!("{:?}", p.done)
         };
         assert_eq!(tally, hits);
@@ -670,6 +686,19 @@ mod tests {
         };
         assert_eq!((tally.hit, tally.missed), (2, 2));
         assert_eq!(p.score.groups().len(), 4);
+    }
+
+    #[test]
+    fn note_by_note_a_pass_counts_notes_right_first_time() {
+        let mut p = Practice::new(&FOUR, (4.0, 6.0), &[(0.01, 0), (0.5, 3), (1.0, 5), (1.5, 7)]);
+        p.until(1.0);
+        p.score.fumbled.push(1);
+        p.until(2.7);
+        let [Done::Pass { tally, accuracy, .. }] = p.done[..] else {
+            panic!("{:?}", p.done)
+        };
+        assert_eq!((tally.hit, accuracy), (4, 0.75));
+        assert!(p.score.fumbled.is_empty());
     }
 
     #[test]

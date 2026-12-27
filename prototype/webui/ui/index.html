@@ -119,8 +119,24 @@
             <p class="score-line counts quiet">
               <span><b id="n-hit">0</b> hit</span><span><b id="n-off">0</b> early/late</span><span><b id="n-missed">0</b> missed</span>
             </p>
-            <p id="last-pass" class="quiet" hidden></p>
           </div>
+        </details>
+        <details id="goal" open>
+          <summary>Loop goal <span id="goal-count" class="quiet mono"></span></summary>
+          <div class="pick">
+            <select id="goal-target" aria-label="Accuracy to reach on each pass" title="How accurate a pass has to be. Early and late notes count half."></select>
+            <select id="goal-times" aria-label="Passes in a row"></select>
+            <select id="goal-then" aria-label="When the goal is reached" title="When the goal is reached">
+              <option value="stay">then keep looping</option>
+              <option value="up">then speed up</option>
+              <option value="next">then next part</option>
+            </select>
+          </div>
+          <div id="goal-now">
+            <div id="goal-dots" role="img"></div>
+            <div id="goal-passes" role="img"></div>
+          </div>
+          <p id="goal-says" class="quiet"></p>
         </details>
         <details id="notes" open>
           <summary>Note and neck</summary>
@@ -150,7 +166,7 @@
           <div class="pick">
             <button id="replay-bar" title="Play this bar again (Z)">Replay bar</button>
             <button id="loop-phrase" aria-pressed="false" title="Loop this phrase, or stop (Shift+L)">Loop phrase</button>
-            <label id="auto-says" title="On: clean passes add notes and rough ones take them away. In a loop, clean passes bring the speed up first.">Auto <button id="auto" role="switch" aria-checked="false" aria-label="Auto: levels follow how you play"><span></span></button></label>
+            <label id="auto-says" title="On: clean passes of a phrase add notes and rough ones take them away. A loop has its own goal instead.">Auto <button id="auto" role="switch" aria-checked="false" aria-label="Auto: levels follow how you play"><span></span></button></label>
           </div>
         </details>
         <p id="steady" class="quiet small">Play head: not measured yet</p>
