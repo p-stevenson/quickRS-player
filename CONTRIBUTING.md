@@ -59,8 +59,8 @@ Building on Mac or Linux
 Before you open a pull request
 ------------------------------
 
-The workflow in `.github/workflows/ci.yml` only runs in the original repository, so run its three checks
-yourself:
+The workflow in `.github/workflows/ci.yml` runs these three checks on Windows for every pull request. To run
+them yourself first:
 
 ```
 cargo fmt --all
