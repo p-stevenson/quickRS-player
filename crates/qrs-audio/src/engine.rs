@@ -649,6 +649,12 @@ impl Engine {
         self.out(OutCmd::Replace(song));
     }
 
+    /// The song as the engine plays it, at the output's rate. (It's fitted again when an output opens at another
+    /// rate, so the copy given to `load_song` may be at an old one.) A slowed version is made from this.
+    pub fn song(&self) -> Option<Arc<SongBuffer>> {
+        self.inner.ctl.lock().persist.song.clone()
+    }
+
     pub fn unload(&self) {
         {
             let mut c = self.inner.ctl.lock();
@@ -777,14 +783,18 @@ impl Engine {
         self.inner.shared.clock.load()
     }
 
-    /// Play at `speed` of the original tempo from a slowed-down buffer (None: back to the original).
+    /// Play at `speed` of the original tempo from a slowed-down buffer (None: back to the original). A buffer made
+    /// at another rate than the output's would play at the wrong speed: it isn't taken, and the original plays until
+    /// one at the new rate comes (the output was reopened meanwhile).
     pub fn set_speed(&self, speed: f64, stretched: Option<Arc<StretchBuffer>>) {
-        {
-            let mut c = self.inner.ctl.lock();
-            c.persist.speed = if stretched.is_some() { speed } else { 1.0 };
-            c.persist.stretched = stretched.clone();
+        // (one lock for the check and the command, so an output at a new rate can't open in between)
+        let mut c = self.inner.ctl.lock();
+        let stretched = stretched.filter(|b| b.rate == c.rate);
+        c.persist.speed = if stretched.is_some() { speed } else { 1.0 };
+        c.persist.stretched = stretched.clone();
+        if let Some(tx) = c.out_tx.as_mut() {
+            let _ = tx.push(OutCmd::Speed(speed, stretched));
         }
-        self.out(OutCmd::Speed(speed, stretched));
     }
 
     pub fn speed(&self) -> f64 {

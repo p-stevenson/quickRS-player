@@ -1724,3 +1724,74 @@ fn a_looped_selection_stops_with_note_by_note_and_the_loop_keys() {
         assert_eq!(h.p.synth.state, SynthState::Idle, "{act} stops it");
     }
 }
+
+// -- the device's sample rate changing under an open song ------------------------------------------------------
+
+/// The engine moved to a device at `rate`, and the player's next frames.
+fn move_to(h: &mut H, rate: u32) {
+    let e = h.p.engine().unwrap().clone();
+    let id = format!("null:{rate}");
+    e.open(Route {
+        input: Some(InputRoute {
+            device: null(&id),
+            channel: 0,
+        }),
+        output: Some(null(&id)),
+        exclusive: false,
+        buffer: BufferSize::Frames(256),
+        base_channel: 0,
+    });
+    assert!(e.settle(Duration::from_secs(10)));
+    assert_eq!(e.rate(), rate);
+    h.tick(0.1);
+}
+
+/// The version playing is made at the engine's rate, `speed` of the song and as long as that makes it. (A copy at
+/// another rate plays too fast or slow, and drifts from the tab.)
+fn assert_version(h: &H, speed: f64, semitones: f32) {
+    let e = h.p.engine().unwrap();
+    let job = h.p.stretch.as_ref().expect("a slowed or shifted version");
+    assert_eq!(job.buffer.rate, e.rate(), "made at the engine's rate");
+    assert_eq!((job.speed, job.semitones), (speed, semitones));
+    assert_eq!((e.speed(), h.speed()), (speed, speed));
+    let (made, want) = (job.buffer.frames as f64 / e.rate() as f64, e.duration() / speed);
+    assert!((made - want).abs() < 0.01, "{made} s of audio, not {want}");
+}
+
+#[test]
+fn slowing_down_after_the_rate_changed_plays_at_the_right_speed() {
+    let mut h = H::new();
+    h.settle();
+    move_to(&mut h, 44100);
+    h.p.set_speed_to(0.5);
+    h.settle();
+    assert_version(&h, 0.5, 0.0);
+}
+
+#[test]
+fn a_slowed_song_stays_slowed_when_the_rate_changes() {
+    let mut h = H::new();
+    h.settle();
+    h.p.set_speed_to(0.7);
+    h.settle();
+    assert_version(&h, 0.7, 0.0);
+    move_to(&mut h, 44100);
+    assert_version(&h, 0.7, 0.0);
+    move_to(&mut h, 48000);
+    assert_version(&h, 0.7, 0.0);
+    // and back to full speed, the original
+    h.p.set_speed_to(1.0);
+    h.settle();
+    assert!(h.p.stretch.is_none());
+    assert_eq!(h.speed(), 1.0);
+}
+
+#[test]
+fn a_pitch_shift_stays_when_the_rate_changes() {
+    let mut h = H::new();
+    h.settle();
+    h.p.mixer.pitch = 2;
+    h.p.restretch(1.0, true);
+    move_to(&mut h, 44100);
+    assert_version(&h, 1.0, 2.0);
+}
