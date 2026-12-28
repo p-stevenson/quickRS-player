@@ -53,7 +53,6 @@ export function bendText(half) {
 
 /** A note's tooltip: a line for each way it's played; null for a plain one. */
 export function tip(note) {
-  if (!note.tech) return null;
   const line = (way) => {
     let [name, how] = WAYS[way];
     if (way === "slide") how = `Keep pressing as you slide to fret ${note.to}`;
@@ -63,7 +62,8 @@ export function tip(note) {
     }
     return `${name}: ${how}`;
   };
-  return note.tech.map(line).join("\n");
+  const lines = [...(note.tech ?? []).map(line), ...(note.group === null ? ["Not scored: the song leaves this note out of the score"] : [])];
+  return lines.join("\n") || null;
 }
 
 /** A note's fret as the tab counts it (NaN for a muted one). */
