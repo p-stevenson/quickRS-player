@@ -29,14 +29,6 @@ export function reading(midi, opens, only = null) {
   return { string: found.string, cents, semis: off < 0.5 ? 0 : Math.sign(found.by) * Math.round(off) };
 }
 
-/** "Tune up", or how far off it is when that's a semitone or more. */
-export function advice({ string, cents, semis }, tuned) {
-  if (string === null) return "Not near a string";
-  if (semis) return `${Math.abs(semis)} semitone${Math.abs(semis) === 1 ? "" : "s"} ${semis > 0 ? "sharp" : "flat"}`;
-  if (tuned) return "In tune";
-  return cents > 0 ? "Tune down" : "Tune up";
-}
-
 /** How fast the bars drift, in cents. */
 export const drift = ({ cents, semis }) => (semis ? Math.sign(semis) * 120 : cents);
 
@@ -104,7 +96,6 @@ export class Tuner {
     $("tuner-octave").textContent = now ? Math.floor(note / 12) - 1 : "";
     const cents = now && Math.round(now.cents);
     $("tuner-cents").textContent = now ? `${cents > 0 ? "+" : cents < 0 ? "−" : ""}${Math.abs(cents)} ¢` : "";
-    $("tuner-says").textContent = now ? advice(now, this.tuned) : "";
     $("strobe").classList.toggle("quiet", !now);
     $("tuner-on").classList.toggle("tuned", this.tuned);
     this.buttons?.forEach((b, i) => {

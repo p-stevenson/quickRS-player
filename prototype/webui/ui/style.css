@@ -142,6 +142,8 @@ body.no-tools #tools, body.no-side #side { display: none; }
 #rows text.chord { font-family: "Inter", sans-serif; }
 #rows g.here text.chord { fill: var(--acc); }
 #rows g.banded text:is(.number, .chord, .section) { fill: var(--ink); }
+#rows text.section { cursor: pointer; }
+#rows text.section:hover { fill: var(--acc); }
 #now { position: absolute; left: 0; top: 0; border-radius: 7px; background: var(--lit); pointer-events: none; }
 #range div { position: absolute; border-top: 3px solid var(--acc); pointer-events: none; }
 #range .loop { background: var(--loop); }
@@ -247,12 +249,11 @@ summary > span { margin-left: auto; font-weight: 400; }
 #tuner-note { font-size: 30px; font-weight: 700; line-height: 1; }
 #tuner-octave { margin-left: 2px; font-size: 12.5px; }
 #tuner-cents { display: block; min-height: 18px; margin-top: 4px; font-size: 13.5px; }
-#strobe { flex: 1; display: grid; gap: 2px; height: 36px; border-radius: 6px; overflow: hidden; background: var(--well); color: var(--acc); transition: color 0.35s, opacity 0.35s; }
+#strobe { flex: 1; display: grid; gap: 2px; height: 72px; border-radius: 6px; overflow: hidden; background: var(--well); color: var(--acc); transition: color 0.35s, opacity 0.35s; }
 #strobe.quiet { opacity: 0.3; color: var(--muted); }
 #strobe span { margin: 0 -56px; background: repeating-linear-gradient(to right, currentColor 0 calc(var(--per) / 2), transparent 0 var(--per)); will-change: transform; }
-#tuner-says { min-height: 18px; margin: 9px 0 12px; }
-.tuned :is(#strobe, #tuner-says, #tuner-cents) { color: var(--hit); }
-#tuner-strings { display: flex; gap: 5px; }
+.tuned :is(#strobe, #tuner-cents) { color: var(--hit); }
+#tuner-strings { display: flex; gap: 5px; margin-top: 12px; }
 #tuner-strings button { flex: 1; height: 28px; padding: 0; border-radius: 7px; color: var(--muted); }
 #tuner-strings button.near { border-color: var(--acc); color: var(--ink); }
 .tuned #tuner-strings button.near { border-color: var(--hit); color: var(--hit); }

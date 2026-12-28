@@ -20,7 +20,7 @@ let state = { playing: false, buffering: false, speed: 1, start: 1, range: null,
 let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 const marks = new Marks();
-const teacher = new TeacherPanel($, (t) => go(t));
+const teacher = new TeacherPanel($, (i) => loopOver(phraseSpan(chart, i)));
 const tuner = new Tuner($);
 const goal = new GoalPanel($, (goal) => send("teach", { ask: { what: "goal", goal } }), (percent) => setSpeed(percent));
 let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
@@ -120,7 +120,13 @@ function fillBars() {
     if (filled[i]?.key !== key) {
       const bar = layout.bars[i];
       barEls[i].replaceChildren();
-      for (const { text, ...at } of barWords(bar, chords, section)) svg(barEls[i], "text", { ...at, y: size.name + 3 }, text);
+      for (const { text, ...at } of barWords(bar, chords, section)) {
+        const word = svg(barEls[i], "text", { ...at, y: size.name + 3 }, text);
+        if (text === section && at.class === "section") {
+          word.dataset.bar = i;
+          svg(word, "title", {}, `Loop ${section}, or stop`);
+        }
+      }
       const els = notes.map((k) => {
         const n = chart.notes[k];
         const at = { x: layout.xIn(bar, n.t), y: digitY[n.string], "font-size": size.digits };
@@ -470,12 +476,23 @@ function showPhraseLoop(t) {
   phraseLooped = on;
 }
 
-function loopPhrase() {
-  if (!chart) return;
-  if (phraseLooped) return loopOff();
+/** Loops `range` and goes to its start; no loop any more when that's the one going on. */
+async function loopOver(range) {
+  if (loopIs(range)) return loopOff();
+  const [a, b] = range;
+  if (b - a <= 0.2) return go(a);
   from = null;
-  send("set_loop", { range: phraseHere() });
+  // (one after the other: the session itself only goes to a loop it's outside of)
+  await ask("set_loop", { range }).then(
+    () => go(leadStart(lead, a, chart.beats, chart.bars.map((b) => b.start))),
+    () => {},
+  );
 }
+
+const loopPhrase = () => chart && (phraseLooped ? loopOff() : void loopOver(phraseHere()));
+
+/** The section whose name is on `bar`. */
+const sectionOn = (bar) => strip.findLast((s) => layout.barIndex(s.from + 1e-3) === bar);
 
 /** Back to this bar's first beat, or the bar before's when this one has only just begun. */
 function replayBar() {
@@ -694,7 +711,7 @@ const songPlace = () => here() - Number($("picture").value) / 1000;
 /** ...and for the phrase: a loop's lead-in, which is in the one before, belongs to the loop. */
 const phrasePlace = () => {
   const t = songPlace();
-  return state.playing && state.range && t >= turn - 0.05 ? Math.max(t, state.range[0]) : t;
+  return state.range && t >= turn - 0.05 ? Math.max(t, state.range[0]) : t;
 };
 let from = null; // a loop's start set, its end not yet
 
@@ -883,7 +900,7 @@ document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".menu")) for (const b of menus) fold(b);
 });
 
-// a click goes there, a drag loops what it covers
+// a click goes there (on a section's name, it loops that), a drag loops what it covers
 let drag = null;
 const place = (e) => {
   const r = $("tab").getBoundingClientRect();
@@ -895,7 +912,8 @@ const dragged = (e) => {
 };
 $("tab").addEventListener("pointerdown", (e) => {
   if (!layout || e.button !== 0) return;
-  drag = { x: e.clientX, y: e.clientY, t: place(e), moved: false };
+  const name = e.target.closest("text.section");
+  drag = { x: e.clientX, y: e.clientY, t: place(e), moved: false, section: name && sectionOn(Number(name.dataset.bar)) };
   $("tab").setPointerCapture(e.pointerId);
 });
 $("tab").addEventListener("pointermove", (e) => {
@@ -906,9 +924,10 @@ $("tab").addEventListener("pointermove", (e) => {
 $("tab").addEventListener("pointerup", (e) => {
   if (!drag) return;
   const range = drag.moved ? dragged(e) : null;
-  const t = drag.t;
+  const { t, section } = drag;
   drag = null;
-  if (!range) go(t);
+  if (!range && section) void loopOver([section.from, section.to]);
+  else if (!range) go(t);
   else if (range[1] > range[0] + 0.2) {
     handsOff = 0; // (the session goes to the loop when the song is outside it)
     send("set_loop", { range });
@@ -998,7 +1017,7 @@ async function selftest(seconds) {
   // the tuner, with the test signal in: an open A
   if (playing?.input === "on" && tunerOn) {
     for (let k = 0; !tuner.tuned && k < 30; k++) await wait(0.1);
-    must(tuner.tuned && $("tuner-note").textContent === "A", `the tuner says ${$("tuner-note").textContent} ${$("tuner-says").textContent}`);
+    must(tuner.tuned && $("tuner-note").textContent === "A", `the tuner says ${$("tuner-note").textContent} ${$("tuner-cents").textContent}`);
   }
   // a click on a phrase picks that one, with the play head shifted too (stopped, so it stays at the phrase's start)
   const shift = $("picture").value;
@@ -1009,6 +1028,10 @@ async function selftest(seconds) {
     $("phrase-bars").children[5].click();
     await wait(0.4);
     must($("phrase-bars").children[5].classList.contains("here"), `with the picture at ${ms} ms, phrase 6 isn't the one picked`);
+    must(state.range?.[0] === 80 && state.range[1] === 96, `phrase 6 isn't looped: ${state.range}`);
+    $("phrase-bars").children[5].click();
+    await wait(0.3);
+    must(!state.range, "a second click didn't end the loop");
   }
   $("picture").value = shift;
   await ask("set_picture", { ms: Number(shift) });

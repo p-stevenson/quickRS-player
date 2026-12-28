@@ -6,7 +6,7 @@ import { LEFT, Layout, SIZES, leadStart, nearest } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
 import { nextWords, phraseAt, phraseSpan } from "../ui/teacher.js";
-import { advice, drift, reading } from "../ui/tuner.js";
+import { drift, reading } from "../ui/tuner.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
 
@@ -173,8 +173,5 @@ test("the tuner finds the string and says which way to turn it", () => {
   assert.deepEqual(near(52), [0, 0, 0]); // (the low E's 12th fret harmonic, not the D string two semitones off)
   assert.deepEqual(near(70), [null, 0, 0]);
   assert.deepEqual(near(36, 0), [0, 0, -4]);
-  assert.equal(advice(reading(45.02, E), true), "In tune");
-  assert.equal(advice(reading(44.9, E), false), "Tune up");
-  assert.equal(advice(reading(47, E), false), "2 semitones sharp");
   assert.ok(drift(reading(45.1, E)) > 0 && drift(reading(38.1, E)) < 0);
 });

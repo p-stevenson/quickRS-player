@@ -25,6 +25,7 @@ export const phraseAt = (phrases, t) => Math.max(0, lastAtOrBefore(phrases, t + 
 export const phraseSpan = (chart, i) => [Math.max(0, chart.phrases[i][0]), chart.phrases[i + 1]?.[0] ?? chart.length];
 
 export class TeacherPanel {
+  /** `go`: a phrase was picked, by its number. */
   constructor($, go) {
     Object.assign(this, { $, go, chart: null, view: null, here: -1, key: "" });
   }
@@ -37,12 +38,12 @@ export class TeacherPanel {
     $("levels").hidden = !levels;
     $("one-level").hidden = levels;
     $("teacher-level").textContent = "";
-    this.bars = chart.phrases.map(([start], i) => {
+    this.bars = chart.phrases.map((_, i) => {
       const [from, to] = phraseSpan(chart, i);
       const b = document.createElement("button");
       b.style.flex = `${Math.max(0.1, to - from)} 0 0`;
       b.append(document.createElement("span"));
-      b.addEventListener("click", () => this.go(Math.max(0, start)));
+      b.addEventListener("click", () => this.go(i));
       return b;
     });
     $("phrase-bars").replaceChildren(...this.bars);
@@ -67,7 +68,7 @@ export class TeacherPanel {
       b.firstChild.style.height = top > 0 ? `${Math.max(8, (100 * p.level) / top)}%` : "8%";
       b.classList.toggle("mastered", p.mastered);
       b.classList.toggle("locked", p.locked);
-      b.title = `Phrase ${i + 1}: ${top > 0 ? `level ${p.level} of ${top}` : "one level"}`;
+      b.title = `Phrase ${i + 1}: ${top > 0 ? `level ${p.level} of ${top}` : "one level"}. Click to loop it, or stop.`;
     });
     this.key = "";
   }

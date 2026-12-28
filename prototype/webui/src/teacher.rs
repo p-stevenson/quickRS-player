@@ -603,8 +603,8 @@ impl Teacher {
         }
     }
 
-    /// Where a loop of `range` moves on to: the next phrase with anything to play, or (for a loop that isn't a
-    /// phrase) as many bars again.
+    /// Where a loop of `range` moves on to: the next phrase with anything to play, or the next section for a loop of
+    /// a section, or as many bars again.
     pub fn after(
         &self,
         range: (f64, f64),
@@ -615,10 +615,14 @@ impl Teacher {
         let near = |a: f64, b: f64| (a - b).abs() < 0.02;
         let phrases: Vec<f64> = self.ladder.phrases.iter().map(|p| p.start.max(0.0)).collect();
         let end = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(length);
-        let is_phrase =
-            (0..phrases.len()).any(|i| near(phrases[i], range.0) && near(end(&phrases, i + 1), range.1));
-        let (starts, n) = if is_phrase {
+        // (the page's first section starts with the song)
+        let first = |t: f64| if t <= 0.5 { 0.0 } else { t };
+        let sections: Vec<f64> = self.base.sections.iter().map(|s| first(s.start)).collect();
+        let is_one = |v: &[f64]| (0..v.len()).any(|i| near(v[i], range.0) && near(end(v, i + 1), range.1));
+        let (starts, n) = if is_one(&phrases) {
             (&phrases[..], 1)
+        } else if is_one(&sections) {
+            (&sections[..], 1)
         } else {
             let inside = bars
                 .iter()
@@ -932,6 +936,21 @@ mod tests {
         assert_eq!(after((176.0, 192.0), &groups), None);
         // two bars, then the two after them
         assert_eq!(after((4.0, 8.0), &groups), Some((8.0, 12.0)));
+        // a section that isn't a phrase, then the next one, however long
+        let mut arr = chart::test_song();
+        for (s, start) in arr.sections.iter_mut().zip([0.3, 6.0, 20.0, 50.0]) {
+            s.start = start;
+        }
+        arr.sections.truncate(4);
+        let c = Config::load(std::env::temp_dir().join("qrs-webui-no-such-config.json"));
+        let u = Teacher::new(arr, None, None, &c);
+        for (from, to) in [
+            ((0.0, 6.0), (6.0, 20.0)),
+            ((6.0, 20.0), (20.0, 50.0)),
+            ((20.0, 50.0), (50.0, 192.0)),
+        ] {
+            assert_eq!(u.after(from, &bars, 192.0, &groups), Some(to));
+        }
         // a phrase with nothing to play is passed over
         groups.retain(|g| !(32.0..48.0).contains(&g.t));
         assert_eq!(after((16.0, 32.0), &groups), Some((48.0, 64.0)));

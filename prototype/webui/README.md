@@ -26,7 +26,8 @@ notation isn't here.
   or a loop turns. The goal is one for loops and phrases: in a loop, passes of so many percent, so many
   in a row, then more notes until every one shows, 5% faster up to a top speed, and the next part (those that are on);
   five passes below it in a row take the last step back, never below the speed you set. A phrase played straight
-  through gets more notes from one such pass. Note by note, a pass counts the notes right first time. The tab is laid out for
+  through gets more notes from one such pass. Note by note, a pass counts the notes right first time. A click on a phrase in
+  Teacher's strip, or on a section's name on the tab, loops it. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
 - `src/tuner.rs` reads the guitar's pitch 20 times a second as quickRS's tuner does, only while the tuner is shown.
   `ui/tuner.js` finds which of the song's strings it is and draws the strobe.
