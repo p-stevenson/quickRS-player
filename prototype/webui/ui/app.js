@@ -448,14 +448,14 @@ function showPlace() {
     if (f !== s.shown) s.done.style.transform = `scaleX(${f})`;
     s.shown = f;
   }
-  teacher.show(t, { looping: !!state.range, byNote: state.by_note });
+  teacher.show(phrasePlace(), { looping: !!state.range, byNote: state.by_note });
   if (teacher.view) goal.show(teacher.view, speedTimer ? speed : Math.round(state.start * 100), !!state.range, state.by_note);
-  showPhraseLoop(t);
+  showPhraseLoop(songPlace());
   if (kept === 0 || (state.playing && performance.now() - kept > 5000)) keepPlace();
 }
 
 /** The phrase being played, or its section where the part has no phrases: [start, end]. */
-function phraseHere(t = here()) {
+function phraseHere(t = phrasePlace()) {
   if (chart.phrases.length) return phraseSpan(chart, phraseAt(chart.phrases, t));
   const s = strip.findLast((s) => s.from <= t + 0.05) ?? strip[0];
   return [s.from, s.to];
@@ -480,7 +480,7 @@ function loopPhrase() {
 /** Back to this bar's first beat, or the bar before's when this one has only just begun. */
 function replayBar() {
   if (!layout) return;
-  const t = here();
+  const t = songPlace();
   const i = lastAtOrBefore(layout.bars, t + 1e-3, (b) => b.start);
   const back = i > 0 && t - layout.bars[i].start < 0.6 ? 1 : 0;
   go(Math.max(0, layout.bars[Math.max(0, i - back)].start));
@@ -490,7 +490,7 @@ function replayBar() {
 /** Where you are in the song, for Home's Carry on. */
 function keepPlace() {
   kept = performance.now();
-  if (current && chart) remember(current.row, current.part, Math.max(0, here()));
+  if (current && chart) remember(current.row, current.part, Math.max(0, songPlace()));
 }
 
 function showState() {
@@ -625,7 +625,7 @@ async function openSong(row, part = mainPart(row), t = 0) {
       const b = document.createElement("button");
       b.textContent = name;
       b.setAttribute("aria-pressed", key === part);
-      b.addEventListener("click", () => void openSong(row, key, Math.max(0, here())).catch(() => {}));
+      b.addEventListener("click", () => void openSong(row, key, Math.max(0, songPlace())).catch(() => {}));
       return b;
     }),
   );
@@ -687,12 +687,20 @@ function pickAudio() {
 
 // -- controls ------------------------------------------------------------------------------------------------------
 
+/** Where the play head is shown, and where the song itself is: Play head under Sound sets them apart. Whatever is
+ *  chosen by its place (a phrase, a bar, a loop's ends) goes by the song. */
 const here = () => song.at(map.ns(performance.now()));
+const songPlace = () => here() - Number($("picture").value) / 1000;
+/** ...and for the phrase: a loop's lead-in, which is in the one before, belongs to the loop. */
+const phrasePlace = () => {
+  const t = songPlace();
+  return state.playing && state.range && t >= turn - 0.05 ? Math.max(t, state.range[0]) : t;
+};
 let from = null; // a loop's start set, its end not yet
 
 function loopFrom() {
   if (!chart) return;
-  from = nearest(chart.beats, here());
+  from = nearest(chart.beats, songPlace());
   if (state.range && state.range[1] > from + 0.2) send("set_loop", { range: [from, state.range[1]] });
   else {
     send("set_loop", { range: null });
@@ -703,8 +711,8 @@ function loopFrom() {
 
 function loopTo() {
   if (!chart) return;
-  const to = nearest(chart.beats, here());
-  const section = chart.sections[lastAtOrBefore(chart.sections, here(), (s) => s.t)];
+  const to = nearest(chart.beats, songPlace());
+  const section = chart.sections[lastAtOrBefore(chart.sections, songPlace() + 0.05, (s) => s.t)];
   const a = state.range?.[0] ?? from ?? section?.t ?? 0;
   if (to > a + 0.2) {
     $("notice").hidden = true;
@@ -727,7 +735,7 @@ function toggleLoop() {
     lastLoop = { chart, range: state.range };
     return loopOff();
   }
-  const s = strip.findLast((s) => s.from <= here() + 0.05) ?? strip[0];
+  const s = strip.findLast((s) => s.from <= songPlace() + 0.05) ?? strip[0];
   const range = lastLoop?.chart === chart ? lastLoop.range : [nearest(chart.beats, s.from), nearest(chart.beats, s.to)];
   from = null;
   if (range[1] > range[0] + 0.2) send("set_loop", { range });
@@ -751,7 +759,7 @@ function setSpeed(percent) {
 
 function toBar(step) {
   if (!layout) return;
-  const i = lastAtOrBefore(layout.bars, here() + 0.05, (b) => b.start) + step;
+  const i = lastAtOrBefore(layout.bars, songPlace() + 0.05, (b) => b.start) + step;
   send("seek", { t: Math.max(0, layout.bars[Math.min(layout.bars.length - 1, Math.max(0, i))].start) });
 }
 
@@ -772,7 +780,7 @@ $("loop").addEventListener("click", toggleLoop);
 $("by-note").addEventListener("click", byNote);
 $("skip").addEventListener("click", () => send("skip_note"));
 const teach = (what) => {
-  if (chart) send("teach", { ask: { what, phrase: phraseAt(chart.phrases, here()) } });
+  if (chart) send("teach", { ask: { what, phrase: phraseAt(chart.phrases, phrasePlace()) } });
 };
 for (const [id, what] of Object.entries({
   "phrase-easier": "down",
@@ -992,6 +1000,21 @@ async function selftest(seconds) {
     for (let k = 0; !tuner.tuned && k < 30; k++) await wait(0.1);
     must(tuner.tuned && $("tuner-note").textContent === "A", `the tuner says ${$("tuner-note").textContent} ${$("tuner-says").textContent}`);
   }
+  // a click on a phrase picks that one, with the play head shifted too (stopped, so it stays at the phrase's start)
+  const shift = $("picture").value;
+  await ask("toggle_play");
+  for (const ms of [-20, 20]) {
+    $("picture").value = ms;
+    await ask("set_picture", { ms });
+    $("phrase-bars").children[5].click();
+    await wait(0.4);
+    must($("phrase-bars").children[5].classList.contains("here"), `with the picture at ${ms} ms, phrase 6 isn't the one picked`);
+  }
+  $("picture").value = shift;
+  await ask("set_picture", { ms: Number(shift) });
+  await ask("seek", { t: 50 });
+  await ask("toggle_play");
+  await wait(0.3);
   // note by note, with the test signal in: the song waits, and Skip goes on
   if (playing?.input === "on") {
     await ask("set_by_note", { on: true });
