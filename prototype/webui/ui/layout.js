@@ -6,7 +6,10 @@ export const SIZES = {
   medium: { gap: 17, top: 36, digits: 15, name: 16 },
   large: { gap: 20, top: 42, digits: 18.5, name: 18 },
 };
-const FOOT = 30; // under the bottom string, the space between rows included
+const LANE = 12; // more over the top string, for the signs that go there (accents, bends, vibrato)
+const FOOT = 30; // under the bottom string, the space between rows included; there's room in it for palm mutes
+const RHYTHM = 18; // more under that for a strummed part's rhythm, and more again where that goes under palm mutes
+const UNDER_PALM = 13;
 export const LEFT = 26; // the string names
 const PAD = 16; // from a bar line to its first beat
 const PER_ROW = 4;
@@ -56,14 +59,24 @@ export function squeeze(notes) {
   return out;
 }
 
+/** Whether a bar is in one of the chart's strummed stretches. */
+export function isStrummed(spans, bar) {
+  const s = spans[lastAtOrBefore(spans, bar.start + 1e-3, (s) => s[0])];
+  return !!s && bar.start < s[1] - 1e-3;
+}
+
 export class Layout {
   /** `chart` across `width` pixels, at one of `SIZES`. */
   constructor(chart, width, size = SIZES.medium) {
     this.strings = chart.strings.length;
     this.size = size;
-    this.top = size.top;
-    this.bottom = size.top + size.gap * (this.strings - 1);
-    this.rowH = this.bottom + FOOT;
+    this.top = size.top + LANE;
+    this.bottom = this.top + size.gap * (this.strings - 1);
+    // a row with strummed bars is higher, for the rhythm
+    const strummed = chart.strummed ?? [];
+    const under = chart.palm ? UNDER_PALM : 0;
+    this.rhythmY = this.bottom + 11 + under;
+    let y = 0;
     const room = Math.max(200, width - LEFT - 2 - PAD);
     // what each bar's closest two notes need, with every note there (Teacher may show fewer)
     const times = chart.spacing ?? chart.notes.map((n) => n.t);
@@ -89,9 +102,12 @@ export class Layout {
       });
       // (a bar's time runs on to the next bar's first beat; a row's last bar has the room for that inside it)
       this.bars.at(-1).w += PAD;
-      this.rows.push({ first: i, count: row.length, right: x + PAD });
+      const rhythm = row.some((b) => isStrummed(strummed, b));
+      const h = this.bottom + FOOT + (rhythm ? RHYTHM + under : 0);
+      this.rows.push({ first: i, count: row.length, right: x + PAD, y, h });
+      y += h;
     }
-    this.height = this.rows.length * this.rowH;
+    this.height = y;
   }
 
   barIndex(t) {
@@ -120,7 +136,7 @@ export class Layout {
 
   /** The chart time at (x, y). */
   timeAt(x, y) {
-    const row = this.rows[Math.min(this.rows.length - 1, Math.max(0, Math.floor(y / this.rowH)))];
+    const row = this.rows[Math.max(0, lastAtOrBefore(this.rows, y, (r) => r.y))];
     const bars = this.bars.slice(row.first, row.first + row.count);
     const bar = bars[Math.max(0, lastAtOrBefore(bars, x, (b) => b.x + PAD))];
     const f = Math.min(1, Math.max(0, (x - bar.x - PAD) / bar.run));

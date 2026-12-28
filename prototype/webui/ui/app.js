@@ -2,10 +2,11 @@
 // the session's (src/session.rs).
 import { ClockMap, SongClock } from "./clock.js";
 import { length, mainPart, remember, setSongs, showHome, startHome } from "./home.js";
-import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest, squeeze } from "./layout.js";
+import { LEFT, Layout, SIZES, isStrummed, lastAtOrBefore, leadStart, nearest, squeeze } from "./layout.js";
 import { keep, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
+import { TechniquePanel, draw, neighbours, palmRuns, rhythm, signs, tip } from "./technique.js";
 import { TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
 import { Tuner } from "./tuner.js";
 
@@ -25,6 +26,7 @@ const teacher = new TeacherPanel($, {
   change: (goal) => send("teach", { ask: { what: "goal", goal } }),
   start: (percent) => setSpeed(percent),
 });
+const technique = new TechniquePanel($);
 const tuner = new Tuner($);
 let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
@@ -117,12 +119,30 @@ let filled = []; // what's drawn in each bar: {key, els}
 /** The notes and names in their bars; only the bars that hold something else than they did are drawn again. */
 function fillBars() {
   const { size } = layout;
-  noteEls = new Array(chart.notes.length);
+  const all = chart.notes;
+  noteEls = new Array(all.length);
   const digitFont = `650 ${size.digits}px ${getComputedStyle($("rows")).getPropertyValue("--tab-font")}`;
-  barContents().forEach(({ chords, section, notes }, i) => {
-    const key = JSON.stringify([chords, section, notes.map((k) => [chart.notes[k].t, chart.notes[k].string, chart.notes[k].token])]);
+  const widths = {};
+  const digitsWide = (token) => (widths[token] ??= widthOf(token.replace(/\d/g, "0"), digitFont));
+  const contents = barContents();
+  const values = layout.bars.map(() => []);
+  chart.rhythm.forEach((v, k) => values[layout.barIndex(v.t)].push(k));
+  // where every number goes and how wide it is, since a sign can reach for a note in another bar
+  const x = all.map((n) => layout.xIn(layout.barAt(n.t), n.t));
+  const wide = all.map((n) => digitsWide(n.token));
+  const fit = contents.map(({ notes }) => squeeze(notes.map((k) => ({ x: x[k], string: all[k].string, w: wide[k] }))));
+  const half = [];
+  contents.forEach(({ notes }, i) => notes.forEach((k, j) => (half[k] = (wide[k] * fit[i][j]) / 2)));
+  const near = neighbours(all);
+  const runs = palmRuns(all);
+  contents.forEach(({ chords, section, notes }, i) => {
+    const bar = layout.bars[i];
+    const how = signs({ layout, notes: all, i, ks: notes, x, half, near, runs });
+    const under = isStrummed(chart.strummed, bar)
+      ? rhythm({ layout, i, values: values[i].map((k) => chart.rhythm[k]), before: chart.rhythm[values[i][0] - 1] })
+      : [];
+    const key = JSON.stringify([chords, section, notes.map((k) => [all[k].t, all[k].string, all[k].token]), how, under]);
     if (filled[i]?.key !== key) {
-      const bar = layout.bars[i];
       barEls[i].replaceChildren();
       for (const { text, ...at } of barWords(bar, chords, section)) {
         const word = svg(barEls[i], "text", { ...at, y: size.name + 3 }, text);
@@ -131,20 +151,20 @@ function fillBars() {
           svg(word, "title", {}, `Loop ${section}, or stop`);
         }
       }
-      const places = notes.map((k) => {
-        const { t, string, token } = chart.notes[k];
-        return { x: layout.xIn(bar, t), string, w: widthOf(token.replace(/\d/g, "0"), digitFont) };
-      });
-      const fit = squeeze(places);
       const drawn = notes.map((k, j) => {
-        const n = chart.notes[k];
-        const at = { x: places[j].x, y: digitY[n.string], "font-size": size.digits };
-        if (fit[j] < 1) Object.assign(at, { textLength: places[j].w * fit[j], lengthAdjust: "spacingAndGlyphs" });
-        return [at, n.token];
+        const at = { x: x[k], y: digitY[all[k].string], "font-size": size.digits };
+        if (fit[i][j] < 1) Object.assign(at, { textLength: 2 * half[k], lengthAdjust: "spacingAndGlyphs" });
+        return [at, all[k]];
       });
       // (every gap in the strings before any number, so that none cuts into the number next to it)
-      for (const [at, token] of drawn) svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, token);
-      const els = drawn.map(([at, token]) => svg(barEls[i], "text", at, token));
+      for (const [at, n] of drawn) svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, n.token);
+      for (const s of how) draw(barEls[i], "signs", s.items, s.tip);
+      if (under.length) draw(barEls[i], "rhythm", under);
+      const els = drawn.map(([at, n]) => {
+        const e = svg(barEls[i], "text", at, n.token);
+        if (n.tech) svg(e, "title", {}, tip(n));
+        return e;
+      });
       filled[i] = { key, els };
     }
     notes.forEach((k, j) => (noteEls[k] = filled[i].els[j]));
@@ -163,19 +183,20 @@ function retab(tab) {
   held = null;
   $("skip").disabled = true;
   Object.assign(side, { shape: null, group: null });
+  technique.again();
 }
 
 function drawTab() {
   const width = $("tab").clientWidth;
   if (!chart || !width) return;
   layout = new Layout(chart, width, SIZES[look.size]);
-  const { rowH, top, bottom, size } = layout;
+  const { top, bottom, size } = layout;
   // (a string's line fills the pixel under its y: its middle is half a pixel down)
   const family = getComputedStyle($("rows")).getPropertyValue("--tab-font");
   const names = chart.strings.map((s, i) => centred(s === s.toLowerCase() ? "x" : "E", 500, 12, family, layout.stringY(i) + 0.5));
   const digits = chart.strings.map((_, i) => centred("1", 650, size.digits, family, layout.stringY(i) + 0.5));
   const rows = layout.rows.map((r) => {
-    const s = svg(null, "svg", { width, height: rowH });
+    const s = svg(null, "svg", { width, height: r.h });
     for (let i = 0; i < chart.strings.length; i++) {
       const y = layout.stringY(i);
       svg(s, "line", { x1: LEFT, x2: r.right, y1: y + 0.5, y2: y + 0.5 });
@@ -197,7 +218,6 @@ function drawTab() {
   $("rows").replaceChildren(...rows);
   for (const h of [$("head"), $("head-next")]) h.style.height = `${bottom - top + 11}px`;
   $("head-next").hidden = true;
-  $("now").style.height = `${rowH - 14}px`;
   $("head").hidden = $("now").hidden = false;
   lit = { from: 0, to: 0 };
   headRow = -1;
@@ -219,7 +239,7 @@ function drawRange(dragged = null) {
     layout.spans(a, b).map((s, i, all) => {
       const d = document.createElement("div");
       d.className = `${cls}${i === 0 ? " first" : ""}${i === all.length - 1 ? " last" : ""}`;
-      d.style.cssText = `left:${s.x}px;width:${s.w}px;top:${s.row * layout.rowH}px;height:${dragged ? layout.rowH - 14 : layout.top - 10}px`;
+      d.style.cssText = `left:${s.x}px;width:${s.w}px;top:${layout.rows[s.row].y}px;height:${dragged ? layout.rows[s.row].h - 14 : layout.size.top - 10}px`;
       return d;
     });
   const out = range ? bands(...range, dragged ? "dragged" : "loop") : [];
@@ -280,7 +300,7 @@ function light(t) {
 
 function inView(row) {
   const s = $("scroll");
-  return (row + 1) * layout.rowH - 14 <= s.scrollTop + s.clientHeight;
+  return layout.rows[row].y + layout.rows[row].h - 14 <= s.scrollTop + s.clientHeight;
 }
 
 /** A second play head, coming into the place the first will jump to: the next row, or the loop's start. */
@@ -296,7 +316,7 @@ function showNextHead(t, bar, i) {
   if (h.hidden !== !to) h.hidden = !to;
   if (!to) return;
   h.style.opacity = to.near;
-  h.style.transform = `translate3d(${to.x}px, ${to.row * layout.rowH + layout.top - 5}px, 0)`;
+  h.style.transform = `translate3d(${to.x}px, ${layout.rows[to.row].y + layout.top - 5}px, 0)`;
 }
 
 /** The bar being played, lit up. */
@@ -307,7 +327,9 @@ function lightBar(i) {
   hereBar = i;
   const b = layout.bars[i];
   $("now").style.width = `${b.w}px`;
-  $("now").style.transform = `translate(${b.x}px, ${b.row * layout.rowH}px)`;
+  const { y, h } = layout.rows[b.row];
+  $("now").style.height = `${h - 14}px`;
+  $("now").style.transform = `translate(${b.x}px, ${y}px)`;
 }
 
 /** Keeps `row` in view; `along` is how far (0..1) the play head is in it. */
@@ -319,8 +341,8 @@ function follow(row, along) {
   headRow = row;
   if (performance.now() < handsOff) return;
   // the row before stays in view when there's the height for it
-  const above = $("scroll").clientHeight >= layout.rowH * 2.6 ? 1 : 0;
-  const top = Math.max(0, (row - above) * layout.rowH);
+  const above = $("scroll").clientHeight >= layout.rows[row].h * 2.6 ? 1 : 0;
+  const { y: top } = layout.rows[Math.max(0, row - above)];
   $("scroll").scrollTo({ top, behavior: far ? "instant" : "smooth" });
 }
 
@@ -333,7 +355,7 @@ function frame(stamp) {
   const i = layout.barIndex(t);
   const bar = layout.bars[i];
   const x = layout.xIn(bar, t);
-  $("head").style.transform = `translate3d(${x}px, ${bar.row * layout.rowH + layout.top - 5}px, 0)`;
+  $("head").style.transform = `translate3d(${x}px, ${layout.rows[bar.row].y + layout.top - 5}px, 0)`;
   showNextHead(t, bar, i);
   // (a bar lights up as the play head goes over its line, a little before its first beat)
   lightBar(x >= bar.x + bar.w && layout.bars[i + 1]?.row === bar.row ? i + 1 : i);
@@ -368,6 +390,9 @@ function showSide(t) {
   if (lit.from !== side.group && $("notes").open) {
     side.group = lit.from;
     drawNeck();
+  }
+  if ($("technique").open) {
+    technique.show({ chart, layout, span: state.range ?? phraseHere(), looped: !!state.range, now: lit, playing: state.playing, bar: hereBar });
   }
 }
 
@@ -896,6 +921,7 @@ for (const d of document.querySelectorAll("aside details")) {
   });
 }
 $("tuner").addEventListener("toggle", showTuner);
+$("technique").addEventListener("toggle", () => technique.again());
 showPanels();
 for (const id of ["shapes", "notes"]) $(id).addEventListener("toggle", () => Object.assign(side, { shape: null, group: null }));
 $("full").addEventListener("click", () => send("full_screen"));

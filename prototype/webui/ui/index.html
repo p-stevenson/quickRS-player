@@ -92,7 +92,7 @@
     </main>
 
     <main id="song">
-      <aside id="tools" aria-label="Shapes, notes and tuner">
+      <aside id="tools" aria-label="Shapes, notes, technique and tuner">
         <details id="shapes" open>
           <summary>Shapes <span id="shape-in" class="quiet mono"></span></summary>
           <div id="shape-now"></div>
@@ -102,6 +102,18 @@
           <summary>Note and neck</summary>
           <p id="note-says"><b id="note-now"></b> <span id="note-where"></span> <span class="quiet">then <b id="note-next"></b></span></p>
           <div id="neck"></div>
+        </details>
+        <details id="technique" open>
+          <summary>Technique <span id="technique-next" class="quiet"></span></summary>
+          <div id="technique-card" hidden>
+            <div id="technique-picture"></div>
+            <div>
+              <b id="technique-name"></b>
+              <p id="technique-how"></p>
+            </div>
+          </div>
+          <p id="technique-none" class="quiet"></p>
+          <div id="technique-chips"></div>
         </details>
         <details id="tuner" open>
           <summary>Tuner <span id="tuner-hz" class="quiet mono"></span></summary>

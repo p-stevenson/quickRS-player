@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClockMap, SongClock } from "../ui/clock.js";
-import { LEFT, Layout, SIZES, leadStart, nearest, squeeze } from "../ui/layout.js";
+import { LEFT, Layout, SIZES, isStrummed, leadStart, nearest, squeeze } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
 import { levelOf, phraseAt, phraseSpan, steps } from "../ui/teacher.js";
+import { bendText, neighbours, palmRuns, rhythm, signs, tip, waysIn } from "../ui/technique.js";
 import { drift, reading } from "../ui/tuner.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
@@ -52,7 +53,7 @@ test("every time has a place, and the place gives the time back", () => {
   assert.ok(l.rows.length > 1);
   for (let t = 0; t < 40; t += 0.13) {
     const b = l.barAt(t);
-    assert.ok(Math.abs(l.timeAt(l.xIn(b, t), b.row * l.rowH + 50) - t) < 1e-6, `at ${t}`);
+    assert.ok(Math.abs(l.timeAt(l.xIn(b, t), l.rows[b.row].y + 50) - t) < 1e-6, `at ${t}`);
     assert.ok(b.x + b.w <= 900);
   }
 });
@@ -90,7 +91,7 @@ test("whole bars are marked from bar line to bar line, at every size", () => {
     const [first] = l.spans(0, 2);
     assert.equal(first.x, LEFT);
     assert.ok(Math.abs(first.w - l.bars[0].w) < 1e-9);
-    assert.ok(l.stringY(0) < l.rowH && l.stringY(5) === l.top);
+    assert.ok(l.stringY(0) < l.rows[0].h && l.stringY(5) === l.top);
   }
 });
 
@@ -206,4 +207,47 @@ test("the tuner finds the string and says which way to turn it", () => {
   assert.deepEqual(near(70), [null, 0, 0]);
   assert.deepEqual(near(36, 0), [0, 0, -4]);
   assert.ok(drift(reading(45.1, E)) > 0 && drift(reading(38.1, E)) < 0);
+});
+
+const plain = (t, string, fret, tech, more) => ({ t, string, token: String(fret), fret, sustain: 0, ...(tech && { tech }), ...more });
+
+test("a note's tooltip says how it's played, and a bend is written as tab does", () => {
+  assert.equal(tip(plain(0, 0, 3)), null);
+  const n = plain(0, 0, 5, ["slide", "vibrato"], { to: 7 });
+  assert.equal(tip(n), "Slide: Keep pressing as you slide to fret 7\nVibrato: Rock the string up and down a little as it rings");
+  assert.match(tip(plain(0, 0, 5, ["bend"], { bend: 1 })), /until it sounds 1 fret higher/);
+  assert.deepEqual([0.5, 1, 2, 3, 4, undefined].map(bendText), ["¼", "½", "full", "1½", "2", ""]);
+});
+
+test("palm mutes run on until a note without one, and strings struck together count once", () => {
+  const notes = [
+    ...[0, 0.5, 1].flatMap((t) => [plain(t, 0, 0, ["palm"]), plain(t, 1, 2, ["palm"])]),
+    plain(1.5, 2, 5, ["hammer"]),
+    plain(2, 0, 0, ["palm"]),
+  ];
+  assert.deepEqual(palmRuns(notes), [[0, 1], [2, 2]]);
+  assert.deepEqual(waysIn(notes, 0, 2), [["palm", 3], ["hammer", 1]]);
+});
+
+test("rows with strummed bars are higher, and a beat's short values share a beam", () => {
+  const bars = Array.from({ length: 8 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, number: i + 1 }));
+  const l = new Layout({ strings: [..."EADGBe"], bars, notes: [], strummed: [[10, 12]], palm: true }, 1184);
+  assert.ok(l.rows[1].h > l.rows[0].h && l.rows[1].y === l.rows[0].h);
+  assert.deepEqual(bars.map((b) => isStrummed([[10, 12]], b)).indexOf(true), 5);
+  const values = [0, 0.25, 0.5, 1].map((t, k) => ({ t: 10 + t, beat: 20 + [0, 0, 1, 2][k], flags: [1, 1, 1, 0][k] }));
+  const items = rhythm({ layout: l, i: 5, values });
+  const beams = items.filter(([, a]) => a.class === "beam");
+  assert.equal(beams.length, 1);
+  assert.equal(beams[0][1].d.match(/M/g).length, 1);
+});
+
+test("a sign that reaches back joins the two notes on its string", () => {
+  const bars = [{ start: 0, end: 2, number: 1 }];
+  const notes = [plain(0, 4, 5), plain(0.25, 3, 5), plain(0.5, 4, 7, ["hammer"])];
+  const layout = new Layout({ strings: [..."EADGBe"], bars, notes }, 1184);
+  const x = notes.map((n) => layout.xIn(layout.bars[0], n.t));
+  const [sign, ...rest] = signs({ layout, notes, i: 0, ks: [0, 1, 2], x, half: [5, 5, 5], near: neighbours(notes), runs: [] });
+  assert.equal(rest.length, 0);
+  assert.equal(Number(sign.items[0][1].d.match(/^M([\d.]+)/)[1]), Math.round((x[0] + 3) * 10) / 10);
+  assert.equal(sign.items[1][2], "H");
 });

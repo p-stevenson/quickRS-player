@@ -2,7 +2,8 @@
 
 use qrs_audio::decode::SongBuffer;
 use qrs_formats::ascii_tab::{note_token, section_label};
-use qrs_formats::model::{Beat, Note, Section, note_name_in, open_names, prefers_flats, spelled_label};
+use qrs_formats::model::{Beat, Dna, Note, Section, note_name_in, open_names, prefers_flats, spelled_label};
+use qrs_formats::rhythm::{self, Piece};
 use qrs_formats::{Arrangement, Ladder, LadderLevel, LadderPhrase, Techs};
 use serde::Serialize;
 
@@ -11,7 +12,17 @@ pub struct NoteView {
     pub t: f64,
     /// 0 is the lowest string.
     pub string: i32,
+    /// The number, "x" for a muted note or "<12>" for a harmonic.
     pub token: String,
+    /// How it's played, by the names in ui/technique.js.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tech: Vec<&'static str>,
+    /// Where it slides to, as the tab counts frets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<i32>,
+    /// How far it's bent, in half steps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bend: Option<f64>,
     /// Where it's fretted, from the nut (an open string under a capo: the capo's fret).
     pub fret: i32,
     /// "Bb", in the tuning's spelling.
@@ -46,6 +57,45 @@ pub struct Shape {
     pub fingers: Vec<i32>,
 }
 
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
+/// A written note value or rest, to draw under the tab. Charts have no note values: they're worked out from when the
+/// notes come (`qrs_formats::rhythm`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Value {
+    /// The time of the notes over it, or of its place in the bar.
+    pub t: f64,
+    /// Which of the song's beats it's in: a beat's short values share a beam.
+    pub beat: i64,
+    /// -2 whole, -1 half, 0 quarter, 1 eighth, 2 sixteenth, 3 32nd.
+    pub flags: i32,
+    #[serde(skip_serializing_if = "is_false")]
+    pub dot: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub triplet: bool,
+    /// Held on from the one before it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub tied: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub rest: bool,
+}
+
+impl From<&Piece> for Value {
+    fn from(p: &Piece) -> Value {
+        Value {
+            t: p.onset.unwrap_or(p.t),
+            beat: p.beat(),
+            flags: p.flags,
+            dot: p.dots > 0,
+            triplet: p.triplet,
+            tied: p.tied,
+            rest: p.rest,
+        }
+    }
+}
+
 /// The part with other levels (`teacher`): what replaces the `ChartView`'s own.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Retabbed {
@@ -53,6 +103,7 @@ pub struct Retabbed {
     pub chords: Vec<Named>,
     pub shapes: Vec<Shape>,
     pub notes: Vec<NoteView>,
+    pub rhythm: Vec<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -74,6 +125,11 @@ pub struct ChartView {
     pub chords: Vec<Named>,
     pub shapes: Vec<Shape>,
     pub notes: Vec<NoteView>,
+    pub rhythm: Vec<Value>,
+    /// The stretches to show the rhythm under, in whole bars, with every note there; and whether the part has palm
+    /// mutes. The rows are as high as these need, at any level.
+    pub strummed: Vec<(f64, f64)>,
+    pub palm: bool,
     /// When the part with every note has one: bars are as wide as those need, so nothing moves with the levels.
     pub spacing: Vec<f64>,
     /// Where each phrase starts and its top level; empty for a chart with one level.
@@ -90,15 +146,73 @@ fn from_capo(capo: i32, fret: i32) -> i32 {
     }
 }
 
-/// A note's tab token, its frets counted from the capo as quickRS writes them.
-fn token(capo: i32, n: &Note, extra: Techs) -> String {
-    let from_capo = |f| from_capo(capo, f);
-    let mut m = n.clone();
-    m.techniques = n.techniques | extra;
-    m.fret = from_capo(n.fret);
-    m.slide_to = from_capo(n.slide_to);
-    m.slide_unpitch_to = from_capo(n.slide_unpitch_to);
+/// A note's tab token, its fret counted from the capo as quickRS writes it. How it's played is `ways`' to say.
+fn token(capo: i32, n: &Note, tech: Techs) -> String {
+    let mut m = Note::new(n.time, n.string, from_capo(capo, n.fret));
+    for t in [Techs::FRET_HAND_MUTE, Techs::HARMONIC] {
+        if tech.has(t) {
+            m.techniques = m.techniques | t;
+        }
+    }
     note_token(&m)
+}
+
+/// How a note is played, in the order its tooltip gives it.
+fn ways(n: &Note, tech: Techs) -> Vec<&'static str> {
+    let slides = n.slide_to >= 0;
+    [
+        (tech.has(Techs::HAMMER_ON), "hammer"),
+        (tech.has(Techs::PULL_OFF), "pull"),
+        (tech.has(Techs::TAP), "tap"),
+        (tech.has(Techs::FRET_HAND_MUTE), "mute"),
+        (tech.has(Techs::HARMONIC), "harmonic"),
+        (tech.has(Techs::PINCH_HARMONIC), "pinch"),
+        (tech.has(Techs::BEND) || n.bend > 0.0, "bend"),
+        (slides, "slide"),
+        (!slides && n.slide_unpitch_to >= 0, "slideoff"),
+        (tech.has(Techs::VIBRATO), "vibrato"),
+        (tech.has(Techs::PALM_MUTE), "palm"),
+        (tech.has(Techs::ACCENT), "accent"),
+        (tech.has(Techs::TREMOLO), "tremolo"),
+        (tech.has(Techs::SLAP), "slap"),
+        (tech.has(Techs::POP), "pop"),
+    ]
+    .into_iter()
+    .filter_map(|(is, way)| is.then_some(way))
+    .collect()
+}
+
+/// The bars that are strummed: at least half of what's struck in them is two strings or more, or the chart calls them
+/// chords; never in what it calls a solo. One other bar between two of them counts too.
+fn strummed(arr: &Arrangement, bars: &[Bar], notes: &[NoteView]) -> Vec<(f64, f64)> {
+    let mut is: Vec<bool> = bars
+        .iter()
+        .map(|b| {
+            let from = notes.partition_point(|n| n.t < b.start - 1e-3);
+            let to = notes.partition_point(|n| n.t < b.end - 1e-3);
+            let struck: Vec<usize> = notes[from..to]
+                .chunk_by(|a, b| b.t - a.t < 0.01)
+                .map(<[NoteView]>::len)
+                .collect();
+            let middle = (b.start + b.end) / 2.0;
+            match arr.dna.iter().rev().find(|d| d.0 <= middle).map(|d| d.1) {
+                Some(Dna::Solo) => false,
+                Some(Dna::Chords) if !struck.is_empty() => true,
+                _ => !struck.is_empty() && 2 * struck.iter().filter(|&&n| n > 1).count() >= struck.len(),
+            }
+        })
+        .collect();
+    for i in 1..is.len().saturating_sub(1) {
+        is[i] |= is[i - 1] && is[i + 1];
+    }
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (b, _) in bars.iter().zip(is).filter(|(_, is)| *is) {
+        match out.last_mut() {
+            Some(last) if (last.1 - b.start).abs() < 1e-6 => last.1 = b.end,
+            _ => out.push((b.start, b.end)),
+        }
+    }
+    out
 }
 
 /// Bars from the downbeats (2-second blocks when the chart has none); notes before the first get a bar of their own.
@@ -160,10 +274,15 @@ impl ChartView {
         let mut add = |n: &Note, sustain: f64, extra: Techs| {
             let fret = arr.sounding_fret(n.fret);
             let open = usize::try_from(n.string).ok().and_then(|i| opens.get(i));
+            let tech = n.techniques | extra;
+            let to = [n.slide_to, n.slide_unpitch_to].into_iter().find(|&f| f >= 0);
             notes.push(NoteView {
                 t: n.time,
                 string: n.string,
-                token: token(arr.capo, n, extra),
+                token: token(arr.capo, n, tech),
+                tech: ways(n, tech),
+                to: to.map(|f| from_capo(arr.capo, f)),
+                bend: (n.bend > 0.0).then_some(n.bend),
                 fret,
                 name: open.map_or("", |o| note_name_in(o + fret, flats)),
                 sustain,
@@ -181,6 +300,8 @@ impl ChartView {
         notes.sort_by(|a, b| a.t.total_cmp(&b.t).then(a.string.cmp(&b.string)));
         let last = notes.last().map_or(0.0, |n| n.t + 2.0);
         let length = arr.song_length.max(audio_len).max(last);
+        let bars = bars(arr, notes.first().map(|n| n.t), length);
+        let rhythm = rhythm::for_arrangement(arr, rhythm::Options::default());
         ChartView {
             id: 0,
             title: title.into(),
@@ -196,7 +317,10 @@ impl ChartView {
                 .map(|(&m, name)| (m, spelled_label(name, m)))
                 .collect(),
             beats: arr.beats.iter().map(|b| b.time).collect(),
-            bars: bars(arr, notes.first().map(|n| n.t), length),
+            strummed: strummed(arr, &bars, &notes),
+            palm: notes.iter().any(|n| n.tech.contains(&"palm")),
+            rhythm: rhythm.pieces.iter().map(Value::from).collect(),
+            bars,
             sections: arr
                 .sections
                 .iter()
@@ -231,6 +355,7 @@ impl ChartView {
             chords: v.chords,
             shapes: v.shapes,
             notes: v.notes,
+            rhythm: v.rhythm,
         }
     }
 
@@ -396,5 +521,72 @@ mod tests {
         let got: Vec<(f64, &str)> = v.shapes.iter().map(|s| (s.t, s.name.as_str())).collect();
         assert_eq!(got, [(4.0, "E"), (7.0, "A")]);
         assert_eq!(v.shapes[0].frets, [0, 2, 2, 1, 0, 0]);
+    }
+
+    #[test]
+    fn a_note_says_how_its_played_beside_its_number() {
+        let mut a = test_song();
+        a.capo = 2;
+        let note = |t: f64, tech: Techs, change: fn(&mut Note)| {
+            let mut n = Note::new(t, 2, 7);
+            n.techniques = tech;
+            change(&mut n);
+            n
+        };
+        a.notes = vec![
+            note(1.0, Techs::HAMMER_ON, |_| ()),
+            note(2.0, Techs::SLIDE | Techs::VIBRATO, |n| n.slide_to = 9),
+            note(3.0, Techs::BEND, |n| n.bend = 2.0),
+            note(4.0, Techs::HARMONIC, |_| ()),
+            note(5.0, Techs::UNPITCHED_SLIDE, |n| n.slide_unpitch_to = 3),
+            note(6.0, Techs::default(), |_| ()),
+        ];
+        let v = ChartView::new(&a, "t", "", "Lead", 0.0);
+        let got: Vec<(&str, &[&str])> = v.notes.iter().map(|n| (n.token.as_str(), &n.tech[..])).collect();
+        assert_eq!(
+            got,
+            [
+                ("5", &["hammer"][..]),
+                ("5", &["slide", "vibrato"]),
+                ("5", &["bend"]),
+                ("<5>", &["harmonic"]),
+                ("5", &["slideoff"]),
+                ("5", &[]),
+            ]
+        );
+        assert_eq!(
+            (v.notes[1].to, v.notes[4].to, v.notes[2].bend),
+            (Some(7), Some(1), Some(2.0))
+        );
+        assert!(!v.palm);
+    }
+
+    #[test]
+    fn strummed_bars_are_found_and_have_their_rhythm() {
+        let mut a = test_song();
+        // bars 2 and 4 are strummed in eighths, bar 3 is not, bar 6 is but in a solo
+        a.notes
+            .retain(|n| n.time < 2.0 || (4.0..6.0).contains(&n.time) || n.time >= 12.0);
+        for t in [1, 3, 5]
+            .into_iter()
+            .flat_map(|b| (0..8).map(move |i| (b * 8 + i) as f64 / 4.0))
+        {
+            a.notes.extend([Note::new(t, 0, 3), Note::new(t, 1, 5)]);
+        }
+        a.dna = vec![(0.0, Dna::Riff), (9.5, Dna::Solo)];
+        let v = ChartView::new(&a, "t", "", "Rhythm", 0.0);
+        assert_eq!(v.strummed, [(2.0, 8.0)]);
+        let second: Vec<(i64, i32)> = v
+            .rhythm
+            .iter()
+            .filter(|p| (2.0..4.0).contains(&p.t))
+            .map(|p| (p.beat, p.flags))
+            .collect();
+        assert_eq!(second, [4, 4, 5, 5, 6, 6, 7, 7].map(|beat| (beat, 1)));
+        assert!(
+            ChartView::new(&test_song(), "t", "", "Lead", 0.0)
+                .strummed
+                .is_empty()
+        );
     }
 }

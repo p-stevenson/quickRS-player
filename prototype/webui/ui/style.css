@@ -136,6 +136,19 @@ body.no-tools #tools, body.no-side #side { display: none; }
 @keyframes held { 50% { fill: var(--ink); } }
 @keyframes wrong { 0%, 40% { fill: var(--bad); } }
 #rows text:is(.number, .chord, .section) { text-anchor: start; }
+/* how notes are played, over and between the strings, and the rhythm under them */
+:is(#rows, .way) path { fill: none; stroke: var(--muted); stroke-width: 1.7px; }
+:is(#rows, .way) path.dashed { stroke-width: 1.3px; stroke-dasharray: 4 4; }
+:is(#rows, .way) .fill { fill: var(--muted); stroke: none; }
+#rows path.reach { stroke: transparent; stroke-width: 12px; pointer-events: stroke; }
+#rows .rhythm { pointer-events: none; }
+#rows .rhythm path { stroke-width: 1.3px; }
+#rows .rhythm path.beam { stroke-width: 2.6px; }
+#rows .rhythm path.fill { stroke: none; }
+#rows .rhythm ellipse { fill: none; stroke: var(--muted); stroke-width: 1.4px; }
+#rows text.says { font-family: "Inter", sans-serif; font-size: 11px; font-weight: 600; fill: var(--muted); stroke: var(--page); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
+#rows g.here text.says { stroke: var(--lit); }
+#rows text.says.from { text-anchor: start; }
 #rows text.string { font-size: 12px; font-weight: 500; fill: var(--muted); }
 #rows text.number { font-family: "JetBrains Mono", monospace; font-size: 12.5px; font-weight: 400; fill: var(--muted); }
 #rows text.section { font-family: "Inter", sans-serif; font-size: 13px; font-weight: 500; fill: var(--muted); }
@@ -194,6 +207,19 @@ summary > span { margin-left: auto; font-weight: 400; }
 #note-says { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; white-space: nowrap; overflow: hidden; }
 #note-now { font-size: 26px; font-weight: 700; line-height: 1.1; }
 #note-says .quiet { margin-left: auto; }
+.way { display: block; width: 92px; border-radius: 8px; background: var(--well); }
+.way path.string { stroke: var(--string); stroke-width: 1px; }
+.way text { text-anchor: middle; font: 600 11px "Inter", sans-serif; fill: var(--muted); }
+.way text.fret { font-size: 15px; font-weight: 650; fill: var(--ink); stroke: var(--well); stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+#technique-card { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; margin-bottom: 12px; }
+#technique-card[hidden] { display: none; }
+#technique-name { font-size: 16px; font-weight: 650; }
+#technique-how { min-height: 2.7em; font-size: 13px; line-height: 1.35; }
+#technique-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { height: 30px; padding: 0 10px; font-size: 13px; }
+.chip span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip[aria-pressed="true"] { background: var(--lit); }
+.chip.now { border-color: var(--acc); }
 #note-next { font-weight: 600; color: var(--ink); }
 #teacher-where { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 #teacher-name { font-size: 16px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
