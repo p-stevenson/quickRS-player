@@ -6,19 +6,15 @@ const NEXT = {
   locked: "Locked: it stays at this level",
   mastered: "Mastered",
   hand: "It stays where you put it",
-  easing: "One more rough pass takes notes away",
+  easing: "One more miss takes notes away",
 };
-/** Below this speed passes don't move the levels (src/teacher.rs). */
-const LEVEL_SPEED = 0.85;
-
 /** What happens next to a phrase, in words. */
-export function nextWords(p, { speed, looping, byNote, goal }) {
+export function nextWords(p, { looping, byNote, goal }) {
   if (p.shown !== p.level) return `Level ${p.level} from its next turn`;
   if (p.next === "top" && !goal.notes) return "Every note shows";
   if (!["top", "easing", "clean", "clean2"].includes(p.next)) return NEXT[p.next];
   if (byNote) return "Levels hold in note by note";
   if (looping) return "The loop's goal decides";
-  if (speed < LEVEL_SPEED - 1e-6) return "Below 85% speed the level holds";
   if (p.next === "easing") return NEXT.easing;
   return `${goal.target}%${p.next === "clean2" ? " twice in a row" : ""} ${p.next === "top" ? "masters it" : "adds notes"}`;
 }
@@ -102,14 +98,22 @@ export class TeacherPanel {
 
 /** The goal in the same section: what it is, and in a loop the passes in a row so far and the last passes. */
 export class GoalPanel {
-  constructor($, change) {
+  /** `change` takes another goal, `start` the speed to start at (percent). */
+  constructor($, change, start) {
     this.$ = $;
     this.key = "";
     this.reached = null;
     const fill = (id, values, words) => $(id).replaceChildren(...values.map((v) => new Option(words(v), v)));
     fill("goal-target", [100, 95, 90, 85, 80, 75, 70, 60, 50], (v) => `${v}%`);
-    fill("goal-times", [1, 2, 3, 4, 5, 6], (v) => (v === 1 ? "once" : `${v} in a row`));
-    for (const what of ["target", "times"]) {
+    fill("goal-times", [1, 2, 3, 4, 5, 6], String);
+    const speeds = Array.from({ length: 17 }, (_, i) => 130 - i * 5);
+    fill("goal-start", speeds, (v) => `${v}%`);
+    fill("goal-top", speeds, (v) => `${v}%`);
+    $("goal-start").addEventListener("change", (e) => {
+      start(Number(e.target.value));
+      e.target.blur();
+    });
+    for (const what of ["target", "times", "top"]) {
       $(`goal-${what}`).addEventListener("change", (e) => {
         change({ ...this.goal, [what]: Number(e.target.value) });
         e.target.blur();
@@ -121,24 +125,27 @@ export class GoalPanel {
   }
 
   /** `level` is null for a part with one level: it can't get harder. */
-  show({ goal, streak, reached, passes, level }, looping, byNote) {
+  show({ goal, streak, reached, passes, level }, start, looping, byNote) {
     this.goal = goal;
-    const key = JSON.stringify([goal, streak, reached, passes, level === null, looping, byNote]);
+    const key = JSON.stringify([goal, streak, reached, passes, level === null, start, looping, byNote]);
     if (key === this.key) return;
     this.key = key;
     const { $ } = this;
     const choose = (id, v) => {
       // (one set by hand in config.json has its own line)
-      if (![...$(id).options].some((o) => o.value === String(v))) $(id).append(new Option(v, v));
+      if (![...$(id).options].some((o) => o.value === String(v))) $(id).append(new Option(id === "goal-times" ? v : `${v}%`, v));
       $(id).value = v;
     };
     choose("goal-target", goal.target);
     choose("goal-times", goal.times);
+    choose("goal-top", goal.top);
+    choose("goal-start", start);
     for (const what of ["speed", "notes", "next"]) $(`goal-${what}`).setAttribute("aria-pressed", goal[what]);
     $("goal-notes").disabled = level === null;
-    $("goal-notes").title = level === null ? "This part has one level, so every note shows" : "More notes each time, in loops and in phrases you play through";
+    $("goal-notes").title = level === null ? "This part has one level, so every note shows" : "First: more notes each time, until every note shows";
     // (these can be chosen before there's a loop)
-    for (const id of ["goal-times", "goal-speed", "goal-next"]) $(id).classList.toggle("idle", !looping);
+    for (const id of ["goal-times-says", "goal-speed", "goal-next"]) $(id).classList.toggle("idle", !looping);
+    $("goal-top-says").classList.toggle("idle", !looping || !goal.speed);
     $("goal-now").hidden = !looping;
     const box = (cls) => {
       const e = document.createElement("span");

@@ -16,13 +16,13 @@ const map = new ClockMap();
 const song = new SongClock();
 let chart = null;
 let layout = null;
-let state = { playing: false, buffering: false, speed: 1, range: null, stretch: null };
+let state = { playing: false, buffering: false, speed: 1, start: 1, range: null, stretch: null };
 let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 const marks = new Marks();
 const teacher = new TeacherPanel($, (t) => go(t));
 const tuner = new Tuner($);
-const goal = new GoalPanel($, (goal) => send("teach", { ask: { what: "goal", goal } }));
+const goal = new GoalPanel($, (goal) => send("teach", { ask: { what: "goal", goal } }), (percent) => setSpeed(percent));
 let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
 
@@ -448,8 +448,8 @@ function showPlace() {
     if (f !== s.shown) s.done.style.transform = `scaleX(${f})`;
     s.shown = f;
   }
-  teacher.show(t, { speed: state.speed, looping: !!state.range, byNote: state.by_note });
-  if (teacher.view) goal.show(teacher.view, !!state.range, state.by_note);
+  teacher.show(t, { looping: !!state.range, byNote: state.by_note });
+  if (teacher.view) goal.show(teacher.view, speedTimer ? speed : Math.round(state.start * 100), !!state.range, state.by_note);
   showPhraseLoop(t);
   if (kept === 0 || (state.playing && performance.now() - kept > 5000)) keepPlace();
 }

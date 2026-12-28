@@ -27,7 +27,7 @@ use tauri::ipc::Channel;
 use crate::chart::{self, ChartView, Retabbed};
 use crate::guitar::{Done, HOLD_LEAD, Heard, Move, Now, Score, Tally};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
-use crate::teacher::{Ask, LEVEL_SPEED, Retab, Teacher, TeacherView};
+use crate::teacher::{Ask, Retab, Teacher, TeacherView};
 use crate::tuner::Tuner;
 
 /// What's played before the loop's start on each turn.
@@ -117,7 +117,9 @@ pub struct Update {
     /// Note by note, and whether the song has stopped at a note to be played.
     pub by_note: bool,
     pub waiting: bool,
+    /// Now, and as the player set it: a loop's goal goes up from there.
     pub speed: f64,
+    pub start: f64,
     pub jump: u64,
     pub range: Option<(f64, f64)>,
     /// How much of the slowed version is made, while it's being made.
@@ -182,6 +184,8 @@ struct Play {
     jump: u64,
     stretch: Option<StretchJob>,
     speed: f64,
+    /// The speed the player set, where each loop starts.
+    start: f64,
     channel: Option<Channel<Update>>,
     by_note: bool,
     waiting: Option<Waiting>,
@@ -293,6 +297,7 @@ impl Session {
             library,
             play: Mutex::new(Play {
                 speed: 1.0,
+                start: 1.0,
                 lead,
                 ..Default::default()
             }),
@@ -436,7 +441,7 @@ impl Session {
             j.cancel();
         }
         p.range = None;
-        p.speed = 1.0;
+        (p.speed, p.start) = (1.0, 1.0);
         p.beats.clone_from(&view.beats);
         p.bars = view.bars.iter().map(|b| b.start).collect();
         self.engine.unload();
@@ -525,7 +530,16 @@ impl Session {
         let mut p = self.play.lock();
         p.range = range.filter(|(a, b)| a.is_finite() && b.is_finite() && b - a > 0.2);
         p.prev = None;
+        self.back_to_start(&mut p);
         self.go_to_loop(&mut p);
+    }
+
+    /// Another loop or none: at the speed the player set, if a goal had changed it.
+    fn back_to_start(&self, p: &mut Play) {
+        if (p.speed - p.start).abs() > 1e-6 {
+            let start = p.start;
+            self.restretch(p, start);
+        }
     }
 
     /// To the loop's lead-in when the song is outside the loop: as one is set, and as playing starts. (A click
@@ -580,6 +594,7 @@ impl Session {
             1.0
         };
         let mut p = self.play.lock();
+        p.start = speed;
         self.restretch(&mut p, speed);
     }
 
@@ -780,6 +795,7 @@ impl Session {
             by_note: p.by_note,
             waiting: p.waiting.is_some(),
             speed: p.speed,
+            start: p.start,
             jump,
             range: p.range,
             stretch: p.stretch.as_ref().filter(|j| !j.done()).map(|j| j.progress()),
@@ -794,7 +810,7 @@ impl Session {
                     (last.by_note, last.waiting),
                     last.jump,
                     last.range,
-                    last.speed,
+                    (last.speed, last.start),
                 ) != (
                     up.rate,
                     up.playing,
@@ -802,7 +818,7 @@ impl Session {
                     (up.by_note, up.waiting),
                     up.jump,
                     up.range,
-                    up.speed,
+                    (up.speed, up.start),
                 )
         });
         if due && let Some(c) = p.channel.clone() {
@@ -894,13 +910,13 @@ impl Session {
                 })
             })
             .collect();
-        let (mut moves, t, playing, speed, range, by_note, waiting, tuner, channel, greet) = {
+        let (mut moves, t, playing, (start, speed), range, by_note, waiting, tuner, channel, greet) = {
             let mut p = self.play.lock();
             (
                 std::mem::take(&mut p.moves),
                 e.position() - self.offset,
                 e.playing(),
-                p.speed,
+                (p.start, p.speed),
                 p.range,
                 p.by_note,
                 p.waiting,
@@ -977,8 +993,7 @@ impl Session {
             };
             let done = score.step(&moves, &heard, &at);
             // -- Teacher: the page's asks, the phrases and loop passes played, and the levels where the song is
-            let fast = speed >= LEVEL_SPEED - 1e-6;
-            let counts = input == "on" && fast && !by_note && range.is_none();
+            let counts = input == "on" && !by_note && range.is_none();
             let mut tabs: Vec<Retab> = Vec::new();
             let mut to_speed = None;
             for m in &moves {
@@ -1012,7 +1027,7 @@ impl Session {
                     } => {
                         self.note_score("loop pass", tally, *timing, ear.delay);
                         let Some(range) = range else { continue };
-                        let mut passed = teacher.loop_pass(range, speed, by_note, *accuracy, t);
+                        let mut passed = teacher.loop_pass(range, (start, speed), by_note, *accuracy, t);
                         if passed.next {
                             let on = self.next_loop(range, |bars, length| {
                                 teacher.after(range, bars, length, score.groups())
@@ -1140,6 +1155,7 @@ impl Session {
         }
         p.range = next;
         p.prev = None;
+        self.back_to_start(&mut p);
         self.go_to_loop(&mut p);
         true
     }
@@ -1565,12 +1581,22 @@ mod tests {
             ..Default::default()
         };
         s.teach(Ask::Goal { goal });
+        s.set_speed(0.8);
         s.set_lead_in(LeadIn::Seconds).unwrap();
         s.set_by_note(true);
         s.set_loop(Some((2.0, 4.0)));
         s.seek(2.0);
         s.toggle();
+        // (as if the goal had stepped it up)
+        {
+            let mut p = s.play.lock();
+            s.restretch(&mut p, 0.9);
+        }
         until("the next bar", || s.play.lock().range == Some((4.0, 6.0)));
+        assert!(
+            (s.play.lock().speed - 0.8).abs() < 1e-6,
+            "the next part starts at the speed that was set"
+        );
         until("playing there", || {
             let t = s.engine.position();
             s.shown.lock().0.held.is_some() && (2.4..6.1).contains(&t)

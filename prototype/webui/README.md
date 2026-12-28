@@ -24,7 +24,8 @@ notation isn't here.
 - `src/teacher.rs` is Teacher: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in this
   prototype's own `progress.json`. New levels show from a phrase at least two seconds ahead, or when the song jumps
   or a loop turns. The goal is one for loops and phrases: in a loop, passes of so many percent, so many
-  in a row, and each time any of: 5% faster (to 130%), more notes, on to the next part; a phrase played straight
+  in a row, then more notes until every one shows, 5% faster up to a top speed, and the next part (those that are on);
+  five passes below it in a row take the last step back, never below the speed you set. A phrase played straight
   through gets more notes from one such pass. Note by note, a pass counts the notes right first time. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
 - `src/tuner.rs` reads the guitar's pitch 20 times a second as quickRS's tuner does, only while the tuner is shown.

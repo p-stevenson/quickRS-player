@@ -143,15 +143,16 @@
         </details>
         <details id="teacher" open>
           <summary>Teacher <span id="teacher-level" class="quiet mono" title="How much of the song you have"></span></summary>
-          <div class="pick">
-            <span>Goal</span>
-            <select id="goal-target" aria-label="Accuracy to reach" title="Accuracy to reach. Early and late notes count half."></select>
-            <select id="goal-times" aria-label="Loop passes in a row" title="Loop passes in a row"></select>
+          <div id="goal">
+            <label title="The speed you start at. Each new loop starts here too.">Speed<select id="goal-start"></select></label>
+            <label id="goal-top-says" title="Speed up stops here">Top speed<select id="goal-top"></select></label>
+            <label title="What a pass has to reach. Early and late notes count half.">Accuracy<select id="goal-target"></select></label>
+            <label id="goal-times-says" title="Good loop passes in a row to reach the goal">Repetitions<select id="goal-times"></select></label>
           </div>
           <div id="goal-then" role="group" aria-label="When you reach the goal">
-            <button id="goal-speed" aria-pressed="false" title="In a loop: 5% faster each time, up to 130%">Speed up</button>
-            <button id="goal-notes" aria-pressed="false" title="More notes each time, in loops and in phrases you play through">Difficulty</button>
-            <button id="goal-next" aria-pressed="false" title="In a loop: on to the next part, with the same goal">Next part</button>
+            <button id="goal-notes" aria-pressed="false">Difficulty</button>
+            <button id="goal-speed" aria-pressed="false" title="Then, in a loop: 5% faster each time, to the top speed">Speed up</button>
+            <button id="goal-next" aria-pressed="false" title="Last, in a loop: on to the next part, from your start speed">Next part</button>
           </div>
           <div id="goal-now">
             <div id="goal-dots" role="img"></div>
