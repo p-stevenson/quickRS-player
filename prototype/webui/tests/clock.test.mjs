@@ -140,10 +140,10 @@ test("the meter goes by decibels, and no score is a dash", () => {
 
 test("Teacher says what moves a phrase, and finds the one being played", () => {
   const p = { level: 3, shown: 3, next: "clean" };
-  const how = { speed: 1, looping: false, byNote: false, auto: true };
-  assert.equal(nextWords({ ...p, next: "top" }, { ...how, auto: false }), "Every note shows");
-  assert.equal(nextWords(p, how), "A clean pass adds notes");
-  assert.match(nextWords(p, { ...how, speed: 0.8 }), /85%/);
+  const how = { speed: 1, looping: false, byNote: false, goal: { target: 85, notes: true } };
+  assert.equal(nextWords({ ...p, next: "top" }, { ...how, goal: { target: 85, notes: false } }), "Every note shows");
+  assert.equal(nextWords(p, how), "85% adds notes");
+  assert.match(nextWords(p, { ...how, speed: 0.8 }), /Below 85% speed/);
   assert.match(nextWords(p, { ...how, byNote: true }), /note by note/);
   assert.match(nextWords({ ...p, shown: 1 }, how), /^Level 3 from its next turn/);
   assert.equal(nextWords({ ...p, next: "locked" }, { ...how, byNote: true }), "Locked: it stays at this level");

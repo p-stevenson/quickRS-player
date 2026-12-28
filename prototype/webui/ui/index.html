@@ -141,26 +141,22 @@
             </p>
           </div>
         </details>
-        <details id="goal" open>
-          <summary>Loop goal <span id="goal-count" class="quiet mono"></span></summary>
+        <details id="teacher" open>
+          <summary>Teacher <span id="teacher-level" class="quiet mono" title="How much of the song you have"></span></summary>
           <div class="pick">
-            <select id="goal-target" aria-label="Accuracy to reach on each pass" title="How accurate a pass has to be. Early and late notes count half."></select>
-            <span class="quiet">or better,</span>
-            <select id="goal-times" aria-label="Passes in a row"></select>
+            <span>Goal</span>
+            <select id="goal-target" aria-label="Accuracy to reach" title="Accuracy to reach. Early and late notes count half."></select>
+            <select id="goal-times" aria-label="Loop passes in a row" title="Loop passes in a row"></select>
           </div>
-          <div id="goal-then" role="group" aria-label="When the goal is reached">
-            <button id="goal-speed" aria-pressed="false" title="5% faster each time, up to 130%">Speed up</button>
-            <button id="goal-notes" aria-pressed="false" title="More notes each time, up to every note">Harder</button>
-            <button id="goal-next" aria-pressed="false" title="The loop moves to the next phrase, or on by as many bars">Next part</button>
+          <div id="goal-then" role="group" aria-label="When you reach the goal">
+            <button id="goal-speed" aria-pressed="false" title="In a loop: 5% faster each time, up to 130%">Speed up</button>
+            <button id="goal-notes" aria-pressed="false" title="More notes each time, in loops and in phrases you play through">Difficulty</button>
+            <button id="goal-next" aria-pressed="false" title="In a loop: on to the next part, with the same goal">Next part</button>
           </div>
           <div id="goal-now">
             <div id="goal-dots" role="img"></div>
             <div id="goal-passes" role="img"></div>
           </div>
-          <p id="goal-says" class="quiet"></p>
-        </details>
-        <details id="teacher" open>
-          <summary>Teacher <span id="teacher-level" class="quiet mono"></span></summary>
           <div id="levels">
             <div class="pick">
               <span>This phrase</span>
@@ -170,7 +166,6 @@
               <button id="phrase-harder" class="square" aria-label="This phrase harder" title="More notes in this phrase">+</button>
             </div>
             <div id="phrase-bars" role="group" aria-label="Level of each phrase"></div>
-            <p id="phrase-next" class="quiet"></p>
             <div class="pick">
               <span>Whole song <span id="mastered" class="quiet"></span></span>
               <button id="song-easier" class="square" aria-label="Whole song easier" title="Fewer notes in every phrase">−</button>
@@ -182,7 +177,6 @@
           <div class="pick">
             <button id="replay-bar" title="Play this bar again (Z)">Replay bar</button>
             <button id="loop-phrase" aria-pressed="false" title="Loop this phrase, or stop (Shift+L)">Loop phrase</button>
-            <label id="auto-says" title="On: clean passes of a phrase add notes and rough ones take them away. A loop has its own goal instead.">Auto <button id="auto" role="switch" aria-checked="false" aria-label="Auto: levels follow how you play"><span></span></button></label>
           </div>
         </details>
         <p id="steady" class="quiet small">Play head: not measured yet</p>

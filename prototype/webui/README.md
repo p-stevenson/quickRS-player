@@ -6,7 +6,7 @@ is untouched, and this is its own Cargo workspace so the app's build and checks 
 It answers one question: does a play head drawn by a web page stay in step with the engine, smoothly? It opens a
 song and shows its tab, with play, seek, loop and slow-down. It has the new look (colour presets, tab fonts and sizes
 under View), Home with the song list, and a panel each side of the tab: chord shapes, the neck and a strobe tuner on the left (N),
-the score, loop goal and Teacher on the right (B). A window under 1200 pixels wide shows one of them at a time. What
+the score and Teacher on the right (B). A window under 1200 pixels wide shows one of them at a time. What
 you play is detected and scored by quickRS's own detector. Note by note and Teacher work as in quickRS. Rhythm
 notation isn't here.
 
@@ -23,8 +23,9 @@ notation isn't here.
   once the detector hears it, or on Skip (Enter). Such a run is never kept as a best.
 - `src/teacher.rs` is Teacher: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in this
   prototype's own `progress.json`. New levels show from a phrase at least two seconds ahead, or when the song jumps
-  or a loop turns. A loop has a goal: passes of so many percent, so many in a row, and
-  each time any of: 5% faster (to 130%), more notes, on to the next part. Note by note, a pass counts the notes right first time. The tab is laid out for
+  or a loop turns. The goal is one for loops and phrases: in a loop, passes of so many percent, so many
+  in a row, and each time any of: 5% faster (to 130%), more notes, on to the next part; a phrase played straight
+  through gets more notes from one such pass. Note by note, a pass counts the notes right first time. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
 - `src/tuner.rs` reads the guitar's pitch 20 times a second as quickRS's tuner does, only while the tuner is shown.
   `ui/tuner.js` finds which of the song's strings it is and draws the strobe.

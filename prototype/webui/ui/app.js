@@ -780,7 +780,6 @@ for (const [id, what] of Object.entries({
   "phrase-lock": "lock",
   "song-easier": "easier",
   "song-harder": "harder",
-  auto: "auto",
 }))
   $(id).addEventListener("click", () => teach(what));
 $("replay-bar").addEventListener("click", replayBar);

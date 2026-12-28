@@ -93,7 +93,7 @@ export class Tuner {
     const on = input === "on";
     $("tuner-on").hidden = !on;
     $("tuner-off").hidden = on;
-    $("tuner-off").textContent = `Pick your guitar's ${input === "none" ? "input" : "channel"} under Sound to tune.`;
+    $("tuner-off").textContent = `Pick your guitar's ${input === "none" ? "input" : "channel"} under Sound.`;
     const now = pitch === null || !on ? null : reading(pitch, this.opens, this.only);
     const off = now && (now.semis || now.string === null ? Infinity : Math.abs(now.cents));
     this.tuned = !!now && off <= (this.tuned ? OUT : IN);
