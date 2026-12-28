@@ -161,12 +161,15 @@ function fillBars() {
       if (under.length) draw(barEls[i], "rhythm", under);
       const els = drawn.map(([at, n]) => {
         const e = svg(barEls[i], "text", at, n.token);
-        if (n.tech) svg(e, "title", {}, tip(n));
+        if (tip(n)) svg(e, "title", {}, tip(n));
         return e;
       });
       filled[i] = { key, els };
     }
-    notes.forEach((k, j) => (noteEls[k] = filled[i].els[j]));
+    notes.forEach((k, j) => {
+      noteEls[k] = filled[i].els[j];
+      noteEls[k].classList.toggle("unscored", all[k].group === null);
+    });
   });
 }
 
