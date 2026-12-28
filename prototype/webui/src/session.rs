@@ -1005,7 +1005,7 @@ impl Session {
                             } else {
                                 "That's the last part."
                             };
-                            passed.says = Some(format!("Goal reached! {what}"));
+                            passed.says = passed.says.map(|says| format!("{says} {what}"));
                         }
                         if let Some(says) = &passed.says {
                             self.note(&format!("teacher: {says}"));
@@ -1234,7 +1234,7 @@ fn read_song(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::teacher::{Goal, Then};
+    use crate::teacher::Goal;
 
     /// A session on no devices: the engine's silent timer.
     fn session(name: &str) -> (Arc<Session>, PathBuf) {
@@ -1537,7 +1537,8 @@ mod tests {
         let goal = Goal {
             target: 100,
             times: 1,
-            then: Then::Next,
+            next: true,
+            ..Default::default()
         };
         s.teach(Ask::Goal { goal });
         s.set_lead_in(LeadIn::Seconds).unwrap();
@@ -1553,7 +1554,7 @@ mod tests {
         assert!(
             std::fs::read_to_string(root.join("config.json"))
                 .unwrap()
-                .contains("\"next\"")
+                .contains("\"next\": true")
         );
         s.engine.pause();
         drop(s);

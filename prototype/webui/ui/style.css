@@ -200,7 +200,10 @@ summary > span { margin-left: auto; font-weight: 400; }
 .pick button[aria-pressed="true"] { border-color: transparent; background: var(--acc); color: var(--accink); }
 #mastered { margin-left: 4px; white-space: nowrap; font-size: 12.5px; }
 #goal select { min-width: 0; height: 30px; padding: 0 4px; font-size: 13px; }
-#goal-then { flex: 1; }
+#goal-times { margin-left: auto; }
+#goal-then { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+#goal-then button { height: 30px; padding: 0; font-size: 13px; }
+#goal-then button[aria-pressed="true"] { border-color: transparent; background: var(--acc); color: var(--accink); }
 #goal-now { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 30px; margin-top: 12px; }
 #goal-dots { display: flex; gap: 6px; }
 #goal-dots span { width: 14px; height: 14px; border: 2px solid var(--edge); border-radius: 50%; }

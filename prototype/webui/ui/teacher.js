@@ -109,17 +109,22 @@ export class GoalPanel {
     this.reached = null;
     const fill = (id, values, words) => $(id).replaceChildren(...values.map((v) => new Option(words(v), v)));
     fill("goal-target", [100, 95, 90, 85, 80, 75, 70, 60, 50], (v) => `${v}%`);
-    fill("goal-times", [1, 2, 3, 4, 5, 7, 10], (v) => (v === 1 ? "once" : `${v} in a row`));
-    for (const id of ["goal-target", "goal-times", "goal-then"]) {
-      $(id).addEventListener("change", (e) => {
-        change({ target: Number($("goal-target").value), times: Number($("goal-times").value), then: $("goal-then").value });
+    fill("goal-times", [1, 2, 3, 4, 5, 6], (v) => (v === 1 ? "once" : `${v} in a row`));
+    for (const what of ["target", "times"]) {
+      $(`goal-${what}`).addEventListener("change", (e) => {
+        change({ ...this.goal, [what]: Number(e.target.value) });
         e.target.blur();
       });
     }
+    for (const what of ["speed", "notes", "next"]) {
+      $(`goal-${what}`).addEventListener("click", () => change({ ...this.goal, [what]: !this.goal[what] }));
+    }
   }
 
-  show({ goal, streak, reached, passes }, looping, byNote) {
-    const key = JSON.stringify([goal, streak, reached, passes, looping, byNote]);
+  /** `level` is null for a part with one level: it can't get harder. */
+  show({ goal, streak, reached, passes, level }, looping, byNote) {
+    this.goal = goal;
+    const key = JSON.stringify([goal, streak, reached, passes, level === null, looping, byNote]);
     if (key === this.key) return;
     this.key = key;
     const { $ } = this;
@@ -130,7 +135,9 @@ export class GoalPanel {
     };
     choose("goal-target", goal.target);
     choose("goal-times", goal.times);
-    choose("goal-then", goal.then);
+    for (const what of ["speed", "notes", "next"]) $(`goal-${what}`).setAttribute("aria-pressed", goal[what]);
+    $("goal-notes").disabled = level === null;
+    $("goal-notes").title = level === null ? "This part has one level, so every note shows" : "More notes each time, up to every note";
     $("goal-count").textContent = reached ? `reached ${reached === 1 ? "once" : `${reached} times`}` : "";
     $("goal-now").hidden = !looping;
     const box = (cls) => {

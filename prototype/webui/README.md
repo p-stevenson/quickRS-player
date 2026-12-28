@@ -22,8 +22,8 @@ notation aren't here.
   once the detector hears it, or on Skip (Enter). Such a run is never kept as a best.
 - `src/teacher.rs` is Teacher: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in this
   prototype's own `progress.json`. New levels show from a phrase at least two seconds ahead, or when the song jumps
-  or a loop turns. A loop has a goal: passes of so many percent, so many in a row, and then it's said, the loop speeds
-  up (then gets more notes), or it moves on to the next part. Note by note, a pass counts the notes right first time. The tab is laid out for
+  or a loop turns. A loop has a goal: passes of so many percent, so many in a row, and
+  each time any of: 5% faster (to 130%), more notes, on to the next part. Note by note, a pass counts the notes right first time. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
 - The page is sent the engine's clock 20 times a second and carries it on itself for every frame (`ui/clock.js`).
 - The page reports each frame it drew. `src/steady.rs` compares them with the engine's clock. The line at the bottom

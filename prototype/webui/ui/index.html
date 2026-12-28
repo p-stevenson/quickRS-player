@@ -125,12 +125,13 @@
           <summary>Loop goal <span id="goal-count" class="quiet mono"></span></summary>
           <div class="pick">
             <select id="goal-target" aria-label="Accuracy to reach on each pass" title="How accurate a pass has to be. Early and late notes count half."></select>
+            <span class="quiet">or better,</span>
             <select id="goal-times" aria-label="Passes in a row"></select>
-            <select id="goal-then" aria-label="When the goal is reached" title="When the goal is reached">
-              <option value="stay">keep looping</option>
-              <option value="up">speed up</option>
-              <option value="next">next part</option>
-            </select>
+          </div>
+          <div id="goal-then" role="group" aria-label="When the goal is reached">
+            <button id="goal-speed" aria-pressed="false" title="5% faster each time, up to 130%">Speed up</button>
+            <button id="goal-notes" aria-pressed="false" title="More notes each time, up to every note">Harder</button>
+            <button id="goal-next" aria-pressed="false" title="The loop moves to the next phrase, or on by as many bars">Next part</button>
           </div>
           <div id="goal-now">
             <div id="goal-dots" role="img"></div>
