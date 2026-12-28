@@ -5,9 +5,9 @@ is untouched, and this is its own Cargo workspace so the app's build and checks 
 
 It answers one question: does a play head drawn by a web page stay in step with the engine, smoothly? It opens a
 song and shows its tab, four bars to a row, with play, seek, loop and slow-down. It has the new look (colour presets, tab fonts and sizes
-under View), Home with the song list, and a panel each side of the tab: chord shapes, the neck and a strobe tuner on the left (N),
+under View), Home with the song list, and a panel each side of the tab: chord shapes, the neck, techniques and a strobe tuner on the left (N),
 the score and Teacher on the right (B). A window under 1200 pixels wide shows one of them at a time. What
-you play is detected and scored by quickRS's own detector. Note by note and Teacher work as in quickRS. Rhythm
+you play is detected and scored by quickRS's own detector. Note by note and Teacher work as in quickRS. Standard
 notation isn't here.
 
 ## How it works
@@ -31,6 +31,10 @@ notation isn't here.
   through gets more notes from one such pass. Note by note, a pass counts the notes right first time. A click on a phrase in
   Teacher's strip, or on a section's name on the tab, loops it. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
+- `ui/technique.js` draws how notes are played as signs on the tab, each with a tooltip, and fills the Technique
+  section: what the phrase or loop uses, with the one being played lit. `src/chart.rs` finds the strummed bars (at
+  least half of what's struck is two strings or more, or the chart calls them chords); those have their rhythm under
+  them. Charts hold no note values: `qrs_formats::rhythm` works them out from when the notes come.
 - `src/tuner.rs` reads the guitar's pitch 20 times a second as quickRS's tuner does, only while the tuner is shown.
   `ui/tuner.js` finds which of the song's strings it is and draws the strobe.
 - The page is sent the engine's clock 20 times a second and carries it on itself for every frame (`ui/clock.js`).
