@@ -17,8 +17,8 @@ notation isn't here.
 - `src/guitar.rs` scores what you play (`qrs_analysis::Scorer`), on another thread, so a slow look at the sound never
   holds up a loop turn. Each loop pass is scored by itself, its last notes included: they're judged after the turn. A
   note just before the place jumped to isn't missed. A note left out shows as missed 0.2 s after its time, and turns to
-  late if it's played by 0.35 s, when it's judged. Notes the chart flags to be ignored aren't judged and are drawn
-  dimmer. Nothing is judged without a guitar input. Each pass, pause and song
+  late if it's played by 0.35 s, when it's judged. Notes the chart flags to be ignored aren't judged,
+  and get no colour (a slide's start takes its end's); note by note waits for them like any other. Nothing is judged without a guitar input. Each pass, pause and song
   end is a line in the log, with how early or late the notes were. The best whole run at full speed is kept per part,
   in this prototype's own `userdata.json`.
 - At another speed, the song plays on as it was until enough of the new version is made (`StretchJob::start_span`). The

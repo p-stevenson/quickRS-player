@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use qrs_analysis::detect::{EARLY, IN_FLIGHT, LATE, Live, NoteGroup};
 use qrs_analysis::{Held, Judgement, Pluck, Scorer};
-use qrs_formats::Arrangement;
+use qrs_formats::{Arrangement, Techs};
 use serde::Serialize;
 
 use crate::teacher::{Ask, Teacher};
@@ -145,6 +145,8 @@ pub struct Score {
     /// Playing without a guitar input: judging starts afresh once there is one.
     deaf: bool,
     pub last_pass: Option<f64>,
+    /// Note by note: every note is waited for, those the chart flags as not scored too (`unflagged`).
+    by_note: bool,
 }
 
 fn mark(state: Option<Judgement>) -> u8 {
@@ -192,6 +194,31 @@ fn timing(s: &Scorer, range: Option<(f64, f64)>) -> Option<f64> {
     v.get(v.len() / 2).copied()
 }
 
+/// The part with the notes it flags as not to be scored (`IGNORE`: a slide's start, a trill, a hard pinch) to be played
+/// like the others. Not one that only holds on the note before it: it isn't struck.
+fn unflagged(arr: &Arrangement) -> Arrangement {
+    let mut out = arr.clone();
+    out.notes.sort_by(|a, b| a.time.total_cmp(&b.time));
+    for i in 0..out.notes.len() {
+        let n = &out.notes[i];
+        let before = out.notes[..i]
+            .iter()
+            .rev()
+            .take_while(|p| n.time - p.time < 2.0)
+            .find(|p| p.string == n.string && p.time < n.time);
+        if !before.is_some_and(|p| p.has(Techs::LINK_NEXT) && p.fret == n.fret && p.slide_to < 0) {
+            out.notes[i].techniques.remove(Techs::IGNORE);
+        }
+    }
+    for c in &mut out.chords {
+        c.techniques.remove(Techs::IGNORE);
+        for n in &mut c.notes {
+            n.techniques.remove(Techs::IGNORE);
+        }
+    }
+    out
+}
+
 /// Whether a note was judged by this pluck.
 fn took(s: &Scorer, p: &Pluck) -> bool {
     let near = s.groups.partition_point(|g| g.t < p.song_time - LATE - 0.1);
@@ -221,6 +248,7 @@ impl Score {
             pass: false,
             deaf: false,
             last_pass: None,
+            by_note: false,
         }
     }
 
@@ -353,6 +381,11 @@ impl Score {
 
     /// The chart has other notes from `seam` on, with the song at `t`. What was judged before the seam stays.
     pub fn rechart(&mut self, arr: Arc<Arrangement>, seam: f64, t: f64) {
+        let arr = if self.by_note {
+            Arc::new(unflagged(&arr))
+        } else {
+            arr
+        };
         self.scorer.rechart(&arr, seam);
         let seam_other = self.behind.as_ref().map_or(seam, |b| b.1.min(seam));
         self.behind = Some((arr, seam_other));
@@ -371,6 +404,22 @@ impl Score {
     }
 
     // -- note by note --
+
+    /// Note by note goes on or off. True when that's other notes to play: then the chart is to be given again
+    /// (`rechart`), from its start.
+    pub fn set_by_note(&mut self, on: bool, arr: impl FnOnce() -> Arc<Arrangement>) -> bool {
+        if self.by_note == on {
+            return false;
+        }
+        self.by_note = on;
+        let arr = arr();
+        let flagged = |t: Techs| t.has(Techs::IGNORE);
+        arr.notes.iter().any(|n| flagged(n.techniques))
+            || arr
+                .chords
+                .iter()
+                .any(|c| flagged(c.techniques) || c.notes.iter().any(|n| flagged(n.techniques)))
+    }
 
     /// The note the song, at `t`, is to stop at: the first still to be played, from just behind it to `HOLD_LEAD`
     /// ahead; none yet while a pluck being read may be it.
@@ -657,6 +706,135 @@ mod tests {
                 self.done.extend(self.score.step(&moves, &heard, &now));
             }
         }
+    }
+
+    /// A slide whose start the chart flags, between two plain notes.
+    fn flagged_slide() -> Arrangement {
+        let mut a = chart(&[(4.0, 0), (4.5, 7), (4.7, 9), (5.5, 5)]);
+        a.notes[1].techniques = Techs::SLIDE | Techs::LINK_NEXT | Techs::IGNORE;
+        a.notes[1].slide_to = 9;
+        a
+    }
+
+    #[test]
+    fn note_by_note_waits_for_notes_the_chart_leaves_unscored() {
+        let arr = Arc::new(flagged_slide());
+        let mut s = Score::new(&arr, String::new(), "Lead".into());
+        assert_eq!(s.times(), [4.0, 4.7, 5.5]);
+        assert_eq!(s.hold_at(4.48), None);
+        assert!(s.set_by_note(true, || arr.clone()) && !s.set_by_note(true, || arr.clone()));
+        s.rechart(arr.clone(), f64::NEG_INFINITY, 4.2);
+        assert_eq!(s.times(), [4.0, 4.5, 4.7, 5.5]);
+        assert_eq!(s.hold_at(4.48), Some(1));
+        assert!(s.groups()[2].legato); // (slid to, not struck)
+        assert!(s.set_by_note(false, || arr.clone()));
+        s.rechart(arr.clone(), f64::NEG_INFINITY, 4.2);
+        assert_eq!(s.times(), [4.0, 4.7, 5.5]);
+        // a part with none flagged stays as it is
+        let plain = Arc::new(chart(&FOUR));
+        assert!(!Score::new(&plain, String::new(), "Lead".into()).set_by_note(true, || plain.clone()));
+        // held on from the note before, it isn't struck
+        let mut held = chart(&[(4.0, 5), (4.5, 5)]);
+        held.notes[0].techniques = Techs::LINK_NEXT;
+        held.notes[1].techniques = Techs::IGNORE | Techs::VIBRATO;
+        assert!(unflagged(&held).notes[1].has(Techs::IGNORE));
+    }
+
+    /// `arr`'s part note by note, with what's `played` on the A string: (seconds from the start, fret, picked). Which
+    /// notes it had waited at, and been played on from, by `end` seconds.
+    fn waited(arr: &Arc<Arrangement>, played: &[(f64, i32, bool)], end: f64) -> Vec<usize> {
+        let mut x = vec![0.0f32; (end * RATE as f64) as usize];
+        let (mut phase, mut picked) = (0.0f64, f64::NEG_INFINITY);
+        let mut next = played.iter().peekable();
+        let mut hz = 0.0;
+        for (i, s) in x.iter_mut().enumerate() {
+            let t = i as f64 / RATE as f64;
+            if let Some(&(at, fret, pick)) = next.next_if(|p| p.0 <= t) {
+                hz = 110.0 * 2f64.powf(fret as f64 / 12.0);
+                if pick {
+                    (picked, phase) = (at, 0.0);
+                }
+            }
+            phase += std::f64::consts::TAU * hz / RATE as f64;
+            let v = phase.sin() + 0.5 * (2.0 * phase).sin() + 0.25 * (3.0 * phase).sin();
+            *s = (0.3 * (-(t - picked) * 1.5).exp() * v) as f32;
+        }
+        let mut tape = Tape { x, now: 0 };
+        let mut s = Score::new(arr, String::new(), "Lead".into());
+        if s.set_by_note(true, || arr.clone()) {
+            s.rechart(arr.clone(), f64::NEG_INFINITY, 0.0);
+        }
+        let (mut t, mut at, mut out) = (3.9, None, vec![]);
+        let mut moves = vec![Move::To { t, wall: 0 }];
+        for k in 1..(end * 100.0) as usize {
+            let wall = k as f64 / 100.0;
+            tape.now = (wall * RATE as f64) as usize;
+            let live = Live {
+                source: &tape,
+                level: 0.1,
+                latency: 0.0,
+            };
+            let plucks = played.iter().filter(|p| p.2 && p.0 > wall - 0.01 && p.0 <= wall);
+            let plucks: Vec<u64> = plucks.map(|p| (p.0 * RATE as f64) as u64).collect();
+            if let Some((gi, since)) = at {
+                if s.listen(gi, since, &plucks, &live, wall) == Held::Played {
+                    out.push(gi);
+                    at = None;
+                }
+                continue;
+            }
+            t += 0.01;
+            let heard: Vec<Heard> = plucks
+                .iter()
+                .map(|&index| Heard {
+                    pluck: Pluck { index, song_time: t },
+                    wall: 1,
+                })
+                .collect();
+            let now = Now {
+                t,
+                playing: true,
+                in_full: false,
+                range: None,
+                live: Some(live),
+                wall,
+            };
+            s.step(&std::mem::take(&mut moves), &heard, &now);
+            if let Some(gi) = s.hold_at(t) {
+                t = s.groups()[gi].t - HOLD_LEAD;
+                at = Some((gi, tape.now as u64));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_slide_or_trill_is_played_through_without_picking_every_note() {
+        // the same slide twice, its start flagged; then a flagged trill, only its first note picked
+        let mut a = chart(&[
+            (4.0, 7),
+            (4.2, 9),
+            (4.8, 7),
+            (5.0, 9),
+            (6.0, 2),
+            (6.1, 4),
+            (6.2, 2),
+            (6.3, 4),
+        ]);
+        for i in [0, 2] {
+            a.notes[i].techniques = Techs::SLIDE | Techs::LINK_NEXT | Techs::IGNORE;
+            a.notes[i].slide_to = 9;
+        }
+        for (i, way) in [(5, Techs::HAMMER_ON), (6, Techs::PULL_OFF), (7, Techs::HAMMER_ON)] {
+            a.notes[i].techniques = way | Techs::IGNORE;
+        }
+        let slides = [(1.0, 7, true), (1.3, 9, false), (3.0, 7, true), (3.3, 9, false)];
+        let trill = [(5.0, 2, true), (5.4, 4, false), (5.8, 2, false), (6.2, 4, false)];
+        let arr = Arc::new(a);
+        let all = [slides, trill].concat();
+        assert_eq!(waited(&arr, &all, 7.5), (0..8).collect::<Vec<_>>());
+        // the slide not made: it stays at the note it goes to
+        assert_eq!(waited(&arr, &[(1.0, 7, true)], 3.0), [0]);
     }
 
     const FOUR: [(f64, i32); 4] = [(4.0, 0), (4.5, 3), (5.0, 5), (5.5, 7)];

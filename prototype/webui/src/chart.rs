@@ -366,6 +366,19 @@ impl ChartView {
             let i = groups.partition_point(|&t| t < n.t - 0.016);
             n.group = groups.get(i).filter(|&&t| t <= n.t + 0.016).map(|_| i);
         }
+        // a slide's start that the chart leaves out of the score takes the colours of the note it slides to
+        for i in 0..self.notes.len() {
+            let n = &self.notes[i];
+            let Some(to) = n.to.filter(|_| n.group.is_none() && n.tech.contains(&"slide")) else {
+                continue;
+            };
+            let end = self.notes[i + 1..]
+                .iter()
+                .take_while(|e| e.t - n.t < 2.0)
+                .find(|e| e.string == n.string)
+                .filter(|e| e.token == to.to_string());
+            self.notes[i].group = end.and_then(|e| e.group);
+        }
     }
 }
 
@@ -560,6 +573,21 @@ mod tests {
             (Some(7), Some(1), Some(2.0))
         );
         assert!(!v.palm);
+    }
+
+    #[test]
+    fn an_unscored_slides_start_is_coloured_with_its_end() {
+        let mut a = test_song();
+        a.notes = vec![Note::new(1.0, 2, 7), Note::new(1.2, 2, 9), Note::new(2.0, 2, 7)];
+        a.notes[0].techniques = Techs::SLIDE | Techs::LINK_NEXT | Techs::IGNORE;
+        a.notes[0].slide_to = 9;
+        a.notes[2].techniques = Techs::IGNORE;
+        let mut v = ChartView::new(&a, "t", "", "Lead", 0.0);
+        v.link(&[1.2]);
+        let groups = |v: &ChartView| v.notes.iter().map(|n| n.group).collect::<Vec<_>>();
+        assert_eq!(groups(&v), [Some(0), Some(0), None]);
+        v.link(&[1.0, 1.2, 2.0]); // (note by note)
+        assert_eq!(groups(&v), [Some(0), Some(1), Some(2)]);
     }
 
     #[test]

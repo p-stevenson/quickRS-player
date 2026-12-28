@@ -127,7 +127,6 @@ body.no-tools #tools, body.no-side #side { display: none; }
 #rows text { fill: var(--ink); font-family: var(--tab-font); font-weight: 650; font-variant-numeric: tabular-nums; text-anchor: middle; }
 #rows text.bg { stroke: var(--page); stroke-width: 5px; stroke-linejoin: round; }
 #rows g.here text.bg { stroke: var(--lit); }
-#rows text.unscored { fill: color-mix(in srgb, var(--ink) 50%, var(--page)); }
 #rows text.lit { fill: var(--acc); }
 #rows text.hit { fill: var(--hit); }
 #rows text.off { fill: var(--late); text-decoration: underline; }

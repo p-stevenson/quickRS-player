@@ -166,10 +166,7 @@ function fillBars() {
       });
       filled[i] = { key, els };
     }
-    notes.forEach((k, j) => {
-      noteEls[k] = filled[i].els[j];
-      noteEls[k].classList.toggle("unscored", all[k].group === null);
-    });
+    notes.forEach((k, j) => (noteEls[k] = filled[i].els[j]));
   });
 }
 

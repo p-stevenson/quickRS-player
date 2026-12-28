@@ -1129,6 +1129,12 @@ impl Session {
                 }
             }
             tabs.extend(teacher.follow(t, playing));
+            if score.set_by_note(by_note, || teacher.arrangement()) {
+                tabs.push(Retab {
+                    seam: f64::NEG_INFINITY,
+                    arr: teacher.arrangement(),
+                });
+            }
             if let Some((r, v)) = range.zip(range.and_then(|r| teacher.faster_soon(r, speed, by_note)))
                 && playing
             {
@@ -1573,6 +1579,8 @@ mod tests {
         for (t, fret) in [(1.0, 0), (1.3, 0), (1.6, 4), (30.0, 0)] {
             arr.notes.push(qrs_formats::model::Note::new(t, 1, fret));
         }
+        // (the chart doesn't score the second: it's waited for all the same)
+        arr.notes[1].techniques = qrs_formats::Techs::IGNORE;
         give(&s, arr);
         s.set_by_note(true);
         s.toggle();
@@ -1599,6 +1607,7 @@ mod tests {
         until("held at the start", || held() == Some(0));
         s.set_by_note(false);
         until("playing on", || s.engine.playing() && s.engine.position() > 1.5);
+        assert_eq!(s.shown.lock().1.len(), 3);
         s.engine.pause();
         drop(s);
         let _ = std::fs::remove_dir_all(root);
