@@ -1,11 +1,13 @@
 // How crowded four bars to a row get: node tools/crowded.mjs <the file charts_of_a_folder wrote> [tab width in px]
-import { readFileSync } from "node:fs";
+import { createReadStream } from "node:fs";
+import { createInterface } from "node:readline";
 import { Layout, SIZES, squeeze } from "../ui/layout.js";
 
 const [file, width = "1184"] = process.argv.slice(2);
 const px = SIZES.medium.digits;
 const all = { bars: 0, narrowed: 0, tight: 0, worst: [] };
-for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+// (line by line: a whole library is more than one string can hold)
+for await (const line of createInterface({ input: createReadStream(file) })) {
   const chart = JSON.parse(line);
   const layout = new Layout(chart, Number(width));
   const byBar = layout.bars.map(() => []);
