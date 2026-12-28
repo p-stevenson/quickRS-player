@@ -968,7 +968,7 @@ impl Session {
                 match *m {
                     Move::Teach(ask) => {
                         teacher.ask(ask);
-                        if matches!(ask, Ask::Auto | Ask::Goal { .. })
+                        if matches!(ask, Ask::Goal { .. })
                             && let Err(err) = teacher.keep_choices(&mut self.config.lock())
                         {
                             now.says = Some(format!("The choice couldn't be saved: {err}"));
@@ -1572,8 +1572,12 @@ mod tests {
         s.teach(Ask::Easier);
         // (stopped: from the phrase it's in on)
         until("in the phrases from there on", || marks() == 384 - 16 - 11 * 16);
-        s.teach(Ask::Auto);
-        until("Auto kept", || {
+        let goal = Goal {
+            notes: true,
+            ..Default::default()
+        };
+        s.teach(Ask::Goal { goal });
+        until("the goal kept", || {
             std::fs::read_to_string(root.join("config.json")).is_ok_and(|c| c.contains("\"dd_auto\": true"))
         });
         drop(s);

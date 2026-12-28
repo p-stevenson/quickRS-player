@@ -1,7 +1,8 @@
 //! Teacher: how much of the chart you're given, phrase by phrase, by quickRS's own rules (`qrs_analysis::dyndiff`).
-//! With Auto on, a phrase played clean gets more notes and one played badly twice gets fewer. A loop has a goal
-//! instead: passes of so many percent, so many in a row, and what happens then. It belongs to the guitar's thread (`Ear`), which
-//! tells it where the song is and what the scorer made of it.
+//! The player's goal decides what a pass leads to. In a loop: passes of so many percent, so many in a row, then
+//! any of faster, more notes and the next part. Playing straight through, a phrase is a pass by itself: one that
+//! reaches the target gets more notes, one played badly twice gets fewer. It belongs to the guitar's thread (`Ear`),
+//! which tells it where the song is and what the scorer made of it.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,7 +26,7 @@ const ENTER: f64 = 0.3;
 /// Below this speed a clean phrase proves nothing about it at tempo: passes don't move the levels. A loop that's
 /// given more notes goes back to it to learn them.
 pub const LEVEL_SPEED: f64 = 0.85;
-/// config.json, as quickRS keeps Auto.
+/// config.json, as quickRS keeps its Auto: here it's the goal's `notes`.
 const AUTO: [&str; 3] = ["dd_auto", "auto_level", "speed_ladder"];
 
 /// What the page asks for. `phrase` is the one it was looking at.
@@ -46,7 +47,6 @@ pub enum Ask {
     /// The whole song a step.
     Harder,
     Easier,
-    Auto,
     Goal {
         goal: Goal,
     },
@@ -65,7 +65,6 @@ pub struct PhraseView {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TeacherView {
-    pub auto: bool,
     /// The song's level, 0..1; None for a chart with one level.
     pub level: Option<f64>,
     pub phrases: Vec<PhraseView>,
@@ -79,8 +78,8 @@ pub struct TeacherView {
 
 // -- a loop's goal and its steps -----------------------------------------------------------------------------------
 
-/// Loop passes of `target` percent or better, `times` in a row; until then the loop goes on. Everything that's on
-/// happens each time it's reached.
+/// Passes of `target` percent or better: in a loop `times` in a row, and until then it goes on; one of a phrase
+/// played straight through. Everything that's on happens each time it's reached (`speed` and `next` in a loop only).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Goal {
@@ -88,7 +87,7 @@ pub struct Goal {
     pub times: u32,
     /// `STEP` faster, up to `TOP_SPEED`.
     pub speed: bool,
-    /// More notes in the looped phrases, up to every note.
+    /// More notes in the phrases played, up to every note.
     pub notes: bool,
     /// The loop moves on to the next phrase (or as many bars again).
     pub next: bool,
@@ -109,13 +108,18 @@ impl Default for Goal {
 impl Goal {
     fn kept(c: &Config) -> Goal {
         let Some(v) = c.get(GOAL) else {
-            return Goal::default();
+            return Goal {
+                notes: auto_on(c),
+                ..Goal::default()
+            };
         };
         let mut goal: Goal = serde_json::from_value(v.clone()).unwrap_or_default();
         // (as build 8 kept it)
         if v.get("then").and_then(Value::as_str) == Some("up") {
             (goal.speed, goal.notes) = (true, true);
         }
+        // (build 9 and before had both Auto and a goal)
+        goal.notes |= auto_on(c);
         goal.checked()
     }
 
@@ -261,8 +265,7 @@ impl Teacher {
                 _ => {}
             }
         }
-        dd.auto = auto_on(config);
-        Teacher {
+        let mut teacher = Teacher {
             shown: dd.levels(),
             kept: dd.save(),
             base: Arc::new(base),
@@ -276,19 +279,29 @@ impl Teacher {
             came_from: None,
             speed: None,
             settling: false,
-            goal: Goal::kept(config),
+            goal: Goal::default(),
             streak: 0,
             reached: 0,
             passes: Vec::new(),
             how: None,
             file,
-        }
+        };
+        teacher.aim(Goal::kept(config));
+        teacher
     }
 
-    /// Keeps Auto and the goal in config.json.
+    /// Takes the goal, for loops and phrases alike.
+    fn aim(&mut self, goal: Goal) {
+        self.goal = goal.checked();
+        self.dd.auto = goal.notes;
+        // (as it's shown: 84.6% is 85%)
+        self.dd.clean = (f64::from(self.goal.target) - 0.5) / 100.0;
+    }
+
+    /// Keeps the goal in config.json.
     pub fn keep_choices(&self, c: &mut Config) -> std::io::Result<()> {
         for k in AUTO {
-            c.set(k, self.dd.auto);
+            c.set(k, self.goal.notes);
         }
         c.set(GOAL, json!(self.goal));
         c.save()
@@ -323,7 +336,6 @@ impl Teacher {
     pub fn view(&self) -> TeacherView {
         let phrases = if self.dd.in_play() { self.dd.phrases() } else { 0 };
         TeacherView {
-            auto: self.dd.auto,
             level: (phrases > 0).then(|| self.ladder.fraction(&self.dd.levels())),
             phrases: (0..phrases)
                 .map(|i| PhraseView {
@@ -360,12 +372,8 @@ impl Teacher {
             }
             Ask::Harder => self.dd.nudge_all(1),
             Ask::Easier => self.dd.nudge_all(-1),
-            Ask::Auto => {
-                self.dd.auto = !self.dd.auto;
-                false
-            }
             Ask::Goal { goal } => {
-                self.goal = goal.checked();
+                self.aim(goal);
                 self.streak = 0;
                 self.loops.clear();
                 (self.speed, self.settling) = (None, false);
@@ -662,12 +670,12 @@ mod tests {
     use super::*;
     use crate::chart;
 
-    /// The test song: twelve phrases of 16 s (0, 16, 32 ...), three levels each.
-    fn teacher(auto: bool) -> Teacher {
+    /// The test song: twelve phrases of 16 s (0, 16, 32 ...), three levels each. `notes`: the goal adds them.
+    fn teacher(notes: bool) -> Teacher {
         let arr = chart::test_song();
         let ladder = chart::test_ladder(&arr);
         let mut c = Config::load(std::env::temp_dir().join("qrs-webui-no-such-config.json"));
-        c.set("dd_auto", auto);
+        c.set("dd_auto", notes);
         c.set("dd_start", "easy");
         Teacher::new(arr, Some(ladder), None, &c)
     }
@@ -828,6 +836,29 @@ mod tests {
     }
 
     #[test]
+    fn a_phrase_played_straight_through_has_the_same_target() {
+        // three notes of four on time, the last one late: 87.5%
+        let nearly = |t: &mut Teacher| {
+            let mut at = 0.0;
+            while at < 17.0 {
+                let mut groups = played(t, Judgement::Hit);
+                for g in groups.iter_mut().step_by(4) {
+                    g.state = Some(Judgement::Late);
+                }
+                t.play(at, &groups, true);
+                at += 0.1;
+            }
+            t.view().phrases[0].level
+        };
+        for (target, on, level) in [(85, "notes", 1), (90, "notes", 0), (85, "speed next", 0)] {
+            let mut t = teacher(false);
+            goal(&mut t, target, 3, on);
+            t.jumped(0.0);
+            assert_eq!(nearly(&mut t), level, "{target} {on}");
+        }
+    }
+
+    #[test]
     fn a_goal_kept_by_build_8_is_understood() {
         let mut c = Config::load(std::env::temp_dir().join("qrs-webui-no-such-config.json"));
         assert_eq!(Goal::kept(&c), Goal::default());
@@ -837,6 +868,11 @@ mod tests {
             (g.target, g.times, g.speed, g.notes, g.next),
             (90, 6, true, true, true)
         );
+        // Auto on, beside a goal that had no notes
+        c.set(GOAL, json!({"target": 80, "times": 2}));
+        assert!(!Goal::kept(&c).notes);
+        c.set("dd_auto", true);
+        assert!(Goal::kept(&c).notes);
     }
 
     #[test]
@@ -886,7 +922,7 @@ mod tests {
             Teacher::new(arr, Some(ladder), Some((file.clone(), "b|Lead".into())), &c)
         };
         let mut t = open();
-        assert!(t.full() && !t.view().auto);
+        assert!(t.full() && !t.view().goal.notes);
         t.ask(Ask::Down { phrase: 3 });
         t.ask(Ask::Lock { phrase: 4 });
         t.save().unwrap();

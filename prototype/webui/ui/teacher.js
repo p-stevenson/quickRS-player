@@ -5,23 +5,22 @@ const NEXT = {
   one: "One level: nothing to pick here",
   locked: "Locked: it stays at this level",
   mastered: "Mastered",
-  top: "Every note: play it clean to master it",
   hand: "It stays where you put it",
-  easing: "One more rough pass eases it",
-  clean: "A clean pass adds notes",
-  clean2: "Two clean passes add notes",
+  easing: "One more rough pass takes notes away",
 };
 /** Below this speed passes don't move the levels (src/teacher.rs). */
 const LEVEL_SPEED = 0.85;
 
 /** What happens next to a phrase, in words. */
-export function nextWords(p, { speed, looping, byNote, auto }) {
+export function nextWords(p, { speed, looping, byNote, goal }) {
   if (p.shown !== p.level) return `Level ${p.level} from its next turn`;
-  if (p.next === "top" && !auto) return "Every note shows";
+  if (p.next === "top" && !goal.notes) return "Every note shows";
   if (!["top", "easing", "clean", "clean2"].includes(p.next)) return NEXT[p.next];
   if (byNote) return "Levels hold in note by note";
-  if (looping) return "In a loop, the loop's goal decides";
-  return speed < LEVEL_SPEED - 1e-6 ? "Below 85% speed the level holds" : NEXT[p.next];
+  if (looping) return "The loop's goal decides";
+  if (speed < LEVEL_SPEED - 1e-6) return "Below 85% speed the level holds";
+  if (p.next === "easing") return NEXT.easing;
+  return `${goal.target}%${p.next === "clean2" ? " twice in a row" : ""} ${p.next === "top" ? "masters it" : "adds notes"}`;
 }
 
 export const phraseAt = (phrases, t) => Math.max(0, lastAtOrBefore(phrases, t + 1e-3, (p) => p[0]));
@@ -57,7 +56,6 @@ export class TeacherPanel {
   take(view) {
     this.view = view;
     const { $ } = this;
-    $("auto").setAttribute("aria-checked", view.auto);
     if (view.level === null || !this.chart) return;
     const says = `${Math.round(view.level * 100)}%`;
     $("teacher-level").textContent = $("song-level").textContent = says;
@@ -85,7 +83,7 @@ export class TeacherPanel {
     const i = phraseAt(this.chart.phrases, t);
     const p = this.view.phrases[i];
     const top = this.chart.phrases[i][1];
-    const words = nextWords(p, { ...how, auto: this.view.auto });
+    const words = nextWords(p, { ...how, goal: this.view.goal });
     const key = JSON.stringify([i, p, words]);
     if (key === this.key) return;
     this.key = key;
@@ -97,11 +95,12 @@ export class TeacherPanel {
     $("phrase-harder").disabled = top <= 0 || p.level >= top;
     $("phrase-lock").disabled = top <= 0;
     $("phrase-lock").setAttribute("aria-pressed", p.locked);
-    $("phrase-next").textContent = words;
+    $("phrase-level").title = words;
+    $("phrase-level").classList.toggle("quiet", p.shown !== p.level);
   }
 }
 
-/** The loop's goal in the sidebar: what it is, the passes in a row so far, and the last passes. */
+/** The goal in the same section: what it is, and in a loop the passes in a row so far and the last passes. */
 export class GoalPanel {
   constructor($, change) {
     this.$ = $;
@@ -137,8 +136,9 @@ export class GoalPanel {
     choose("goal-times", goal.times);
     for (const what of ["speed", "notes", "next"]) $(`goal-${what}`).setAttribute("aria-pressed", goal[what]);
     $("goal-notes").disabled = level === null;
-    $("goal-notes").title = level === null ? "This part has one level, so every note shows" : "More notes each time, up to every note";
-    $("goal-count").textContent = reached ? `reached ${reached === 1 ? "once" : `${reached} times`}` : "";
+    $("goal-notes").title = level === null ? "This part has one level, so every note shows" : "More notes each time, in loops and in phrases you play through";
+    // (these can be chosen before there's a loop)
+    for (const id of ["goal-times", "goal-speed", "goal-next"]) $(id).classList.toggle("idle", !looping);
     $("goal-now").hidden = !looping;
     const box = (cls) => {
       const e = document.createElement("span");
@@ -146,7 +146,9 @@ export class GoalPanel {
       return e;
     };
     $("goal-dots").replaceChildren(...Array.from({ length: goal.times }, (_, i) => box(i < streak ? "got" : "")));
-    $("goal-dots").setAttribute("aria-label", `${streak} of ${goal.times} in a row`);
+    const count = `${streak} of ${goal.times} in a row${reached ? `, goal reached ${reached === 1 ? "once" : `${reached} times`}` : ""}`;
+    $("goal-dots").setAttribute("aria-label", count);
+    $("goal-dots").title = count;
     $("goal-passes").replaceChildren(
       ...passes.map(([percent, good]) => {
         const e = box(good ? "good" : "");
@@ -156,11 +158,8 @@ export class GoalPanel {
       }),
     );
     $("goal-passes").setAttribute("aria-label", `Last passes: ${passes.map(([p]) => `${p}%`).join(", ") || "none"}`);
+    $("goal-passes").title = `The last passes, against your goal${byNote ? ". Counts notes right first time" : ""}`;
     $("goal-passes").style.setProperty("--target", `${goal.target}%`);
-    const last = passes.at(-1);
-    $("goal-says").textContent = !looping
-      ? "Set a loop to start."
-      : `${last ? `Last time round: ${last[0]}%. ` : ""}${byNote ? "Counts notes right first time." : ""}`;
     if (this.reached !== null && reached > this.reached) {
       $("goal-dots").classList.remove("won");
       void $("goal-dots").offsetWidth; // (so it plays again)

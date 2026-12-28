@@ -199,11 +199,11 @@ summary > span { margin-left: auto; font-weight: 400; }
 .pick button.square { width: 28px; padding: 0; }
 .pick button[aria-pressed="true"] { border-color: transparent; background: var(--acc); color: var(--accink); }
 #mastered { margin-left: 4px; white-space: nowrap; font-size: 12.5px; }
-#goal select { min-width: 0; height: 30px; padding: 0 4px; font-size: 13px; }
-#goal-times { margin-left: auto; }
+.pick select { min-width: 0; height: 30px; padding: 0 4px; font-size: 13px; }
 #goal-then { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
 #goal-then button { height: 30px; padding: 0; font-size: 13px; }
 #goal-then button[aria-pressed="true"] { border-color: transparent; background: var(--acc); color: var(--accink); }
+#goal-then .idle, #goal-times.idle { opacity: 0.5; }
 #goal-now { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 30px; margin-top: 12px; }
 #goal-dots { display: flex; gap: 6px; }
 #goal-dots span { width: 14px; height: 14px; border: 2px solid var(--edge); border-radius: 50%; }
@@ -214,22 +214,15 @@ summary > span { margin-left: auto; font-weight: 400; }
 #goal-passes::after { content: ""; position: absolute; left: 0; right: 0; bottom: var(--target); border-top: 1px dashed var(--muted); }
 #goal-passes span { width: 8px; border-radius: 1px; background: var(--muted); }
 #goal-passes span.good { background: var(--hit); }
-#goal-says { margin-top: 8px; font-size: 13px; }
-#goal-says:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { #goal-dots.won span { animation: none; } }
-#phrase-bars { display: flex; gap: 2px; height: 30px; margin-top: 10px; }
+#levels { margin: 16px 0 12px; }
+#phrase-bars { display: flex; gap: 2px; height: 30px; margin: 10px 0; }
 #phrase-bars button { display: flex; align-items: flex-end; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 2px; overflow: hidden; background: var(--edge); }
 #phrase-bars button span { width: 100%; background: var(--muted); }
 #phrase-bars button.mastered span { background: var(--hit); }
 #phrase-bars button.here span { background: var(--acc); }
 #phrase-bars button.locked { box-shadow: inset 0 2px var(--ink); }
-#phrase-next { margin: 7px 0 9px; font-size: 13px; }
-#levels, #one-level { margin-bottom: 12px; }
-#auto-says { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); cursor: pointer; }
-.pick button[role="switch"] { justify-content: flex-start; width: 30px; height: 17px; padding: 2px; border: 0; border-radius: 9px; background: var(--edge); }
-[role="switch"] span { width: 13px; height: 13px; border-radius: 50%; background: var(--ink); }
-.pick button[role="switch"][aria-checked="true"] { justify-content: flex-end; background: var(--acc); }
-[role="switch"][aria-checked="true"] span { background: var(--accink); }
+#one-level { margin: 12px 0; }
 #neck { min-height: 137px; }
 #neck svg { display: block; }
 #neck .board { fill: var(--well); }
