@@ -6,7 +6,7 @@ import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest } from "./layou
 import { keep, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
-import { GoalPanel, TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
+import { TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
 import { Tuner } from "./tuner.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -20,9 +20,12 @@ let state = { playing: false, buffering: false, speed: 1, start: 1, range: null,
 let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 const marks = new Marks();
-const teacher = new TeacherPanel($, (i) => loopOver(phraseSpan(chart, i)));
+const teacher = new TeacherPanel($, {
+  loop: (i) => loopOver(phraseSpan(chart, i)),
+  change: (goal) => send("teach", { ask: { what: "goal", goal } }),
+  start: (percent) => setSpeed(percent),
+});
 const tuner = new Tuner($);
-const goal = new GoalPanel($, (goal) => send("teach", { ask: { what: "goal", goal } }), (percent) => setSpeed(percent));
 let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
 
@@ -435,7 +438,7 @@ function drawStrip() {
     // (a song with no sections is one long block: a click goes to its place in it)
     b.addEventListener("click", (e) => go(list.length > 1 ? from : (chart.length * e.offsetX) / b.clientWidth));
     if (to - from < chart.length / 60) b.style.padding = "0";
-    return { b, done, looped, from, to };
+    return { b, done, looped, from, to, name: s.name };
   });
   $("strip").replaceChildren(...strip.map((s) => s.b));
 }
@@ -454,9 +457,14 @@ function showPlace() {
     if (f !== s.shown) s.done.style.transform = `scaleX(${f})`;
     s.shown = f;
   }
-  teacher.show(phrasePlace(), { looping: !!state.range, byNote: state.by_note });
-  if (teacher.view) goal.show(teacher.view, speedTimer ? speed : Math.round(state.start * 100), !!state.range, state.by_note);
-  showPhraseLoop(songPlace());
+  teacher.show({
+    t: phrasePlace(),
+    name: placeName(),
+    range: state.range,
+    start: speedTimer ? speed : Math.round(state.start * 100),
+    speed: Math.round(state.speed * 100),
+    byNote: state.by_note,
+  });
   if (kept === 0 || (state.playing && performance.now() - kept > 5000)) keepPlace();
 }
 
@@ -468,12 +476,18 @@ function phraseHere(t = phrasePlace()) {
 }
 const loopIs = ([a, b]) => !!state.range && Math.abs(state.range[0] - a) < 0.02 && Math.abs(state.range[1] - b) < 0.02;
 
-let phraseLooped = false;
-function showPhraseLoop(t) {
-  // (in the lead-in too, which is in the phrase before)
-  const on = !!state.range && loopIs(phraseHere(Math.max(t, state.range[0])));
-  if (on !== phraseLooped) $("loop-phrase").setAttribute("aria-pressed", on);
-  phraseLooped = on;
+/** What's looped, or the phrase being played: "Phrase 4", a section's name, or "Bars 5–8". */
+function placeName() {
+  const [a, b] = state.range ?? phraseHere();
+  const same = ([x, y]) => Math.abs(x - a) < 0.02 && Math.abs(y - b) < 0.02;
+  if (chart.phrases.length) {
+    const i = phraseAt(chart.phrases, a);
+    if (same(phraseSpan(chart, i))) return `Phrase ${i + 1}`;
+  }
+  const section = strip.find((s) => same([s.from, s.to]))?.name;
+  if (section) return section;
+  const [first, last] = [layout.barAt(a + 0.01).number, layout.barAt(b - 0.01).number];
+  return first === last ? `Bar ${first}` : `Bars ${first}–${last}`;
 }
 
 /** Loops `range` and goes to its start; no loop any more when that's the one going on. */
@@ -489,7 +503,7 @@ async function loopOver(range) {
   );
 }
 
-const loopPhrase = () => chart && (phraseLooped ? loopOff() : void loopOver(phraseHere()));
+const loopPhrase = () => chart && (loopIs(phraseHere()) ? loopOff() : void loopOver(phraseHere()));
 
 /** The section whose name is on `bar`. */
 const sectionOn = (bar) => strip.findLast((s) => layout.barIndex(s.from + 1e-3) === bar);
@@ -665,7 +679,6 @@ async function openSong(row, part = mainPart(row), t = 0) {
   marks.open(c.notes);
   teacher.open(c);
   tuner.open(c);
-  goal.open();
   if (taught?.chart === c.id) teacher.take(taught.view);
   $("opening").hidden = true;
   $("about").textContent = [c.tuning, c.capo ? `capo ${c.capo}` : ""].filter(Boolean).join(" · ");
@@ -796,17 +809,11 @@ $("loop-b").addEventListener("click", loopTo);
 $("loop").addEventListener("click", toggleLoop);
 $("by-note").addEventListener("click", byNote);
 $("skip").addEventListener("click", () => send("skip_note"));
-const teach = (what) => {
-  if (chart) send("teach", { ask: { what, phrase: phraseAt(chart.phrases, phrasePlace()) } });
-};
-for (const [id, what] of Object.entries({
-  "phrase-easier": "down",
-  "phrase-harder": "up",
-  "phrase-lock": "lock",
-  "song-easier": "easier",
-  "song-harder": "harder",
-}))
-  $(id).addEventListener("click", () => teach(what));
+for (const [id, what] of Object.entries({ "phrase-easier": "down", "phrase-harder": "up" }))
+  $(id).addEventListener("click", () => {
+    const phrases = teacher.phrases(phrasePlace());
+    if (phrases) send("teach", { ask: { what, phrases } });
+  });
 $("replay-bar").addEventListener("click", replayBar);
 $("loop-phrase").addEventListener("click", loopPhrase);
 $("slower").addEventListener("click", () => setSpeed(speed - 5));
@@ -1008,12 +1015,13 @@ async function selftest(seconds) {
   // Teacher: fewer notes from the phrase at 64 s on, everything else staying where it was
   const [bars, notes] = [layout.bars.length, chart.notes.length];
   await ask("seek", { t: 50 });
-  await ask("teach", { ask: { what: "easier" } });
+  await ask("teach", { ask: { what: "down", phrases: [3, 11] } });
   await wait(0.5);
+  const easier = Math.round((100 * (3 * 2 + 9)) / 24);
   const count = (a, b) => chart.notes.filter((n) => n.t >= a && n.t < b).length;
   must(chart.notes.length < notes && count(48, 64) === 32 && count(64, 80) === 16, `the easier tab has ${chart.notes.length} notes`);
   must(layout.bars.length === bars && noteEls.every((e, i) => e.textContent === chart.notes[i].token), "the easier tab is drawn wrong");
-  must($("teacher-level").textContent === "50%", `the song's level says ${$("teacher-level").textContent}`);
+  must($("teacher-level").textContent === `Song ${easier}%`, `the song's level says ${$("teacher-level").textContent}`);
   // the tuner, with the test signal in: an open A
   if (playing?.input === "on" && tunerOn) {
     for (let k = 0; !tuner.tuned && k < 30; k++) await wait(0.1);

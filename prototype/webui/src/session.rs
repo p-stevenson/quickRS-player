@@ -64,6 +64,8 @@ impl LeadIn {
 
 /// config.json: the lead-in.
 const LEAD_IN: &str = "webui_lead_in";
+/// How much of a new speed has to be there before the song goes over to it (`StretchJob::ready_at`), in song seconds.
+const AHEAD: f64 = 3.0;
 /// How often the thread looks at the song.
 const TICK: Duration = Duration::from_millis(4);
 /// How often the page hears the clock while the song moves, and while it's still.
@@ -184,6 +186,10 @@ struct Play {
     jump: u64,
     stretch: Option<StretchJob>,
     speed: f64,
+    /// The version for another speed, made while the song plays on at this one.
+    coming: Option<StretchJob>,
+    /// The version for the speed a loop's goal goes to next, for that loop.
+    spare: Option<((f64, f64), StretchJob)>,
     /// The speed the player set, where each loop starts.
     start: f64,
     channel: Option<Channel<Update>>,
@@ -255,6 +261,11 @@ fn main_parts(e: &SongEntry) -> Vec<&PartEntry> {
 
 impl Play {
     /// Where the loop's turns start, and its end.
+    /// The speed it's at, or changing to.
+    fn target(&self) -> f64 {
+        self.coming.as_ref().map_or(self.speed, |j| j.speed)
+    }
+
     fn turn(&self) -> Option<(f64, f64)> {
         self.range
             .map(|(a, b)| (self.lead.start(a, &self.beats, &self.bars), b))
@@ -437,9 +448,7 @@ impl Session {
         p.moves.push(Move::Open(Box::new(score), Box::new(teacher)));
         p.waiting = None;
         p.bass = bass;
-        if let Some(j) = p.stretch.take() {
-            j.cancel();
-        }
+        (p.stretch, p.coming, p.spare) = (None, None, None);
         p.range = None;
         (p.speed, p.start) = (1.0, 1.0);
         p.beats.clone_from(&view.beats);
@@ -530,13 +539,13 @@ impl Session {
         let mut p = self.play.lock();
         p.range = range.filter(|(a, b)| a.is_finite() && b.is_finite() && b - a > 0.2);
         p.prev = None;
-        self.back_to_start(&mut p);
         self.go_to_loop(&mut p);
+        self.back_to_start(&mut p);
     }
 
     /// Another loop or none: at the speed the player set, if a goal had changed it.
     fn back_to_start(&self, p: &mut Play) {
-        if (p.speed - p.start).abs() > 1e-6 {
+        if (p.target() - p.start).abs() > 1e-6 {
             let start = p.start;
             self.restretch(p, start);
         }
@@ -598,19 +607,74 @@ impl Session {
         self.restretch(&mut p, speed);
     }
 
-    /// Play at `speed`: from a version of the song made for it, or the song itself at 100%.
+    /// Play at `speed`: from a version of the song made for it, or the song itself at 100%. While that's being made
+    /// the song plays on as it was.
     fn restretch(&self, p: &mut Play, speed: f64) {
-        p.speed = speed;
-        if let Some(j) = p.stretch.take() {
-            j.cancel();
+        p.coming = None;
+        let rate = self.engine.rate();
+        if (speed - p.speed).abs() < 1e-6 && p.stretch.as_ref().is_none_or(|j| j.buffer.rate == rate) {
+            return;
         }
         let Some(song) = self.engine.song().filter(|_| (speed - 1.0).abs() > 1e-6) else {
-            self.engine.set_speed(1.0, None);
-            return;
+            return self.take_speed(p, speed, None);
         };
-        let job = StretchJob::start(song, speed, self.engine.position());
-        self.engine.set_speed(speed, Some(job.buffer.clone()));
-        p.stretch = Some(job);
+        let ready = p.spare.take_if(|(range, j)| {
+            p.range == Some(*range) && (j.speed - speed).abs() < 1e-6 && j.buffer.rate == rate
+        });
+        let job = match ready {
+            Some((_, job)) => job,
+            None => {
+                // (all of a loop at once: it's come back to)
+                let now = self.engine.position();
+                let turn = p.turn().map(|(a, b)| (a + self.offset, b + self.offset));
+                let span = turn.filter(|&(a, b)| !outside(a, b, now)).unwrap_or((now, now));
+                StretchJob::start_span(song, speed, (span.0, span.1 + AHEAD), false)
+            }
+        };
+        if self.engine.playing() && !self.engine.buffering() {
+            p.coming = Some(job);
+            self.take_coming(p);
+        } else {
+            self.take_speed(p, speed, Some(job));
+        }
+    }
+
+    /// Goes over to the version being made, once there's enough of it here.
+    fn take_coming(&self, p: &mut Play) {
+        let now = self.engine.position();
+        if let Some(j) = &p.coming {
+            j.toward(now);
+        }
+        let playing = self.engine.playing();
+        if let Some(job) = p.coming.take_if(|j| !playing || j.ready_at(now)) {
+            self.take_speed(p, job.speed, Some(job));
+        }
+    }
+
+    fn take_speed(&self, p: &mut Play, speed: f64, job: Option<StretchJob>) {
+        p.speed = speed;
+        if let Some(j) = &job {
+            j.go_on();
+        }
+        self.engine
+            .set_speed(speed, job.as_ref().map(|j| j.buffer.clone()));
+        p.stretch = job;
+    }
+
+    /// Makes a loop's next speed before it's needed.
+    fn prepare(&self, p: &mut Play, range: (f64, f64), speed: f64) {
+        let rate = self.engine.rate();
+        let there = p
+            .spare
+            .as_ref()
+            .is_some_and(|(r, j)| *r == range && (j.speed - speed).abs() < 1e-6 && j.buffer.rate == rate);
+        if there || p.coming.is_some() || p.range != Some(range) || (speed - 1.0).abs() < 1e-6 {
+            return;
+        }
+        p.spare = self.engine.song().zip(p.turn()).map(|(song, (a, b))| {
+            let span = (a + self.offset, b + self.offset + AHEAD);
+            (range, StretchJob::start_span(song, speed, span, true))
+        });
     }
 
     pub fn set_volume(&self, v: f64) {
@@ -774,8 +838,12 @@ impl Session {
         }
         // the output came back at another rate: the slowed version is made again for it
         if p.stretch.as_ref().is_some_and(|j| j.buffer.rate != e.rate()) {
-            let speed = p.speed;
+            let speed = p.target();
             self.restretch(&mut p, speed);
+        }
+        self.take_coming(&mut p);
+        if let Some(j) = &p.stretch {
+            j.toward(e.position());
         }
         let (t, ns) = (self.shown(e.position()), now_ns());
         let rate = if clock.playing { clock.rate } else { 0.0 };
@@ -794,11 +862,16 @@ impl Session {
             buffering: e.buffering(),
             by_note: p.by_note,
             waiting: p.waiting.is_some(),
-            speed: p.speed,
+            speed: p.target(),
             start: p.start,
             jump,
             range: p.range,
-            stretch: p.stretch.as_ref().filter(|j| !j.done()).map(|j| j.progress()),
+            stretch: p
+                .coming
+                .as_ref()
+                .or(p.stretch.as_ref())
+                .filter(|j| !j.done())
+                .map(|j| j.progress()),
         };
         let every = if rate > 0.0 { SEND_MOVING } else { SEND_STILL };
         let due = p.sent.as_ref().is_none_or(|(at, last)| {
@@ -1056,10 +1129,15 @@ impl Session {
                 }
             }
             tabs.extend(teacher.follow(t, playing));
+            if let Some((r, v)) = range.zip(range.and_then(|r| teacher.faster_soon(r, speed, by_note)))
+                && playing
+            {
+                self.prepare(&mut self.play.lock(), r, v);
+            }
             if let Some(v) = to_speed {
                 let mut p = self.play.lock();
                 // (unless it was changed by hand just now)
-                if (p.speed - speed).abs() < 1e-6 {
+                if (p.target() - speed).abs() < 1e-6 {
                     self.restretch(&mut p, v);
                 }
             }
@@ -1086,7 +1164,7 @@ impl Session {
             if let Err(err) = teacher.save() {
                 now.says = Some(format!("Teacher's levels couldn't be saved: {err}"));
             }
-            let view = teacher.view();
+            let view = teacher.view(range.map(|r| (r, speed, by_note)));
             if greet || ear.taught.as_ref() != Some(&view) {
                 ear.taught = Some(view.clone());
                 now.teacher = Some(view);
@@ -1155,8 +1233,8 @@ impl Session {
         }
         p.range = next;
         p.prev = None;
-        self.back_to_start(&mut p);
         self.go_to_loop(&mut p);
+        self.back_to_start(&mut p);
         true
     }
 
@@ -1594,7 +1672,7 @@ mod tests {
         }
         until("the next bar", || s.play.lock().range == Some((4.0, 6.0)));
         assert!(
-            (s.play.lock().speed - 0.8).abs() < 1e-6,
+            (s.play.lock().target() - 0.8).abs() < 1e-6,
             "the next part starts at the speed that was set"
         );
         until("playing there", || {
@@ -1612,14 +1690,64 @@ mod tests {
     }
 
     #[test]
+    fn the_song_plays_on_while_another_speed_is_made() {
+        let (s, root) = session("speeds");
+        s.set_lead_in(LeadIn::None).unwrap();
+        s.set_loop(Some((10.0, 14.0)));
+        s.toggle();
+        until("playing", || s.engine.position() > 10.3);
+        // by hand, to and fro, and as a goal does with the next one made before it's needed
+        for (speed, ready) in [
+            (0.8, false),
+            (0.85, true),
+            (0.7, false),
+            (1.0, false),
+            (0.9, false),
+        ] {
+            if ready {
+                s.prepare(&mut s.play.lock(), (10.0, 14.0), speed);
+                until("the spare", || {
+                    s.play
+                        .lock()
+                        .spare
+                        .as_ref()
+                        .is_some_and(|(_, j)| j.ready_at(10.0))
+                });
+            }
+            let at = Instant::now();
+            s.set_speed(speed);
+            let mut last = (Instant::now(), s.engine.position());
+            while (s.engine.clock().rate - speed).abs() > 1e-6 || at.elapsed().as_secs_f64() < 0.3 {
+                assert!(at.elapsed().as_secs() < 20, "never at {speed}");
+                assert!(!s.engine.buffering(), "it stopped on the way to {speed}");
+                let t = s.engine.position();
+                if (t - last.1).abs() > 1e-6 {
+                    last = (Instant::now(), t);
+                }
+                assert!(
+                    last.0.elapsed().as_secs_f64() < 0.1,
+                    "it stood still on the way to {speed}"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            if ready {
+                assert!(at.elapsed().as_secs_f64() < 0.4, "the spare wasn't used");
+            }
+        }
+        s.engine.pause();
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn teachers_levels_change_the_tab() {
         let (s, root) = session("teacher");
         let marks = || s.shown.lock().1.len();
         until("the chart", || marks() == 384);
-        s.teach(Ask::Down { phrase: 0 });
+        s.teach(Ask::Down { phrases: (0, 0) });
         until("fewer notes in its first phrase", || marks() == 384 - 16);
         s.seek(20.0);
-        s.teach(Ask::Easier);
+        s.teach(Ask::Down { phrases: (1, 11) });
         // (stopped: from the phrase it's in on)
         until("in the phrases from there on", || marks() == 384 - 16 - 11 * 16);
         let goal = Goal {

@@ -195,39 +195,58 @@ summary > span { margin-left: auto; font-weight: 400; }
 #note-now { font-size: 26px; font-weight: 700; line-height: 1.1; }
 #note-says .quiet { margin-left: auto; }
 #note-next { font-weight: 600; color: var(--ink); }
-.pick { display: flex; align-items: center; gap: 6px; }
-.pick > :first-child:not(button) { margin-right: auto; }
-.pick .mono { min-width: 50px; text-align: center; font-size: 13.5px; }
-.pick button { height: 28px; padding: 0 10px; border-radius: 7px; }
-.pick button.square { width: 28px; padding: 0; }
-.pick button[aria-pressed="true"] { border-color: transparent; background: var(--acc); color: var(--accink); }
-#mastered { margin-left: 4px; white-space: nowrap; font-size: 12.5px; }
-#goal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-#goal label { min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; }
-#goal select { display: block; width: 100%; height: 30px; margin-top: 4px; padding: 0 4px; font-size: 13px; }
-#goal-then { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
-#goal-then button { height: 30px; padding: 0; font-size: 13px; }
-#goal-then button[aria-pressed="true"] { border-color: transparent; background: var(--acc); color: var(--accink); }
-:is(#goal, #goal-then) .idle { opacity: 0.5; }
-#goal-now { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 30px; margin-top: 12px; }
+#teacher-where { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+#teacher-name { font-size: 16px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#teacher-looping { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--acc); font-size: 13px; }
+#teacher-looping .icon { width: 14px; height: 14px; }
+#phrase-bars { display: flex; gap: 2px; height: 34px; margin: 14px 0; }
+#phrase-bars button { display: flex; align-items: flex-end; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: var(--edge); }
+#phrase-bars button span { width: 100%; background: var(--muted); opacity: 0.65; }
+#phrase-bars button.mastered span { background: var(--hit); }
+#phrase-bars button.here span { background: var(--acc); opacity: 1; }
+#phrase-bars button.looped { outline: 2px solid var(--acc); outline-offset: 1px; }
+#goal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+#goal label { font-size: 12.5px; color: var(--muted); }
+#teacher select { width: 100%; min-width: 0; height: 34px; padding: 0 6px; font-size: 13.5px; }
+#goal select { display: block; margin-top: 5px; }
+#steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.step { display: flex; gap: 11px; margin: 0 -10px; padding: 10px; border-radius: 9px; }
+.step.now { background: var(--lit); }
+.mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--edge); border-radius: 50%; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.mark .icon { display: none; width: 14px; height: 14px; stroke-width: 3; }
+.now .mark { border-color: var(--acc); background: var(--acc); color: var(--accink); }
+.done .mark { border-color: var(--hit); background: var(--hit); color: var(--accink); }
+.done .mark span { display: none; }
+.done .mark .icon { display: block; }
+.step-body { flex: 1; min-width: 0; display: grid; gap: 9px; }
+.step-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.step-head .step-name { flex: 1; justify-content: flex-start; gap: 8px; height: 24px; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 600; opacity: 1; }
+.off .step-name { color: var(--muted); }
+.says { font-weight: 400; font-size: 13.5px; color: var(--muted); }
+:is(.now, .done) .says { color: var(--ink); }
+.controls { display: flex; align-items: center; gap: 8px; }
+.controls .square { width: 30px; height: 30px; padding: 0; font-size: 16px; }
+.controls > .icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
+#phrase-level { min-width: 44px; text-align: center; font-size: 13.5px; }
+[role="switch"] { flex: none; justify-content: flex-start; width: 34px; height: 20px; padding: 3px; border: 0; border-radius: 10px; background: var(--edge); }
+[role="switch"]:hover:not(:disabled) { background: var(--edge); }
+[role="switch"][aria-checked="true"]:hover:not(:disabled) { background: var(--acc); }
+.step-head .step-name:hover:not(:disabled) { background: none; color: var(--acc); }
+[role="switch"] span { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); }
+[role="switch"][aria-checked="true"] { justify-content: flex-end; background: var(--acc); }
+[role="switch"][aria-checked="true"] span { background: var(--accink); }
+#goal-now { display: grid; gap: 9px; }
+#goal-now p { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; }
+#goal-bar { height: 5px; border-radius: 3px; overflow: hidden; background: var(--edge); }
+#goal-bar span { display: block; height: 100%; background: var(--acc); transition: width 0.3s; }
 #goal-dots { display: flex; gap: 6px; }
-#goal-dots span { width: 14px; height: 14px; border: 2px solid var(--edge); border-radius: 50%; }
+#goal-dots span { width: 15px; height: 15px; border: 2px solid var(--edge); border-radius: 50%; }
 #goal-dots span.got { border-color: var(--hit); background: var(--hit); }
 #goal-dots.won span { animation: won 1.6s ease-out; }
 @keyframes won { 0%, 50% { border-color: var(--hit); background: var(--hit); transform: scale(1.25); } }
-#goal-passes { position: relative; display: flex; align-items: flex-end; gap: 3px; width: 107px; height: 100%; }
-#goal-passes::after { content: ""; position: absolute; left: 0; right: 0; bottom: var(--target); border-top: 1px dashed var(--muted); }
-#goal-passes span { width: 8px; border-radius: 1px; background: var(--muted); }
-#goal-passes span.good { background: var(--hit); }
 @media (prefers-reduced-motion: reduce) { #goal-dots.won span { animation: none; } }
-#levels { margin: 16px 0 12px; }
-#phrase-bars { display: flex; gap: 2px; height: 30px; margin: 10px 0; }
-#phrase-bars button { display: flex; align-items: flex-end; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 2px; overflow: hidden; background: var(--edge); }
-#phrase-bars button span { width: 100%; background: var(--muted); }
-#phrase-bars button.mastered span { background: var(--hit); }
-#phrase-bars button.here span { background: var(--acc); }
-#phrase-bars button.locked { box-shadow: inset 0 2px var(--ink); }
-#one-level { margin: 12px 0; }
+#loop-phrase { width: 100%; height: 40px; gap: 7px; margin-top: 10px; }
+#loop-phrase .icon { width: 16px; height: 16px; }
 #neck { min-height: 137px; }
 #neck svg { display: block; }
 #neck .board { fill: var(--well); }
@@ -286,3 +305,10 @@ footer { grid-column: 1 / -1; background: var(--chrome); border-top: 1px solid v
 #song-volume { display: flex; align-items: center; gap: 10px; }
 #song-volume input { width: 130px; }
 #notice { position: fixed; bottom: 130px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: 70vw; padding: 10px 16px; border: 1px solid var(--edge); border-radius: 8px; background: var(--menu); box-shadow: 0 10px 30px rgb(0 0 0 / 40%); }
+@media (max-width: 1360px) {
+  #controls { gap: 8px; }
+  #time { min-width: 164px; margin: 0; }
+  #controls .meter { width: 56px; }
+  #controls .volume { width: 70px; }
+  #speed { min-width: 96px; }
+}

@@ -19,6 +19,8 @@ notation isn't here.
   note just before the place jumped to isn't missed. Nothing is judged without a guitar input. Each pass, pause and song
   end is a line in the log, with how early or late the notes were. The best whole run at full speed is kept per part,
   in this prototype's own `userdata.json`.
+- At another speed, the song plays on as it was until enough of the new version is made (`StretchJob::start_span`). The
+  speed a loop's goal leads to next is made ahead, during the pass that may reach it.
 - Note by note (W): the guitar's thread stops the song just before each note still to be played, and starts it again
   once the detector hears it, or on Skip (Enter). Such a run is never kept as a best.
 - `src/teacher.rs` is Teacher: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in this

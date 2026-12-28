@@ -5,7 +5,7 @@ import { ClockMap, SongClock } from "../ui/clock.js";
 import { LEFT, Layout, SIZES, leadStart, nearest } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
-import { nextWords, phraseAt, phraseSpan } from "../ui/teacher.js";
+import { levelOf, phraseAt, phraseSpan, steps } from "../ui/teacher.js";
 import { drift, reading } from "../ui/tuner.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
@@ -138,14 +138,27 @@ test("the meter goes by decibels, and no score is a dash", () => {
   assert.deepEqual([percent(null), percent(0.876)], ["–", "88%"]);
 });
 
-test("Teacher says what moves a phrase, and finds the one being played", () => {
-  const p = { level: 3, shown: 3, next: "clean" };
-  const how = { looping: false, byNote: false, goal: { target: 85, notes: true } };
-  assert.equal(nextWords({ ...p, next: "top" }, { ...how, goal: { target: 85, notes: false } }), "Every note shows");
-  assert.equal(nextWords(p, how), "85% adds notes");
-  assert.match(nextWords(p, { ...how, byNote: true }), /note by note/);
-  assert.match(nextWords({ ...p, shown: 1 }, how), /^Level 3 from its next turn/);
-  assert.equal(nextWords({ ...p, next: "locked" }, { ...how, byNote: true }), "Locked: it stays at this level");
+test("Teacher's steps: the one going on, the ones done, and the ones folded", () => {
+  const goal = { notes: true, speed: true, next: true, top: 100 };
+  const at = { looping: true, level: { full: 0.75, says: "9/12" }, start: 70, speed: 70, step: "notes", opened: new Set() };
+  const look = (goal, at) => Object.values(steps(goal, at)).map((s) => [s.now ? "now" : s.done ? "done" : "", s.controls, s.says]);
+  assert.deepEqual(look(goal, at), [["now", false, "9/12"], ["", false, "70% → 100%"], ["", false, ""]]);
+  // setting up: every control, and no words twice
+  assert.deepEqual(look(goal, { ...at, looping: false }), [["", true, ""], ["", true, ""], ["", false, ""]]);
+  const full = { ...at, level: { full: 1, says: "12/12" }, step: "speed", speed: 85 };
+  assert.deepEqual(look(goal, full), [["done", true, "12/12"], ["now", false, "85%"], ["", false, ""]]);
+  assert.equal(steps(goal, full).speed.full, 0.5);
+  assert.deepEqual(look({ ...goal, next: false }, { ...full, speed: 100, step: null })[1], ["done", true, "100%"]);
+  // one opened by hand, and one that's off
+  assert.equal(steps(goal, { ...at, opened: new Set(["speed"]) }).speed.controls, true);
+  assert.equal(steps({ ...goal, notes: false }, full).notes.done, false);
+});
+
+test("Teacher finds the phrase being played, and adds up a loop's levels", () => {
+  const phrases = [{ level: 3 }, { level: 0 }, { level: 6 }];
+  assert.deepEqual(levelOf(phrases, [12, 0, 12], [0, 0]), { full: 0.25, says: "3/12" });
+  assert.deepEqual(levelOf(phrases, [12, 0, 12], [0, 2]), { full: 0.375, says: "38%" });
+  assert.deepEqual(levelOf(phrases, [12, 0, 12], [1, 1]), { full: 1, says: "" });
   const chart = { length: 30, phrases: [[-1, 2], [10, 0], [20, 4]] };
   assert.deepEqual([-5, 0, 10, 29].map((t) => phraseAt(chart.phrases, t)), [0, 0, 1, 2]);
   assert.deepEqual(phraseSpan(chart, 0), [0, 10]);

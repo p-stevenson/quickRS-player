@@ -141,43 +141,57 @@
           </div>
         </details>
         <details id="teacher" open>
-          <summary>Teacher <span id="teacher-level" class="quiet mono" title="How much of the song you have"></span></summary>
+          <summary>Teacher <span id="teacher-level" class="quiet" title="How much of the song's notes you have"></span></summary>
+          <p id="teacher-where"><b id="teacher-name"></b><span id="teacher-looping" title="Click the phrase again to stop" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></svg>Looping</span></p>
+          <div id="phrase-bars" role="group" aria-label="Phrases: click one to loop it"></div>
           <div id="goal">
-            <label title="The speed you start at. Each new loop starts here too.">Speed<select id="goal-start"></select></label>
-            <label id="goal-top-says" title="Speed up stops here">Top speed<select id="goal-top"></select></label>
             <label title="What a pass has to reach. Early and late notes count half.">Accuracy<select id="goal-target"></select></label>
-            <label id="goal-times-says" title="Good loop passes in a row to reach the goal">Repetitions<select id="goal-times"></select></label>
+            <label title="Good passes in a row, in a loop">Repetitions<select id="goal-times"></select></label>
           </div>
-          <div id="goal-then" role="group" aria-label="When you reach the goal">
-            <button id="goal-notes" aria-pressed="false">Difficulty</button>
-            <button id="goal-speed" aria-pressed="false" title="Then, in a loop: 5% faster each time, to the top speed">Speed up</button>
-            <button id="goal-next" aria-pressed="false" title="Last, in a loop: on to the next part, from your start speed">Next part</button>
+          <ol id="steps">
+            <li id="step-notes" class="step">
+              <span class="mark" aria-hidden="true"><span>1</span><svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <div class="step-body">
+                <div class="step-head">
+                  <button class="step-name">Difficulty<span class="says mono"></span></button>
+                  <button id="goal-notes" role="switch" aria-checked="false" aria-label="Difficulty" title=""><span></span></button>
+                </div>
+                <div class="controls">
+                  <button id="phrase-easier" class="square" aria-label="Fewer notes" title="Fewer notes">−</button>
+                  <span id="phrase-level" class="mono"></span>
+                  <button id="phrase-harder" class="square" aria-label="More notes" title="More notes">+</button>
+                </div>
+              </div>
+            </li>
+            <li id="step-speed" class="step">
+              <span class="mark" aria-hidden="true"><span>2</span><svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <div class="step-body">
+                <div class="step-head">
+                  <button class="step-name">Speed<span class="says mono"></span></button>
+                  <button id="goal-speed" role="switch" aria-checked="false" aria-label="Speed" title="In a loop: 5% faster each time you reach the goal, once every note shows"><span></span></button>
+                </div>
+                <div class="controls">
+                  <select id="goal-start" aria-label="Start speed" title="The speed each loop starts at"></select>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                  <select id="goal-top" aria-label="Top speed" title="The speed to reach"></select>
+                </div>
+              </div>
+            </li>
+            <li id="step-next" class="step">
+              <span class="mark" aria-hidden="true"><span>3</span><svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <div class="step-body">
+                <div class="step-head">
+                  <button class="step-name">Next phrase<span class="says mono"></span></button>
+                  <button id="goal-next" role="switch" aria-checked="false" aria-label="Next phrase" title="Moves the loop on once the steps above are done. A loop of other bars moves on by as many."><span></span></button>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <div id="goal-now" hidden>
+            <div id="goal-bar" aria-hidden="true"><span></span></div>
+            <p><span id="goal-dots" role="img"></span><span id="goal-count" class="quiet mono"></span></p>
           </div>
-          <div id="goal-now">
-            <div id="goal-dots" role="img"></div>
-            <div id="goal-passes" role="img"></div>
-          </div>
-          <div id="levels">
-            <div class="pick">
-              <span>This phrase</span>
-              <button id="phrase-lock" class="square" aria-pressed="false" aria-label="Keep this phrase at its level" title="Keep this phrase at its level"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
-              <button id="phrase-easier" class="square" aria-label="This phrase easier" title="Fewer notes in this phrase">−</button>
-              <span id="phrase-level" class="mono"></span>
-              <button id="phrase-harder" class="square" aria-label="This phrase harder" title="More notes in this phrase">+</button>
-            </div>
-            <div id="phrase-bars" role="group" aria-label="Level of each phrase"></div>
-            <div class="pick">
-              <span>Whole song <span id="mastered" class="quiet"></span></span>
-              <button id="song-easier" class="square" aria-label="Whole song easier" title="Fewer notes in every phrase">−</button>
-              <span id="song-level" class="mono"></span>
-              <button id="song-harder" class="square" aria-label="Whole song harder" title="More notes in every phrase">+</button>
-            </div>
-          </div>
-          <p id="one-level" class="quiet" hidden>This part has one level, so every note shows.</p>
-          <div class="pick">
-            <button id="replay-bar" title="Play this bar again (Z)">Replay bar</button>
-            <button id="loop-phrase" aria-pressed="false" title="Loop this phrase, or stop (Shift+L)">Loop phrase</button>
-          </div>
+          <button id="loop-phrase" class="main" title="Loop it (Shift+L)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></svg><span id="loop-says"></span></button>
         </details>
         <p id="steady" class="quiet small">Play head: not measured yet</p>
       </aside>
@@ -187,6 +201,7 @@
           <button id="prev" class="square" aria-label="Previous bar" title="Previous bar (left arrow)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-8 6 8 6zM6 6v12"/></svg></button>
           <button id="play" class="main" title="Play or pause (Space)">Play</button>
           <button id="next" class="square" aria-label="Next bar" title="Next bar (right arrow)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l8 6-8 6zM18 6v12"/></svg></button>
+          <button id="replay-bar" class="square" aria-label="Play this bar again" title="Play this bar again (Z)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5M4.6 10A8 8 0 1 1 4 13"/></svg></button>
           <span id="time" class="mono"><span id="time-now">0:00</span> <span id="time-all" class="quiet"></span></span>
           <div class="group" role="group" aria-label="Speed">
             <button id="slower" aria-label="Slower" title="Slower ( − )">−</button>
