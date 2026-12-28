@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClockMap, SongClock } from "../ui/clock.js";
-import { LEFT, Layout, SIZES, leadStart, nearest } from "../ui/layout.js";
+import { LEFT, Layout, SIZES, leadStart, nearest, squeeze } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
 import { levelOf, phraseAt, phraseSpan, steps } from "../ui/teacher.js";
@@ -55,6 +55,25 @@ test("every time has a place, and the place gives the time back", () => {
     assert.ok(Math.abs(l.timeAt(l.xIn(b, t), b.row * l.rowH + 50) - t) < 1e-6, `at ${t}`);
     assert.ok(b.x + b.w <= 900);
   }
+});
+
+test("four bars to a row, alike but for the busy ones", () => {
+  for (const width of [700, 1270, 1900]) {
+    const busy = { ...chart, bars: chart.bars.slice(0, 18), spacing: [...Array(16)].map((_, i) => 2 + i / 8) };
+    const l = new Layout(busy, width);
+    assert.deepEqual(l.rows.map((r) => r.count), [4, 4, 4, 4, 2]);
+    const [a, b, c] = l.bars.map((x) => x.run);
+    assert.ok(b > a && Math.abs(a - c) < 1e-9);
+    assert.ok(l.rows.slice(0, 4).every((r) => Math.abs(r.right - (width - 2)) < 1e-6));
+    assert.ok(Math.abs(l.bars[16].run - l.bars[8].run) < 1e-6, "a short last row isn't pulled out");
+  }
+});
+
+test("crowded numbers are narrowed on their own string only", () => {
+  const at = (x, string) => ({ x, string, w: 18 });
+  assert.deepEqual(squeeze([at(0, 1), at(10, 2), at(30, 1)]), [1, 1, 1]);
+  const [a, b, c] = squeeze([at(0, 1), at(17, 1), at(60, 1)]);
+  assert.ok(a === b && a < 1 && a > 0.7 && c === 1);
 });
 
 test("a loop over rows covers each of them", () => {

@@ -2,7 +2,7 @@
 // the session's (src/session.rs).
 import { ClockMap, SongClock } from "./clock.js";
 import { length, mainPart, remember, setSongs, showHome, startHome } from "./home.js";
-import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest } from "./layout.js";
+import { LEFT, Layout, SIZES, lastAtOrBefore, leadStart, nearest, squeeze } from "./layout.js";
 import { keep, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
@@ -118,6 +118,7 @@ let filled = []; // what's drawn in each bar: {key, els}
 function fillBars() {
   const { size } = layout;
   noteEls = new Array(chart.notes.length);
+  const digitFont = `650 ${size.digits}px ${getComputedStyle($("rows")).getPropertyValue("--tab-font")}`;
   barContents().forEach(({ chords, section, notes }, i) => {
     const key = JSON.stringify([chords, section, notes.map((k) => [chart.notes[k].t, chart.notes[k].string, chart.notes[k].token])]);
     if (filled[i]?.key !== key) {
@@ -130,12 +131,20 @@ function fillBars() {
           svg(word, "title", {}, `Loop ${section}, or stop`);
         }
       }
-      const els = notes.map((k) => {
-        const n = chart.notes[k];
-        const at = { x: layout.xIn(bar, n.t), y: digitY[n.string], "font-size": size.digits };
-        svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, n.token);
-        return svg(barEls[i], "text", at, n.token);
+      const places = notes.map((k) => {
+        const { t, string, token } = chart.notes[k];
+        return { x: layout.xIn(bar, t), string, w: widthOf(token.replace(/\d/g, "0"), digitFont) };
       });
+      const fit = squeeze(places);
+      const drawn = notes.map((k, j) => {
+        const n = chart.notes[k];
+        const at = { x: places[j].x, y: digitY[n.string], "font-size": size.digits };
+        if (fit[j] < 1) Object.assign(at, { textLength: places[j].w * fit[j], lengthAdjust: "spacingAndGlyphs" });
+        return [at, n.token];
+      });
+      // (every gap in the strings before any number, so that none cuts into the number next to it)
+      for (const [at, token] of drawn) svg(barEls[i], "text", { ...at, class: "bg", "aria-hidden": "true" }, token);
+      const els = drawn.map(([at, token]) => svg(barEls[i], "text", at, token));
       filled[i] = { key, els };
     }
     notes.forEach((k, j) => (noteEls[k] = filled[i].els[j]));

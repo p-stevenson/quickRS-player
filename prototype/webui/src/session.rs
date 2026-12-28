@@ -1739,6 +1739,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// Not a check: the tab of every song in a folder, for `tools/crowded.mjs`.
+    /// `CHARTS_FROM=<songs> CHARTS_DATA=<a data folder with keys> CHARTS_TO=<file> cargo test charts -- --ignored`
+    #[test]
+    #[ignore]
+    fn charts_of_a_folder() {
+        let var = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("{k} isn't set")));
+        let keys = load_keys(&DataDir::at(var("CHARTS_DATA")));
+        let mut out = std::io::BufWriter::new(std::fs::File::create(var("CHARTS_TO")).unwrap());
+        let mut folders = vec![var("CHARTS_FROM")];
+        while let Some(folder) = folders.pop() {
+            for f in std::fs::read_dir(folder).unwrap().flatten().map(|f| f.path()) {
+                if f.is_dir() {
+                    folders.push(f);
+                } else if let Ok(mut pkg) = Package::open(&f, &keys, None) {
+                    for part in ["lead", "rhythm"] {
+                        if let Ok((arr, _)) = pkg.load_ladder(Some(part), 1.0) {
+                            let v = ChartView::new(&arr, &pkg.title(), "", part, 0.0);
+                            serde_json::to_writer(&mut out, &v).unwrap();
+                            std::io::Write::write_all(&mut out, b"\n").unwrap();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn teachers_levels_change_the_tab() {
         let (s, root) = session("teacher");

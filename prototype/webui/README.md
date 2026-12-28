@@ -4,7 +4,7 @@ A small separate app that tries a web UI (Tauri: WebView2 on Windows) on quickRS
 is untouched, and this is its own Cargo workspace so the app's build and checks don't carry Tauri.
 
 It answers one question: does a play head drawn by a web page stay in step with the engine, smoothly? It opens a
-song and shows its tab, with play, seek, loop and slow-down. It has the new look (colour presets, tab fonts and sizes
+song and shows its tab, four bars to a row, with play, seek, loop and slow-down. It has the new look (colour presets, tab fonts and sizes
 under View), Home with the song list, and a panel each side of the tab: chord shapes, the neck and a strobe tuner on the left (N),
 the score and Teacher on the right (B). A window under 1200 pixels wide shows one of them at a time. What
 you play is detected and scored by quickRS's own detector. Note by note and Teacher work as in quickRS. Rhythm
