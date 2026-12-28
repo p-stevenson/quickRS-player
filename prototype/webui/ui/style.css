@@ -113,10 +113,9 @@ th:nth-child(7) { width: 5%; min-width: 80px; }
 .level-bar span { display: block; height: 4px; border-radius: 2px; background: var(--muted); }
 
 /* -- the song -- */
-#song { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 324px; }
-body.no-side #song { grid-template-columns: minmax(0, 1fr); }
-body.no-side aside { display: none; }
-#stage { position: relative; min-width: 0; padding: 26px 48px 14px 40px; }
+#song { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto; }
+body.no-tools #tools, body.no-side #side { display: none; }
+#stage { grid-column: 2; position: relative; min-width: 0; padding: 26px 48px 14px 40px; }
 #scroll { height: 100%; overflow-y: auto; outline: none; scrollbar-width: none; }
 #tab { position: relative; user-select: none; cursor: text; }
 #fade { position: absolute; left: 0; right: 0; bottom: 14px; height: 28px; background: linear-gradient(to top, var(--page), transparent); pointer-events: none; }
@@ -153,7 +152,9 @@ body.no-side aside { display: none; }
 #range div.dragged { background: color-mix(in srgb, var(--acc) 14%, transparent); }
 .head { position: absolute; left: 0; top: 0; width: 3px; margin-left: -1.5px; border-radius: 1px; background: var(--acc); will-change: transform; pointer-events: none; }
 
-aside { display: flex; flex-direction: column; overflow-y: auto; background: var(--chrome); border-left: 1px solid var(--hair); }
+aside { grid-row: 1; width: 324px; display: flex; flex-direction: column; overflow-y: auto; background: var(--chrome); }
+#tools { grid-column: 1; border-right: 1px solid var(--hair); }
+#side { grid-column: 3; border-left: 1px solid var(--hair); }
 aside details { flex: none; padding: 4px 18px; border-bottom: 1px solid var(--hair); }
 aside details[open] { padding-bottom: 20px; }
 summary { display: flex; align-items: center; height: 38px; cursor: pointer; list-style: none; }
@@ -245,6 +246,22 @@ summary > span { margin-left: auto; font-weight: 400; }
 #neck .now text { fill: var(--accink); }
 #neck .next circle { fill: var(--well); }
 #neck .next text { fill: var(--ink); }
+
+#tuner-now { display: flex; align-items: center; gap: 14px; }
+#tuner-now p { flex: none; width: 66px; white-space: nowrap; }
+#tuner-note { font-size: 30px; font-weight: 700; line-height: 1; }
+#tuner-octave { margin-left: 2px; font-size: 12.5px; }
+#tuner-cents { display: block; min-height: 18px; margin-top: 4px; font-size: 13.5px; }
+#strobe { flex: 1; display: grid; gap: 2px; height: 72px; border-radius: 6px; overflow: hidden; background: var(--well); color: var(--acc); transition: color 0.35s, opacity 0.35s; }
+#strobe.quiet { opacity: 0.3; color: var(--muted); }
+#strobe span { margin: 0 -56px; background: repeating-linear-gradient(to right, currentColor 0 calc(var(--per) / 2), transparent 0 var(--per)); will-change: transform; }
+#tuner-says { min-height: 18px; margin: 9px 0 12px; }
+.tuned :is(#strobe, #tuner-says, #tuner-cents) { color: var(--hit); }
+#tuner-strings { display: flex; gap: 5px; }
+#tuner-strings button { flex: 1; height: 28px; padding: 0; border-radius: 7px; color: var(--muted); }
+#tuner-strings button.near { border-color: var(--acc); color: var(--ink); }
+.tuned #tuner-strings button.near { border-color: var(--hit); color: var(--hit); }
+#tuner-strings button[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
 
 footer { grid-column: 1 / -1; background: var(--chrome); border-top: 1px solid var(--hair); }
 #strip { display: flex; gap: 3px; padding: 10px 18px 0; }

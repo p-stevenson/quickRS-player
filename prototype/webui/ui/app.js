@@ -7,6 +7,7 @@ import { keep, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
 import { GoalPanel, TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
+import { Tuner } from "./tuner.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,7 @@ let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 const marks = new Marks();
 const teacher = new TeacherPanel($, (t) => go(t));
+const tuner = new Tuner($);
 const goal = new GoalPanel($, (goal) => send("teach", { ask: { what: "goal", goal } }));
 let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
@@ -320,6 +322,7 @@ function frame(stamp) {
   // (waiting, the song has stopped just before the note)
   light(held === null ? t : Math.max(t, chart.notes[heldNotes()[0]]?.t ?? t));
   showSide(t);
+  if (tunerOn) tuner.frame(start);
   follow(bar.row, (x - LEFT) / (layout.rows[bar.row].right - LEFT));
   const moving = song.moving && document.visibilityState === "visible";
   if (moving) {
@@ -336,7 +339,7 @@ const side = { shape: null, bar: -1, group: null, base: 0 };
 const STRINGS = ["Low E", "A", "D", "G", "B", "High e"];
 
 function showSide(t) {
-  if (!look.side) return;
+  if (!shown.tools) return;
   const shape = lastAtOrBefore(chart.shapes, t + 1e-3, (s) => s.t);
   if ((shape !== side.shape || hereBar !== side.bar) && $("shapes").open) {
     if (shape !== side.shape) drawShapes(shape);
@@ -532,7 +535,8 @@ function played(u) {
   if (mine && u.marks.length) marks.take(u.marks, noteEls);
   if (layout) showHeld(mine ? u.held : null);
   if (u.wrong > (playing?.wrong ?? 0)) showWrong();
-  const { level, marks: _, tab: _tab, teacher: _teacher, says: _says, held: _held, wrong: _wrong, ...score } = u;
+  const { level, marks: _, tab: _tab, teacher: _teacher, says: _says, held: _held, wrong: _wrong, pitch, ...score } = u;
+  tuner.hear(u.input, pitch);
   if (level !== playing?.level) showLevel($, level);
   const key = JSON.stringify([score, !!state.range]);
   if (key !== played.key) showScore($, u);
@@ -577,6 +581,7 @@ async function loadSongs() {
 
 function showView(view) {
   document.body.dataset.view = view;
+  showTuner();
   for (const b of document.querySelectorAll(".menu > button")) fold(b);
 }
 
@@ -642,6 +647,7 @@ async function openSong(row, part = mainPart(row), t = 0) {
   chart = c;
   marks.open(c.notes);
   teacher.open(c);
+  tuner.open(c);
   goal.open();
   if (taught?.chart === c.id) teacher.take(taught.view);
   $("opening").hidden = true;
@@ -812,13 +818,35 @@ $("channel").addEventListener("change", (e) => {
 });
 $("scroll").addEventListener("wheel", () => (handsOff = performance.now() + 4000), { passive: true });
 
-function toggleSide() {
-  look.side = !look.side;
-  keep("look", look);
-  document.body.classList.toggle("no-side", !look.side);
+// the panels: `tools` on the left, `side` on the right; a narrow window has room for one of them
+const narrow = matchMedia("(max-width: 1199px)");
+const shown = { tools: true, side: true };
+function showPanels() {
+  shown.side = look.side;
+  shown.tools = look.tools && !(narrow.matches && look.side);
+  for (const id in shown) {
+    document.body.classList.toggle(`no-${id}`, !shown[id]);
+    $(`${id}-toggle`).setAttribute("aria-pressed", shown[id]);
+  }
   Object.assign(side, { shape: null, group: null });
+  showTuner();
 }
-$("side-toggle").addEventListener("click", toggleSide);
+function togglePanel(id) {
+  look[id] = !shown[id];
+  if (look[id] && narrow.matches) look[id === "tools" ? "side" : "tools"] = false;
+  keep("look", look);
+  showPanels();
+}
+for (const id in shown) $(`${id}-toggle`).addEventListener("click", () => togglePanel(id));
+narrow.addEventListener("change", showPanels);
+
+/** The session listens for a pitch only while the tuner is there to be seen. */
+let tunerOn = false;
+function showTuner() {
+  const on = document.body.dataset.view === "song" && shown.tools && $("tuner").open;
+  if (on !== tunerOn) send("set_tuner", { on });
+  tunerOn = on;
+}
 // (what's folded stays folded the next time)
 for (const d of document.querySelectorAll("aside details")) {
   d.open = !look.folded.includes(d.id);
@@ -827,6 +855,8 @@ for (const d of document.querySelectorAll("aside details")) {
     keep("look", look);
   });
 }
+$("tuner").addEventListener("toggle", showTuner);
+showPanels();
 for (const id of ["shapes", "notes"]) $(id).addEventListener("toggle", () => Object.assign(side, { shape: null, group: null }));
 $("full").addEventListener("click", () => send("full_screen"));
 
@@ -884,7 +914,8 @@ $("tab").addEventListener("pointercancel", () => {
 
 const KEYS = {
   " ": toggle,
-  b: toggleSide,
+  n: () => togglePanel("tools"),
+  b: () => togglePanel("side"),
   "[": loopFrom,
   "]": loopTo,
   "\\": toggleLoop,
@@ -957,6 +988,11 @@ async function selftest(seconds) {
   must(chart.notes.length < notes && count(48, 64) === 32 && count(64, 80) === 16, `the easier tab has ${chart.notes.length} notes`);
   must(layout.bars.length === bars && noteEls.every((e, i) => e.textContent === chart.notes[i].token), "the easier tab is drawn wrong");
   must($("teacher-level").textContent === "50%", `the song's level says ${$("teacher-level").textContent}`);
+  // the tuner, with the test signal in: an open A
+  if (playing?.input === "on" && tunerOn) {
+    for (let k = 0; !tuner.tuned && k < 30; k++) await wait(0.1);
+    must(tuner.tuned && $("tuner-note").textContent === "A", `the tuner says ${$("tuner-note").textContent} ${$("tuner-says").textContent}`);
+  }
   // note by note, with the test signal in: the song waits, and Skip goes on
   if (playing?.input === "on") {
     await ask("set_by_note", { on: true });

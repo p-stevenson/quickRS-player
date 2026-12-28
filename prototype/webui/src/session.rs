@@ -28,6 +28,7 @@ use crate::chart::{self, ChartView, Retabbed};
 use crate::guitar::{Done, HOLD_LEAD, Heard, Move, Now, Score, Tally};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
 use crate::teacher::{Ask, LEVEL_SPEED, Retab, Teacher, TeacherView};
+use crate::tuner::Tuner;
 
 /// What's played before the loop's start on each turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -98,6 +99,8 @@ pub struct Playing {
     /// When they've changed: the tab with other levels (sent before its marks), and what Teacher says.
     pub tab: Option<Box<Retabbed>>,
     pub teacher: Option<TeacherView>,
+    /// While the tuner is shown and a string rings: its pitch, as a MIDI note.
+    pub pitch: Option<f64>,
     /// Said once: what a loop's passes came to.
     pub says: Option<String>,
 }
@@ -182,6 +185,9 @@ struct Play {
     channel: Option<Channel<Update>>,
     by_note: bool,
     waiting: Option<Waiting>,
+    /// The page shows the tuner; the part open is a bass's.
+    tuner: bool,
+    bass: bool,
     /// Where the song went, for the guitar's thread.
     moves: Vec<Move>,
     /// The page's channel for what's played; `greet`: it hasn't had everything yet.
@@ -413,6 +419,7 @@ impl Session {
         });
         let teacher = Teacher::new(arr, ladder, file, &self.config.lock());
         let arr = teacher.arrangement();
+        let bass = arr.is_bass;
         let score = Score::new(&arr, id, view.part.clone());
         let shown = ChartView::retabbed(&arr, 0, &score.times());
         (view.notes, view.chords, view.shapes) = (shown.notes, shown.chords, shown.shapes);
@@ -424,6 +431,7 @@ impl Session {
         p.moves.clear();
         p.moves.push(Move::Open(Box::new(score), Box::new(teacher)));
         p.waiting = None;
+        p.bass = bass;
         if let Some(j) = p.stretch.take() {
             j.cancel();
         }
@@ -462,6 +470,10 @@ impl Session {
         if p.waiting.take().is_some() {
             self.engine.play(None);
         }
+    }
+
+    pub fn set_tuner(&self, on: bool) {
+        self.play.lock().tuner = on;
     }
 
     pub fn set_by_note(&self, on: bool) {
@@ -829,6 +841,7 @@ struct Ear {
     marks: Vec<u8>,
     best: Option<f64>,
     sent: Playing,
+    tuner: Tuner,
     sent_range: Option<(f64, f64)>,
     level_at: Option<Instant>,
 }
@@ -881,7 +894,7 @@ impl Session {
                 })
             })
             .collect();
-        let (mut moves, t, playing, speed, range, by_note, waiting, channel, greet) = {
+        let (mut moves, t, playing, speed, range, by_note, waiting, tuner, channel, greet) = {
             let mut p = self.play.lock();
             (
                 std::mem::take(&mut p.moves),
@@ -891,6 +904,7 @@ impl Session {
                 p.range,
                 p.by_note,
                 p.waiting,
+                p.tuner.then_some(p.bass),
                 p.playing.clone(),
                 std::mem::take(&mut p.greet),
             )
@@ -924,6 +938,9 @@ impl Session {
             best: ear.best,
             ..Default::default()
         };
+        if let Some(bass) = tuner.filter(|_| input == "on") {
+            now.pitch = ear.tuner.listen(e.capture(), meters.level, bass, Instant::now());
+        }
         if let Some((score, teacher)) = ear.score.as_mut().zip(ear.teacher.as_mut()) {
             // waiting at a note: until it's played, skipped, or there's no guitar to play it on
             if let Some(w) = waiting {
@@ -1412,6 +1429,13 @@ mod tests {
         assert!(i.is_some(), "{:?}", s.audio_view().inputs);
         s.set_audio(i, None).unwrap();
         until("the input", || s.shown.lock().0.input == "on");
+        // the tuner reads it, while it's shown
+        assert_eq!(s.shown.lock().0.pitch, None);
+        s.set_tuner(true);
+        let a = |p: Option<f64>| p.is_some_and(|p| (p - 45.0).abs() < 0.05);
+        until("an A on the tuner", || a(s.shown.lock().0.pitch));
+        s.set_tuner(false);
+        until("no tuner", || s.shown.lock().0.pitch.is_none());
         // a chart that wants it on each second, and another note between
         let mut arr = Arrangement::new("Lead");
         for k in 1..=4 {

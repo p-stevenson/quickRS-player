@@ -6,6 +6,7 @@ import { LEFT, Layout, SIZES, leadStart, nearest } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
 import { nextWords, phraseAt, phraseSpan } from "../ui/teacher.js";
+import { advice, drift, reading } from "../ui/tuner.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
 
@@ -159,4 +160,22 @@ test("bars stay where they are when a level has fewer notes", () => {
   const full = new Layout(chart, 600);
   const easy = new Layout({ ...chart, notes: chart.notes.filter((_, i) => i % 8 === 0) }, 600);
   assert.deepEqual(easy.bars, full.bars);
+});
+
+test("the tuner finds the string and says which way to turn it", () => {
+  const E = [40, 45, 50, 55, 59, 64];
+  const near = (midi, only) => {
+    const r = reading(midi, E, only);
+    return [r.string, Math.round(r.cents), r.semis];
+  };
+  assert.deepEqual(near(45.04), [1, 4, 0]);
+  assert.deepEqual(near(39.88), [0, -12, 0]);
+  assert.deepEqual(near(38.1), [0, 10, -2]); // (still in Drop D)
+  assert.deepEqual(near(52), [0, 0, 0]); // (the low E's 12th fret harmonic, not the D string two semitones off)
+  assert.deepEqual(near(70), [null, 0, 0]);
+  assert.deepEqual(near(36, 0), [0, 0, -4]);
+  assert.equal(advice(reading(45.02, E), true), "In tune");
+  assert.equal(advice(reading(44.9, E), false), "Tune up");
+  assert.equal(advice(reading(47, E), false), "2 semitones sharp");
+  assert.ok(drift(reading(45.1, E)) > 0 && drift(reading(38.1, E)) < 0);
 });

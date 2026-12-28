@@ -2,7 +2,7 @@
 
 use qrs_audio::decode::SongBuffer;
 use qrs_formats::ascii_tab::{note_token, section_label};
-use qrs_formats::model::{Beat, Note, Section, note_name_in, prefers_flats};
+use qrs_formats::model::{Beat, Note, Section, note_name_in, open_names, prefers_flats, spelled_label};
 use qrs_formats::{Arrangement, Ladder, LadderLevel, LadderPhrase, Techs};
 use serde::Serialize;
 
@@ -65,8 +65,9 @@ pub struct ChartView {
     pub tuning: String,
     pub capo: i32,
     pub length: f64,
-    /// Low to high.
+    /// Low to high; `opens` are the notes to tune them to: MIDI, and named with the octave.
     pub strings: Vec<&'static str>,
+    pub opens: Vec<(i32, String)>,
     pub beats: Vec<f64>,
     pub bars: Vec<Bar>,
     pub sections: Vec<Named>,
@@ -189,6 +190,11 @@ impl ChartView {
             capo: arr.capo,
             length,
             strings: arr.string_labels(),
+            opens: opens
+                .iter()
+                .zip(open_names(&opens))
+                .map(|(&m, name)| (m, spelled_label(name, m)))
+                .collect(),
             beats: arr.beats.iter().map(|b| b.time).collect(),
             bars: bars(arr, notes.first().map(|n| n.t), length),
             sections: arr
@@ -337,6 +343,7 @@ mod tests {
     #[test]
     fn the_test_song_has_its_bars_and_clicks_on_the_beat() {
         let v = ChartView::new(&test_song(), "t", "", "Lead", 0.0);
+        assert_eq!((v.opens.len(), &v.opens[0]), (6, &(40, "E2".to_string())));
         assert_eq!(v.notes.len(), TEST_BARS * 4);
         assert_eq!(v.bars[1].start, 2.0);
         assert_eq!(v.strings.len(), 6);

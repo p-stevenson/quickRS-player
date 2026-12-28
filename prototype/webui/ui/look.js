@@ -32,7 +32,7 @@ export const keep = (key, value) => {
 };
 export const kept = read;
 
-export const look = read("look", { theme: "nord", font: "inter", size: "medium", side: true, folded: [] });
+export const look = read("look", { theme: "nord", font: "inter", size: "medium", tools: true, side: true, folded: [] });
 if (!THEMES[look.theme]) look.theme = "nord";
 if (!FONTS[look.font]) look.font = "inter";
 if (!TAB_SIZES[look.size]) look.size = "medium";
@@ -41,7 +41,6 @@ if (!TAB_SIZES[look.size]) look.size = "medium";
 export async function showLook() {
   document.documentElement.dataset.theme = look.theme;
   document.documentElement.style.setProperty("--tab-font", `${FONTS[look.font][1]}, "Inter", sans-serif`);
-  document.body.classList.toggle("no-side", !look.side);
   await Promise.all([document.fonts.load(`650 17px ${FONTS[look.font][1]}`), document.fonts.load('650 17px "Inter"')]);
 }
 

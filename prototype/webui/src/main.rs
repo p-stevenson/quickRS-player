@@ -8,6 +8,7 @@ mod guitar;
 mod session;
 mod steady;
 mod teacher;
+mod tuner;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,6 +79,11 @@ fn set_loop(s: S, range: Option<(f64, f64)>) {
 #[tauri::command(async)]
 fn set_by_note(s: S, on: bool) {
     s.set_by_note(on);
+}
+
+#[tauri::command(async)]
+fn set_tuner(s: S, on: bool) {
+    s.set_tuner(on);
 }
 
 #[tauri::command(async)]
@@ -200,6 +206,7 @@ fn main() {
             set_loop,
             set_by_note,
             skip_note,
+            set_tuner,
             teach,
             lead_in,
             set_lead_in,

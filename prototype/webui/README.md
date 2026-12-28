@@ -5,9 +5,10 @@ is untouched, and this is its own Cargo workspace so the app's build and checks 
 
 It answers one question: does a play head drawn by a web page stay in step with the engine, smoothly? It opens a
 song and shows its tab, with play, seek, loop and slow-down. It has the new look (colour presets, tab fonts and sizes
-under View), Home with the song list, and a sidebar with chord shapes, the score and the neck. What you play is
-detected and scored by quickRS's own detector. Note by note and Teacher work as in quickRS. The tuner and rhythm
-notation aren't here.
+under View), Home with the song list, and a panel each side of the tab: chord shapes, the neck and a strobe tuner on the left (N),
+the score, loop goal and Teacher on the right (B). A window under 1200 pixels wide shows one of them at a time. What
+you play is detected and scored by quickRS's own detector. Note by note and Teacher work as in quickRS. Rhythm
+notation isn't here.
 
 ## How it works
 
@@ -25,6 +26,8 @@ notation aren't here.
   or a loop turns. A loop has a goal: passes of so many percent, so many in a row, and
   each time any of: 5% faster (to 130%), more notes, on to the next part. Note by note, a pass counts the notes right first time. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
+- `src/tuner.rs` reads the guitar's pitch 20 times a second as quickRS's tuner does, only while the tuner is shown.
+  `ui/tuner.js` finds which of the song's strings it is and draws the strobe.
 - The page is sent the engine's clock 20 times a second and carries it on itself for every frame (`ui/clock.js`).
 - The page reports each frame it drew. `src/steady.rs` compares them with the engine's clock. The line at the bottom
   of the window shows the result, and `logs/` in the data folder keeps it: a CSV line a second, and `summary.json`.
@@ -33,7 +36,7 @@ notation aren't here.
 
 - The page is plain JavaScript modules, HTML and CSS with no build step: `app.js` (the song screen and commands),
   `home.js`, `side.js` (shapes and neck), `score.js`
-  (the notes' colours and the score), `teacher.js`, `look.js` (what View chooses), `layout.js`, `themes.css` and `style.css`.
+  (the notes' colours and the score), `teacher.js`, `look.js` `teacher.js`, `tuner.js`, `look.js`, `layout.js`, `themes.css` and `style.css`.
   What you choose under View and what you played last are kept in the web view's own storage, in the data folder.
 
 ## Running it
