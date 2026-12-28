@@ -1,6 +1,6 @@
 // How notes are played: the signs on the tab with their tooltips, the rhythm under strummed bars, and the Technique
 // section of the left panel. What's drawn is worked out first, as plain lists, then put on the page.
-import { lastAtOrBefore } from "./layout.js";
+import { isStrummed, lastAtOrBefore } from "./layout.js";
 import { svg } from "./side.js";
 
 const P = (d, more = {}) => ["path", { d, ...more }];
@@ -27,6 +27,42 @@ export const WAYS = {
   slap: ["Slap", "Bounce the side of your thumb off the string", [T(42, 17, "S"), bold(42, "3")]],
   pop: ["Pop", "Hook a finger under the string and let it snap back", [T(42, 17, "P"), bold(42, "5")]],
 };
+// (a picture of a rhythm: stems with the count under them, bright where you strum)
+const BEATS = [14, 33, 51, 70];
+const count = (words, struck) => words.map((w, i) => T(BEATS[i], 46, w, { class: struck.includes(i) ? "count" : "says" }));
+const stems = (xs, to = 28) => P(xs.map((x) => `M${x} 10V${to}`).join(""));
+const beam = (a, b, y = 27) => P(`M${a - 0.8} ${y}H${b + 0.8}`, { class: "beam" });
+const ONES = ["1", "2", "3", "4"];
+/** The rhythm signs, in the order they're listed. */
+export const VALUES = {
+  whole: ["Whole note", "Strum once and let it ring for four beats", [["ellipse", { cx: 14, cy: 19, rx: 4.5, ry: 3 }], ...count(ONES, [0])]],
+  half: ["Half note", "Strum, then let it ring through the next beat", [stems([14, 51], 19), ...count(ONES, [0, 2])]],
+  quarter: ["Quarter note", "One strum a beat", [stems(BEATS), ...count(ONES, [0, 1, 2, 3])]],
+  eighth: ["Eighth note", "Two even strums a beat, often down then up", [stems(BEATS), beam(14, 33), beam(51, 70), ...count(["1", "&", "2", "&"], [0, 1, 2, 3])]],
+  sixteenth: ["Sixteenth note", "Four even strums a beat", [stems(BEATS), beam(14, 70), beam(14, 70, 22), ...count(["1", "e", "&", "a"], [0, 1, 2, 3])]],
+  thirtysecond: ["32nd note", "Eight even strums a beat", [stems([14, 22, 30, 38, 46, 54, 62, 70]), beam(14, 70), beam(14, 70, 22.5), beam(14, 70, 18), T(14, 46, "1", { class: "count" })]],
+  dotted: ["Dotted note", "It lasts one and a half times as long", [stems([14, 51]), P("M51 28q1 -4 6 -5"), ["circle", { cx: 20, cy: 15, r: 1.6, class: "fill" }], ...count(["1", "2", "&"], [0, 2])]],
+  triplet: ["Triplet", "Three even strums in the time of two", [stems([14, 42, 70]), beam(14, 70), T(42, 46, "3")]],
+  tie: ["Tie", "Don't strum the second one: the first rings on", [stems([22, 62]), P("M23 32Q42 42 61 32")]],
+  rest: ["Rest", "Don't strum: keep the strings quiet", [stems([14, 51]), P("M31 11l4 4.5q-4 3 .5 6.500q-5 -1.500 -2.500 3.500M68 11l4 4.5q-4 3 .5 6.500q-5 -1.500 -2.500 3.500"), ...count(ONES, [0, 2])]],
+};
+const about = (way) => WAYS[way] ?? VALUES[way];
+
+/** What a note value under the tab is made of, by the names in `VALUES`; what's special about it first. */
+export function valueWays(v) {
+  if (v.rest) return ["rest"];
+  const length = v.triplet ? "triplet" : { "-2": "whole", "-1": "half", 0: "quarter", 1: "eighth", 2: "sixteenth" }[v.flags] ?? "thirtysecond";
+  return [v.tied && "tie", v.dot && "dotted", length].filter(Boolean);
+}
+
+/** The rhythm signs shown from `a` to `b`. */
+export function valuesIn({ rhythm, strummed }, a, b) {
+  const seen = new Set();
+  for (let k = lastAtOrBefore(rhythm, a - 0.02, (v) => v.t) + 1; k < rhythm.length && rhythm[k].t < b - 0.02; k++) {
+    if (isStrummed(strummed, { start: rhythm[k].t })) valueWays(rhythm[k]).forEach((w) => seen.add(w));
+  }
+  return Object.keys(VALUES).filter((w) => seen.has(w));
+}
 const LANE = { tap: "T", pinch: "P.H.", slap: "S", pop: "P", accent: ">" };
 
 function wave(x, y, n) {
@@ -35,12 +71,15 @@ function wave(x, y, n) {
 function slashes(x, y) {
   return [-3.5, 0, 3.5].map((d) => `M${x - 5} ${y + d + 1.5}l10 -3`).join("");
 }
-const put = (parent, items) => items.forEach(([name, attrs, text]) => svg(parent, name, attrs, text));
+const put = (parent, items) => items.forEach(([name, attrs, text, says]) => {
+  const e = svg(parent, name, attrs, text);
+  if (says) svg(e, "title", {}, says);
+});
 
 export function picture(way) {
   const s = svg(null, "svg", { viewBox: "0 0 84 52", class: "way", "aria-hidden": "true" });
-  const [, , items, y] = WAYS[way];
-  put(s, [string(y), ...items]);
+  const [, , items, y] = about(way);
+  put(s, way in WAYS ? [string(y), ...items] : items);
   return s;
 }
 
@@ -259,6 +298,13 @@ export function rhythm({ layout, i, values, before }) {
   if (stems) items.push(P(stems));
   if (beams) items.push(P(beams, { class: "beam" }));
   if (ties) items.push(P(ties));
+  // (what each is, where you point)
+  values.forEach((v, k) => {
+    const from = k ? Math.max(x[k] - 8, (x[k - 1] + x[k]) / 2) : x[k] - 8;
+    const to = k + 1 < x.length ? Math.min(x[k] + 8, (x[k] + x[k + 1]) / 2) : x[k] + 8;
+    const says = valueWays(v).map((w) => `${VALUES[w][0]}: ${VALUES[w][1]}`);
+    items.push(["rect", { x: f(from), y: top - 3, width: f(to - from), height: end - top + 14, class: "reach" }, undefined, says.join("\n")]);
+  });
   return items;
 }
 
@@ -297,7 +343,7 @@ export function waysIn(notes, a, b) {
   return [...seen].map(([way, { count }]) => [way, count]);
 }
 
-/** The section: a phrase's techniques, which stay put while it plays, with the one being played lit. Its card is the
+/** The section: a phrase's techniques and rhythm signs, which stay put while it plays, with the one being played lit. Its card is the
  * one at the play head while the song is stopped; or one you click, until the phrase changes or you move. */
 export class TechniquePanel {
   constructor($) {
@@ -309,29 +355,33 @@ export class TechniquePanel {
   again() {
     this.key = this.at = this.card = this.picked = null;
     this.list = [];
+    this.values = [];
   }
 
-  /** `span`: the phrase or the loop, `now`: the notes at the play head, from and to, `bar`: the one it's in. */
-  show({ chart, layout, span, looped, now, playing, bar }) {
+  /** `span`: the phrase or the loop, `now`: the notes at the play head, from and to, `t`: its time, `bar`: the one it's in. */
+  show({ chart, layout, span, looped, now, t, playing, bar }) {
     const key = `${chart.id} ${span}`;
     if (key !== this.key) {
       this.key = key;
       this.list = waysIn(chart.notes, ...span);
+      this.values = valuesIn(chart, ...span);
       this.picked = null;
       this.drawChips(looped ? "in this loop" : "in this phrase");
       this.at = null;
     }
-    const at = `${now.from} ${now.to} ${playing} ${bar}`;
+    const value = this.values.length ? lastAtOrBefore(chart.rhythm, t + 1e-3, (v) => v.t) : -1;
+    const at = `${now.from} ${now.to} ${value} ${playing} ${bar}`;
     if (at === this.at) return;
     if (!playing && this.stopped && this.stopped !== `${now.to}`) this.picked = null;
     this.stopped = playing ? null : `${now.to}`;
     this.at = at;
     const played = new Set(chart.notes.slice(now.from, now.to).flatMap((n) => n.tech ?? []));
-    for (const [way] of this.list) this.chips.get(way).classList.toggle("now", played.has(way));
-    const has = (way) => this.list.some(([w]) => w === way);
+    const counted = value >= 0 && isStrummed(chart.strummed, { start: t }) ? valueWays(chart.rhythm[value]) : [];
+    for (const [way, chip] of this.chips) chip.classList.toggle("now", played.has(way) || counted.includes(way));
+    const has = (way) => this.chips.has(way);
     let card = this.picked ?? (playing && has(this.card) ? this.card : null);
-    if (!card && !playing) card = [...played].find(has) ?? this.coming(chart.notes, now.to, span[1]);
-    this.show1(card ?? this.list[0]?.[0] ?? null);
+    if (!card && !playing) card = [...played, ...counted].find(has) ?? this.coming(chart.notes, now.to, span[1]);
+    this.show1(card ?? this.chips.keys().next().value ?? null);
     this.$("technique-next").textContent = this.nextNew(chart.notes, layout, span[1], bar);
   }
 
@@ -357,29 +407,35 @@ export class TechniquePanel {
     this.$("technique-card").hidden = !way;
     if (!way) return;
     this.$("technique-picture").replaceChildren(picture(way));
-    this.$("technique-name").textContent = WAYS[way][0];
-    this.$("technique-how").textContent = WAYS[way][1];
+    this.$("technique-name").textContent = about(way)[0];
+    this.$("technique-how").textContent = about(way)[1];
     for (const [w, b] of this.chips) b.setAttribute("aria-pressed", w === way);
   }
 
   drawChips(where) {
     this.card = null;
-    this.chips = new Map(
-      this.list.map(([way, count]) => {
-        const b = document.createElement("button");
-        b.className = "chip";
-        b.append(`${WAYS[way][0]} `, document.createElement("span"));
-        b.lastChild.textContent = count;
+    this.chips = new Map();
+    const chip = (way, count) => {
+      const b = document.createElement("button");
+      b.className = "chip";
+      b.append(about(way)[0]);
+      if (count) {
+        const n = document.createElement("span");
+        n.textContent = count;
+        b.append(" ", n);
         b.title = `${count === 1 ? "Once" : `${count} times`} ${where}`;
-        b.addEventListener("click", () => {
-          this.picked = way;
-          this.show1(way);
-        });
-        return [way, b];
-      }),
-    );
-    this.$("technique-none").hidden = this.list.length > 0;
+      }
+      b.addEventListener("click", () => {
+        this.picked = way;
+        this.show1(way);
+      });
+      this.chips.set(way, b);
+      return b;
+    };
+    this.$("technique-chips").replaceChildren(...this.list.map(([way, count]) => chip(way, count)));
+    this.$("technique-values").replaceChildren(...this.values.map((way) => chip(way)));
+    this.$("technique-rhythm").hidden = !this.values.length;
+    this.$("technique-none").hidden = this.chips.size > 0;
     this.$("technique-none").textContent = `No techniques ${where}.`;
-    this.$("technique-chips").replaceChildren(...this.chips.values());
   }
 }

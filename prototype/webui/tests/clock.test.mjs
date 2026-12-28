@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClockMap, SongClock } from "../ui/clock.js";
-import { LEFT, Layout, SIZES, isStrummed, leadStart, nearest, squeeze } from "../ui/layout.js";
+import { LEFT, Layout, SIZES, isStrummed, leadStart, nearest } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
 import { levelOf, phraseAt, phraseSpan, steps } from "../ui/teacher.js";
-import { bendText, neighbours, palmRuns, rhythm, signs, tip, waysIn } from "../ui/technique.js";
+import { bendText, neighbours, palmRuns, rhythm, signs, tip, valueWays, valuesIn, waysIn } from "../ui/technique.js";
 import { drift, reading } from "../ui/tuner.js";
 
 const up = (ms, t, more = {}) => ({ ns: ms * 1e6, t, rate: 1, jump: 0, ...more });
@@ -45,7 +45,7 @@ test("a jump back is shown at once, and a pause holds", () => {
 const chart = {
   strings: ["E", "A", "D", "G", "B", "e"],
   bars: Array.from({ length: 20 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, number: i + 1 })),
-  notes: Array.from({ length: 160 }, (_, i) => ({ t: i / 4, string: i % 6 })),
+  notes: Array.from({ length: 160 }, (_, i) => ({ t: i / 4, string: i % 6, token: "5" })),
 };
 
 test("every time has a place, and the place gives the time back", () => {
@@ -60,7 +60,7 @@ test("every time has a place, and the place gives the time back", () => {
 
 test("four bars to a row, alike but for the busy ones", () => {
   for (const width of [700, 1270, 1900]) {
-    const busy = { ...chart, bars: chart.bars.slice(0, 18), spacing: [...Array(16)].map((_, i) => 2 + i / 8) };
+    const busy = { ...chart, bars: chart.bars.slice(0, 18), spacing: [...Array(16)].map((_, i) => [2 + i / 8, 1, 1]) };
     const l = new Layout(busy, width);
     assert.deepEqual(l.rows.map((r) => r.count), [4, 4, 4, 4, 2]);
     const [a, b, c] = l.bars.map((x) => x.run);
@@ -70,11 +70,18 @@ test("four bars to a row, alike but for the busy ones", () => {
   }
 });
 
-test("crowded numbers are narrowed on their own string only", () => {
-  const at = (x, string) => ({ x, string, w: 18 });
-  assert.deepEqual(squeeze([at(0, 1), at(10, 2), at(30, 1)]), [1, 1, 1]);
-  const [a, b, c] = squeeze([at(0, 1), at(17, 1), at(60, 1)]);
-  assert.ok(a === b && a < 1 && a > 0.7 && c === 1);
+test("a busy bar has the room its numbers need, and one that's still too full has them narrowed alike", () => {
+  const bars = Array.from({ length: 100 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, number: i + 1 }));
+  const fast = (from, count, step) => Array.from({ length: count }, (_, i) => [from + i * step, 1, 2]);
+  const at = (spacing) => new Layout({ strings: [..."EADGBe"], bars, notes: [], spacing }, 1184);
+  // 16th notes of two digits in every bar
+  assert.ok(at(fast(0, 1600, 0.125)).bars.every((b) => b.fit === 1));
+  // one bar twice as fast takes room from its row
+  const one = at([...fast(0, 16, 0.125), ...fast(2, 32, 0.0625), ...fast(4, 32, 0.25)]);
+  assert.ok(one.bars[1].fit === 1 && one.bars[1].run > one.bars[3].run * 1.5);
+  // a whole row of those is too much
+  const wild = at([...fast(0, 128, 0.0625), ...fast(8, 760, 0.25)]);
+  assert.ok(wild.bars.slice(0, 4).every((b) => b.fit < 0.8) && wild.bars.slice(4).every((b) => b.fit === 1));
 });
 
 test("a loop over rows covers each of them", () => {
@@ -188,7 +195,7 @@ test("Teacher finds the phrase being played, and adds up a loop's levels", () =>
 test("bars stay where they are when a level has fewer notes", () => {
   const bars = [0, 1, 2].map((i) => ({ start: i * 2, end: i * 2 + 2, number: i + 1 }));
   const times = Array.from({ length: 24 }, (_, i) => i / 4);
-  const chart = { strings: ["E", "A"], bars, notes: times.map((t) => ({ t })), spacing: times };
+  const chart = { strings: ["E", "A"], bars, notes: times.map((t) => ({ t })), spacing: times.map((t) => [t, 0, 1]) };
   const full = new Layout(chart, 600);
   const easy = new Layout({ ...chart, notes: chart.notes.filter((_, i) => i % 8 === 0) }, 600);
   assert.deepEqual(easy.bars, full.bars);
@@ -250,4 +257,13 @@ test("a sign that reaches back joins the two notes on its string", () => {
   assert.equal(rest.length, 0);
   assert.equal(Number(sign.items[0][1].d.match(/^M([\d.]+)/)[1]), Math.round((x[0] + 3) * 10) / 10);
   assert.equal(sign.items[1][2], "H");
+});
+
+test("a rhythm sign is named, what's special about it first", () => {
+  assert.deepEqual(valueWays({ flags: 1 }), ["eighth"]);
+  assert.deepEqual(valueWays({ flags: 0, dot: true, tied: true }), ["tie", "dotted", "quarter"]);
+  assert.deepEqual(valueWays({ flags: 1, triplet: true }), ["triplet"]);
+  assert.deepEqual(valueWays({ flags: 0, rest: true }), ["rest"]);
+  const rhythm = [{ t: 1, flags: 2 }, { t: 2, flags: 1 }, { t: 3, flags: 0 }, { t: 3.5, flags: 1, rest: true }];
+  assert.deepEqual(valuesIn({ rhythm, strummed: [[2, 4]] }, 0, 4), ["quarter", "eighth", "rest"]);
 });

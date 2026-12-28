@@ -2,9 +2,9 @@
 
 /** The tab sizes, in whole pixels so every string is drawn alike: between strings, over the top string (bar number, chord and section names), and the digits. */
 export const SIZES = {
-  small: { gap: 13, top: 32, digits: 12, name: 14 },
-  medium: { gap: 17, top: 36, digits: 15, name: 16 },
-  large: { gap: 20, top: 42, digits: 18.5, name: 18 },
+  small: { gap: 13, top: 32, digits: 8, name: 14 },
+  medium: { gap: 17, top: 36, digits: 10, name: 16 },
+  large: { gap: 20, top: 42, digits: 12, name: 18 },
 };
 const LANE = 12; // more over the top string, for the signs that go there (accents, bends, vibrato)
 const FOOT = 30; // under the bottom string, the space between rows included; there's room in it for palm mutes
@@ -13,6 +13,11 @@ const UNDER_PALM = 13;
 export const LEFT = 26; // the string names
 const PAD = 16; // from a bar line to its first beat
 const PER_ROW = 4;
+const BETWEEN = 3; // at least this between two numbers on a string
+const COMFORT = 30; // and this between two notes, where there's the room
+/** Every number has the tab size's size. A bar that's too full even so has all of its own narrowed alike, to no less
+ * than this. */
+const NARROWEST = 0.5;
 /** A second play head comes into the next place from this far left of it, in at most this many seconds. */
 const RUN_IN = { px: 42, s: 0.5 };
 
@@ -42,21 +47,35 @@ function share(need, room) {
   return need.map((n) => Math.max(n, left / count));
 }
 
-/** How wide each of a bar's notes may be drawn, 1 being its own width, so that none covers the next on its string.
- * `notes`: {x, string, w}, in order. */
-export function squeeze(notes) {
-  const out = notes.map(() => 1);
+/** What a bar's numbers need: for each length of number (in characters), its shortest gap to the next one on its string,
+ * in seconds: [[characters, gap]]. And the shortest between any two notes. */
+function crowding(spacing, bar) {
   const last = {};
-  notes.forEach((n, i) => {
-    const p = last[n.string];
-    if (p !== undefined && n.x > notes[p].x) {
-      const fit = Math.max(0.45, (n.x - notes[p].x - 3) / ((n.w + notes[p].w) / 2));
-      out[i] = Math.min(out[i], fit);
-      out[p] = Math.min(out[p], fit);
+  const gaps = new Map();
+  let closest = Infinity;
+  let before = -Infinity;
+  for (let k = lastAtOrBefore(spacing, bar.start - 1e-6, (n) => n[0]) + 1; k < spacing.length && spacing[k][0] < bar.end + 0.002; k++) {
+    const [t, string, chars] = spacing[k];
+    // (the next bar's first number is one that this bar's last must leave room for)
+    if (t - before > 0.02 && t < bar.end - 0.002) closest = Math.min(closest, t - before);
+    before = t;
+    const p = last[string];
+    if (p && t > p[0]) {
+      const wide = (chars + p[1]) / 2;
+      gaps.set(wide, Math.min(gaps.get(wide) ?? Infinity, t - p[0]));
     }
-    last[n.string] = i;
-  });
-  return out;
+    last[string] = [t, chars];
+  }
+  return { closest, gaps: [...gaps] };
+}
+
+/** A row's bars across `room`: each what its numbers need (`hard`), and the rest where notes are close (`comfort`). */
+function widthsOf(hard, comfort, room) {
+  const total = hard.reduce((a, b) => a + b, 0);
+  if (total >= room) return hard.map((n) => (n * room) / total);
+  const more = share(comfort, room).map((w, i) => Math.max(0, w - hard[i]));
+  const all = more.reduce((a, b) => a + b, 0);
+  return hard.map((n, i) => n + (more[i] * (room - total)) / all);
 }
 
 /** Whether a bar is in one of the chart's strummed stretches. */
@@ -66,8 +85,8 @@ export function isStrummed(spans, bar) {
 }
 
 export class Layout {
-  /** `chart` across `width` pixels, at one of `SIZES`. */
-  constructor(chart, width, size = SIZES.medium) {
+  /** `chart` across `width` pixels, at one of `SIZES`; `wide`: a digit's width as a part of its size. */
+  constructor(chart, width, size = SIZES.medium, wide = 0.64) {
     this.strings = chart.strings.length;
     this.size = size;
     this.top = size.top + LANE;
@@ -78,27 +97,38 @@ export class Layout {
     this.rhythmY = this.bottom + 11 + under;
     let y = 0;
     const room = Math.max(200, width - LEFT - 2 - PAD);
-    // what each bar's closest two notes need, with every note there (Teacher may show fewer)
-    const times = chart.spacing ?? chart.notes.map((n) => n.t);
-    const need = chart.bars.map((b) => {
-      let k = lastAtOrBefore(times, b.start - 1e-6) + 1;
-      let closest = Infinity;
-      for (; k + 1 < times.length && times[k + 1] < b.end; k++) {
-        const gap = times[k + 1] - times[k];
-        if (gap > 0.02) closest = Math.min(closest, gap);
-      }
-      const inner = closest === Infinity ? 0 : (size.digits * 2.3 * (b.end - b.start)) / closest;
-      return Math.max(room * 0.12, Math.min(inner, room * 0.4));
+    // what the bars need, with every note there (Teacher may show fewer)
+    const spacing = chart.spacing ?? chart.notes.map((n) => [n.t, n.string, n.token.length]);
+    const least = room * 0.12;
+    const crowds = chart.bars.map((b) => crowding(spacing, b));
+    const comfort = chart.bars.map((b, i) => {
+      const inner = (COMFORT * (b.end - b.start)) / crowds[i].closest;
+      return Math.max(least, Math.min(inner, room * 0.4));
+    });
+    // a bar's width for its numbers side by side, drawn at `fit` of their width
+    const needs = (i, fit = 1) => {
+      const { start, end } = chart.bars[i];
+      return Math.max(0, ...crowds[i].gaps.map(([chars, gap]) => ((chars * size.digits * wide * fit + BETWEEN) * (end - start)) / gap));
+    };
+    const runs = [];
+    for (let i = 0; i < comfort.length; i += PER_ROW) {
+      const row = comfort.slice(i, i + PER_ROW);
+      const hard = row.map((_, j) => Math.max(least, needs(i + j)));
+      runs.push(...widthsOf(hard, row, (room * row.length) / PER_ROW));
+    }
+    const fits = runs.map((w, i) => {
+      let fit = 1;
+      while (fit > NARROWEST && needs(i, fit) > w + 0.5) fit -= 0.02;
+      return fit;
     });
     this.bars = [];
     this.rows = [];
-    for (let i = 0; i < need.length; i += PER_ROW) {
+    for (let i = 0; i < runs.length; i += PER_ROW) {
       const row = chart.bars.slice(i, i + PER_ROW);
-      const widths = share(need.slice(i, i + PER_ROW), (room * row.length) / PER_ROW);
       let x = LEFT;
       row.forEach((bar, j) => {
-        this.bars.push({ ...bar, row: this.rows.length, x, w: widths[j], run: widths[j] });
-        x += widths[j];
+        this.bars.push({ ...bar, row: this.rows.length, x, w: runs[i + j], run: runs[i + j], fit: fits[i + j] });
+        x += runs[i + j];
       });
       // (a bar's time runs on to the next bar's first beat; a row's last bar has the room for that inside it)
       this.bars.at(-1).w += PAD;

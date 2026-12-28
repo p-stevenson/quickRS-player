@@ -130,8 +130,9 @@ pub struct ChartView {
     /// mutes. The rows are as high as these need, at any level.
     pub strummed: Vec<(f64, f64)>,
     pub palm: bool,
-    /// When the part with every note has one: bars are as wide as those need, so nothing moves with the levels.
-    pub spacing: Vec<f64>,
+    /// Every note the part has at its highest levels: when, on which string, and how many characters its number is.
+    /// Bars are as wide as those need, so nothing moves with the levels.
+    pub spacing: Vec<(f64, i32, usize)>,
     /// Where each phrase starts and its top level; empty for a chart with one level.
     pub phrases: Vec<(f64, i32)>,
     /// Said beside the title (no audio found...).
@@ -339,7 +340,7 @@ impl ChartView {
                 })
                 .collect(),
             shapes: shapes(arr),
-            spacing: notes.iter().map(|n| n.t).collect(),
+            spacing: notes.iter().map(|n| (n.t, n.string, n.token.len())).collect(),
             phrases: Vec::new(),
             notes,
             warning: String::new(),

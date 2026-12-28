@@ -32,7 +32,7 @@ notation isn't here.
   Teacher's strip, or on a section's name on the tab, loops it. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
 - `ui/technique.js` draws how notes are played as signs on the tab, each with a tooltip, and fills the Technique
-  section: what the phrase or loop uses, with the one being played lit. `src/chart.rs` finds the strummed bars (at
+  section: what the phrase or loop uses, rhythm signs included, with the one being played lit. `src/chart.rs` finds the strummed bars (at
   least half of what's struck is two strings or more, or the chart calls them chords); those have their rhythm under
   them. Charts hold no note values: `qrs_formats::rhythm` works them out from when the notes come.
 - `src/tuner.rs` reads the guitar's pitch 20 times a second as quickRS's tuner does, only while the tuner is shown.

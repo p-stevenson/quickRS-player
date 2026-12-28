@@ -2,7 +2,7 @@
 // the session's (src/session.rs).
 import { ClockMap, SongClock } from "./clock.js";
 import { length, mainPart, remember, setSongs, showHome, startHome } from "./home.js";
-import { LEFT, Layout, SIZES, isStrummed, lastAtOrBefore, leadStart, nearest, squeeze } from "./layout.js";
+import { LEFT, Layout, SIZES, isStrummed, lastAtOrBefore, leadStart, nearest } from "./layout.js";
 import { keep, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
@@ -121,7 +121,7 @@ function fillBars() {
   const { size } = layout;
   const all = chart.notes;
   noteEls = new Array(all.length);
-  const digitFont = `650 ${size.digits}px ${getComputedStyle($("rows")).getPropertyValue("--tab-font")}`;
+  const digitFont = `650 ${layout.size.digits}px ${getComputedStyle($("rows")).getPropertyValue("--tab-font")}`;
   const widths = {};
   const digitsWide = (token) => (widths[token] ??= widthOf(token.replace(/\d/g, "0"), digitFont));
   const contents = barContents();
@@ -130,9 +130,8 @@ function fillBars() {
   // where every number goes and how wide it is, since a sign can reach for a note in another bar
   const x = all.map((n) => layout.xIn(layout.barAt(n.t), n.t));
   const wide = all.map((n) => digitsWide(n.token));
-  const fit = contents.map(({ notes }) => squeeze(notes.map((k) => ({ x: x[k], string: all[k].string, w: wide[k] }))));
   const half = [];
-  contents.forEach(({ notes }, i) => notes.forEach((k, j) => (half[k] = (wide[k] * fit[i][j]) / 2)));
+  contents.forEach(({ notes }, i) => notes.forEach((k) => (half[k] = (wide[k] * layout.bars[i].fit) / 2)));
   const near = neighbours(all);
   const runs = palmRuns(all);
   contents.forEach(({ chords, section, notes }, i) => {
@@ -151,9 +150,9 @@ function fillBars() {
           svg(word, "title", {}, `Loop ${section}, or stop`);
         }
       }
-      const drawn = notes.map((k, j) => {
-        const at = { x: x[k], y: digitY[all[k].string], "font-size": size.digits };
-        if (fit[i][j] < 1) Object.assign(at, { textLength: 2 * half[k], lengthAdjust: "spacingAndGlyphs" });
+      const drawn = notes.map((k) => {
+        const at = { x: x[k], y: digitY[all[k].string], "font-size": layout.size.digits };
+        if (bar.fit < 1) Object.assign(at, { textLength: 2 * half[k], lengthAdjust: "spacingAndGlyphs" });
         return [at, all[k]];
       });
       // (every gap in the strings before any number, so that none cuts into the number next to it)
@@ -189,22 +188,23 @@ function retab(tab) {
 function drawTab() {
   const width = $("tab").clientWidth;
   if (!chart || !width) return;
-  layout = new Layout(chart, width, SIZES[look.size]);
+  const family = getComputedStyle($("rows")).getPropertyValue("--tab-font");
+  layout = new Layout(chart, width, SIZES[look.size], widthOf("0", `650 100px ${family}`) / 100);
   const { top, bottom, size } = layout;
   // (a string's line fills the pixel under its y: its middle is half a pixel down)
-  const family = getComputedStyle($("rows")).getPropertyValue("--tab-font");
-  const names = chart.strings.map((s, i) => centred(s === s.toLowerCase() ? "x" : "E", 500, 12, family, layout.stringY(i) + 0.5));
-  const digits = chart.strings.map((_, i) => centred("1", 650, size.digits, family, layout.stringY(i) + 0.5));
+  const names = chart.strings.map((s, i) => centred(s === s.toLowerCase() ? "x" : "E", 500, size.digits, family, layout.stringY(i) + 0.5));
+  const digits = chart.strings.map((_, i) => centred("1", 650, layout.size.digits, family, layout.stringY(i) + 0.5));
   const rows = layout.rows.map((r) => {
     const s = svg(null, "svg", { width, height: r.h });
     for (let i = 0; i < chart.strings.length; i++) {
       const y = layout.stringY(i);
       svg(s, "line", { x1: LEFT, x2: r.right, y1: y + 0.5, y2: y + 0.5 });
-      svg(s, "text", { x: 5, y: names[i], class: "string" }, chart.strings[i]);
+      svg(s, "text", { x: 5, y: names[i], class: "string", "font-size": size.digits }, chart.strings[i]);
     }
     return s;
   });
   // (down over the bottom string's line, which is a pixel deep)
+  $("rows").style.setProperty("--says", `${Math.max(8, size.digits - 1)}px`);
   barEls = layout.bars.map((b, i) => {
     const s = rows[b.row];
     if (i === layout.rows[b.row].first) svg(s, "line", { x1: b.x, x2: b.x, y1: top, y2: bottom + 1, class: "bar" });
@@ -392,7 +392,7 @@ function showSide(t) {
     drawNeck();
   }
   if ($("technique").open) {
-    technique.show({ chart, layout, span: state.range ?? phraseHere(), looped: !!state.range, now: lit, playing: state.playing, bar: hereBar });
+    technique.show({ chart, layout, span: state.range ?? phraseHere(), looped: !!state.range, now: lit, t, playing: state.playing, bar: hereBar });
   }
 }
 
