@@ -21,6 +21,13 @@ pub const HOLD_LEAD: f64 = 0.03;
 /// far past it for the verdict.
 const HOLD_GRACE: f64 = 0.15;
 
+/// Seconds after a note that it's shown as missed unless a pluck that may be it is being read. The scorer itself waits
+/// for one up to `LATE`, which left the colours three notes behind in quick playing; a note played later than this
+/// turns from missed to late.
+const SHOW_MISS: f64 = 0.2;
+/// Seconds after a loop's turn that its last notes keep the marks of the pass before, to be seen at all.
+const LINGER: f64 = 0.8;
+
 /// Where the song went and what the page asked, in the order it happened (chart time; `wall` is the engine's clock, ns).
 pub enum Move {
     /// Another song or part.
@@ -120,6 +127,11 @@ pub struct Score {
     tail: Option<Tail>,
     /// `scorer` has other notes from this time on, which `other` gets once it has judged the pass before.
     behind: Option<(Arc<Arrangement>, f64)>,
+    /// Where it was last played from, and where the song is now (None: nothing is judged).
+    from: f64,
+    now: Option<f64>,
+    /// The latest turn's (start, end), until the song is `LINGER` past it.
+    turned: Option<(f64, f64)>,
     /// Notes just before the place jumped to: never played, so never missed.
     skipped: Vec<usize>,
     recent: Vec<Pluck>,
@@ -133,6 +145,16 @@ pub struct Score {
     /// Playing without a guitar input: judging starts afresh once there is one.
     deaf: bool,
     pub last_pass: Option<f64>,
+}
+
+fn mark(state: Option<Judgement>) -> u8 {
+    match state {
+        None => 0,
+        Some(Judgement::Hit) => 1,
+        Some(Judgement::Late) => 2,
+        Some(Judgement::Early) => 3,
+        Some(Judgement::Miss) => 4,
+    }
 }
 
 fn tally(s: &Scorer, range: Option<(f64, f64)>) -> Tally {
@@ -188,6 +210,9 @@ impl Score {
             other: Scorer::new(arr),
             tail: None,
             behind: None,
+            from: f64::NEG_INFINITY,
+            now: None,
+            turned: None,
             skipped: Vec::new(),
             recent: Vec::new(),
             fumbled: Vec::new(),
@@ -206,13 +231,34 @@ impl Score {
 
     /// Each group's mark, as the page is sent it.
     pub fn marks(&self) -> impl Iterator<Item = u8> + '_ {
-        self.scorer.groups.iter().map(|g| match g.state {
-            None => 0,
-            Some(Judgement::Hit) => 1,
-            Some(Judgement::Late) => 2,
-            Some(Judgement::Early) => 3,
-            Some(Judgement::Miss) => 4,
-        })
+        // (with other notes since the turn, the pass before's don't go with these)
+        let ends = self.turned.filter(|_| self.behind.is_none());
+        self.scorer
+            .groups
+            .iter()
+            .enumerate()
+            .map(move |(i, g)| match g.state {
+                None if self.passed_by(&self.scorer, g, 0.0) => 4,
+                None => match ends {
+                    Some((start, end))
+                        if g.t >= (end - LINGER).max((start + end) / 2.0) && g.t < end - HAIR =>
+                    {
+                        match &self.other.groups[i] {
+                            g if g.state.is_none() && self.passed_by(&self.other, g, end - start) => 4,
+                            g => mark(g.state),
+                        }
+                    }
+                    _ => 0,
+                },
+                state => mark(state),
+            })
+    }
+
+    /// Whether a note of `s` not judged yet can be shown as missed (see `SHOW_MISS`), with the song `on` past now.
+    fn passed_by(&self, s: &Scorer, g: &NoteGroup, on: f64) -> bool {
+        self.now.is_some_and(|now| g.t + SHOW_MISS < now + on)
+            && g.t >= self.from - HAIR
+            && !s.in_flight(g.t - EARLY)
     }
 
     pub fn tally(&self) -> Tally {
@@ -230,6 +276,8 @@ impl Score {
     /// Judge afresh from `t` on; the notes just before it won't be played.
     fn start_at(&mut self, t: f64) {
         self.scorer.reset_from(t);
+        self.from = t;
+        self.now = None;
         self.recent.clear();
         self.fumbled.clear();
         self.skipped = self
@@ -271,6 +319,7 @@ impl Score {
             carry,
         });
         self.start_at(start);
+        self.turned = Some((start, end));
         self.pass = true;
         self.whole = false;
     }
@@ -365,6 +414,7 @@ impl Score {
         if self.range != now.range {
             // (the pass going on isn't the new loop's; where it starts is told by the moves below)
             self.close_tail(&mut done);
+            self.turned = None;
             self.range = now.range;
             self.pass = false;
             self.last_pass = None;
@@ -376,6 +426,7 @@ impl Score {
                 Move::To { t, wall } => {
                     since = wall;
                     self.tail = None;
+                    self.turned = None;
                     self.catch_up();
                     if t < self.first() - 0.5 {
                         self.scorer.reset_from(f64::NEG_INFINITY);
@@ -422,6 +473,7 @@ impl Score {
         self.whole &= now.in_full;
         let Some(live) = &now.live else {
             self.deaf = true;
+            self.now = None;
             return done;
         };
         if std::mem::take(&mut self.deaf) {
@@ -467,6 +519,8 @@ impl Score {
         }
         self.scorer.update(now.t, Some(live), now.wall);
         self.unskip();
+        self.now = Some(now.t);
+        self.turned = self.turned.filter(|&(start, _)| now.t < start + LINGER);
         done
     }
 
@@ -613,7 +667,114 @@ mod tests {
         p.until(1.8);
         let t = p.score.tally();
         assert_eq!((t.hit, t.off, t.missed), (2, 0, 1), "{t:?}");
-        assert_eq!(p.score.marks().collect::<Vec<_>>(), [1, 1, 4, 0]);
+        assert_eq!(p.score.marks().collect::<Vec<_>>(), [1, 1, 4, 4]);
+    }
+
+    #[test]
+    fn a_note_left_out_shows_soon_and_one_played_late_still_counts() {
+        let mut p = Practice::new(&FOUR, (4.0, 6.0), &[(0.8, 3)]);
+        p.until(0.19);
+        assert_eq!(p.score.marks().next(), Some(0));
+        p.until(0.22);
+        assert_eq!(p.score.marks().next(), Some(4));
+        assert_eq!(p.score.tally().missed, 0); // (the score waits for it)
+        p.until(0.72);
+        assert_eq!(p.score.marks().nth(1), Some(4));
+        p.until(1.0);
+        assert_eq!(p.score.marks().nth(1), Some(2));
+    }
+
+    #[test]
+    fn a_loops_last_notes_show_after_the_turn() {
+        let notes = [(4.0, 0), (5.0, 5), (5.7, 3), (5.9, 7)];
+        let mut p = Practice::new(&notes, (4.0, 6.0), &[]);
+        p.until(1.95);
+        assert_eq!(p.score.marks().collect::<Vec<_>>(), [4, 4, 4, 0]);
+        p.until(2.12);
+        assert_eq!(p.score.marks().collect::<Vec<_>>(), [0, 0, 4, 4]);
+        // (judged, and until a little later)
+        p.until(2.7);
+        assert_eq!(p.score.marks().collect::<Vec<_>>(), [4, 0, 4, 4]);
+        p.until(2.85);
+        assert_eq!(p.score.marks().collect::<Vec<_>>(), [4, 0, 0, 0]);
+    }
+
+    /// A part of a song with nothing played: when each note shows as missed and when it's judged, and the notes
+    /// that never are. `SONG`: the file; `PART`: such as rhythm2; `CHARTS_DATA`: a data folder with the keys.
+    #[test]
+    #[ignore = "needs a song"]
+    fn a_part_with_nothing_played() {
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} isn't set"));
+        let keys = crate::session::load_keys(&qrs_library::paths::DataDir::at(var("CHARTS_DATA").into()));
+        let mut pkg = qrs_formats::Package::open(std::path::Path::new(&var("SONG")), &keys, None).unwrap();
+        let (arr, _) = pkg.load_ladder(Some(&var("PART")), 1.0).unwrap();
+        let mut s = Score::new(&arr, String::new(), "Lead".into());
+        let mut v = crate::chart::ChartView::new(&arr, "", "", "", 0.0);
+        v.link(&s.times());
+        let times = s.times();
+        let end = times.last().unwrap() + 1.0;
+        let mut tape = Tape {
+            x: vec![0.0; ((end + 1.0) * RATE as f64) as usize],
+            now: 0,
+        };
+        let (mut shown, mut judged) = (vec![f64::NAN; times.len()], vec![f64::NAN; times.len()]);
+        let mut moves = vec![Move::To { t: 0.0, wall: 0 }];
+        for k in 0..(end / 0.008) as usize {
+            let t = k as f64 * 0.008;
+            tape.now = (t * RATE as f64) as usize;
+            let now = Now {
+                t,
+                playing: true,
+                in_full: true,
+                range: None,
+                live: Some(Live {
+                    source: &tape,
+                    level: 0.0,
+                    latency: -0.041,
+                }),
+                wall: t,
+            };
+            s.step(&std::mem::take(&mut moves), &[], &now);
+            for (i, m) in s.marks().enumerate() {
+                if m == 4 && shown[i].is_nan() {
+                    shown[i] = t - times[i];
+                }
+                if s.groups()[i].state.is_some() && judged[i].is_nan() {
+                    judged[i] = t - times[i];
+                }
+            }
+        }
+        let behind = |after: &[f64]| {
+            let n = times
+                .iter()
+                .zip(after)
+                .map(|(t, a)| times.iter().filter(|&u| u > t && *u <= t + a).count());
+            let n: Vec<usize> = n.collect();
+            (
+                n.iter().sum::<usize>() as f64 / n.len() as f64,
+                n.iter().max().copied(),
+            )
+        };
+        let most = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
+        let never = |v: &[f64]| v.iter().filter(|a| a.is_nan()).count();
+        println!(
+            "{} notes drawn, {} struck together or alone",
+            v.notes.len(),
+            times.len()
+        );
+        for (what, a) in [("shown", &shown), ("judged", &judged)] {
+            println!(
+                "{what}: {:.3} s after at most; (mean, most) notes behind {:?}; never {}",
+                most(a),
+                behind(a),
+                never(a)
+            );
+        }
+        let left: Vec<_> = v.notes.iter().filter(|n| n.group.is_none()).collect();
+        println!("{} drawn notes nothing judges:", left.len());
+        for n in &left {
+            println!("  {:.3} s, string {}, {} {:?}", n.t, n.string, n.token, n.tech);
+        }
     }
 
     #[test]

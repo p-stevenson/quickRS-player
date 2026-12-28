@@ -230,7 +230,7 @@ pub struct Session {
     display_offset: Mutex<f64>,
 }
 
-fn load_keys(data: &DataDir) -> Keys {
+pub fn load_keys(data: &DataDir) -> Keys {
     let file = qrs_formats::keys::files_in(&data.root)
         .into_iter()
         .find(|p| p.is_file());
