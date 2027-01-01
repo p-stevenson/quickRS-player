@@ -15,7 +15,8 @@ Start in 3 steps
   2. Double-click quickrs.exe (Windows may show it as just "quickrs"). Windows may say "Windows protected your PC":
      click "More info", then "Run anyway". It says that because quickRS isn't signed with a paid certificate,
      not because anything is wrong with it. Windows remembers your choice.
-  3. The first-time setup opens, three pages:
+  3. The first-time setup opens, four pages:
+       - Your sound: your guitar's input, its channel, and where you hear it.
        - Your songs: the folders quickRS reads (RS's dlc folder in Steam is usually found already) and RS's keys
          (press "Find my keys" if songs need them). You can also convert the songs to feedpaks there later: that
          needs the keys once, then they play without them.

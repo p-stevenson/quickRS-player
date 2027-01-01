@@ -1,8 +1,9 @@
-# Building quickRS on a Mac
+# Building the older app on a Mac
 
-quickRS is open source (MIT). The source is at <https://github.com/arpan2711/quickRS-player>; each release page
-also has it as *Source code (zip / tar.gz)*. This builds the same app as the release: a universal `quickRS.app`
-for Apple silicon and Intel, macOS 11 or later.
+This builds [the older app](OLDER-APP.md), 0.6.0: a universal `quickRS.app` for Apple silicon and Intel, macOS 11 or
+later. The main app in `app` hasn't been built or tried on a Mac.
+
+These are the original author's steps. They haven't been tried on a Mac since this fork changed the code.
 
 ## What you need (once)
 
@@ -18,7 +19,7 @@ installs rustfmt and clippy. Nothing from Homebrew is required.
 ## Get the source
 
 ```sh
-git clone https://github.com/arpan2711/quickRS-player.git
+git clone https://github.com/p-stevenson/quickRS-player.git
 cd quickRS-player
 ```
 
@@ -28,7 +29,7 @@ cd quickRS-player
 export LIBCLANG_PATH="$(xcode-select -p)/usr/lib"    # bindgen (the time stretcher's C++ binding) needs libclang
 # with full Xcode it's in the toolchain instead:
 #   export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-cargo test --workspace                                # about 1,200 tests; a few minutes the first time
+cargo test --workspace                                # over 900 tests; a few minutes the first time
 cargo run --release -p qrs-app                        # starts quickRS
 ```
 
@@ -55,8 +56,8 @@ It takes about 4 minutes on an M-series MacBook Air after the first build. `MACO
 (default `11.0`) sets the oldest macOS supported.
 
 The app is signed ad hoc (`codesign -s -`): fine on the Mac that built it. A copy downloaded from elsewhere is
-quarantined, so its first open goes through System Settings > Privacy & Security > *Open Anyway* (see
-[INSTALL](INSTALL.md#macos)). Notarizing needs a paid Apple developer account and isn't done.
+quarantined, so its first open goes through System Settings > Privacy & Security > *Open Anyway*.
+Notarizing needs a paid Apple developer account and isn't done.
 
 ## Install your build
 
@@ -77,8 +78,8 @@ welcome and guitar setup again.
 
 ## Automatic builds
 
-`.github/workflows/release-mac.yml` does the same on GitHub's macOS runner: for a pushed `v*` tag it runs the
-tests, `tools/mac/bundle.sh`, and attaches the zip and dmg to that tag's release, adding their lines to the
+`.github/workflows/release-mac.yml` does the same on GitHub's macOS runner, in the original repository only (it's
+switched off in this fork): for a pushed `v*` tag it runs the tests, `tools/mac/bundle.sh`, and attaches the zip and dmg to that tag's release, adding their lines to the
 release's `SHA256SUMS.txt`.
 
 ## Troubleshooting

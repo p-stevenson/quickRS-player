@@ -1,5 +1,8 @@
 # Assets
 
+These are the older app's (`crates/qrs-app`) and the shared crates'. The main app has its own fonts and icons, in
+`app/ui/fonts` ([licences](../app/ui/fonts/LICENSES.txt)) and `app/icons`.
+
 | Folder | From | Licence |
 |---|---|---|
 | `fonts/` | Manrope (bundled by the Python app) | SIL OFL, `fonts/OFL.txt` |
