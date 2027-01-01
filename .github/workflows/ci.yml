@@ -67,6 +67,10 @@ jobs:
           key: asio-sdk-v1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: |
+            .
+            app
 
       - name: Format
         run: cargo fmt --all --check
@@ -85,3 +89,21 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --no-fail-fast
+
+      # the app (its own workspace: see app/README.md)
+      - name: App format
+        working-directory: app
+        run: cargo fmt --all --check
+
+      - name: App clippy
+        working-directory: app
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: App test
+        working-directory: app
+        run: cargo test --no-fail-fast
+
+      - name: App page test
+        working-directory: app
+        shell: bash
+        run: node --test tests/*.mjs

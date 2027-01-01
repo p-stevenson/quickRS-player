@@ -419,7 +419,7 @@ impl Session {
         )
     }
 
-    /// The song's cover as a JPEG or PNG file's bytes, kept in this prototype's own cache.
+    /// The song's cover as a JPEG or PNG file's bytes, kept in quickRS's own cache.
     pub fn art(&self, path: &str, song_key: &str) -> Option<Vec<u8>> {
         let list = self.library.snapshot();
         let e = list.iter().find(|e| e.path == path && e.song_key == song_key)?;
@@ -777,7 +777,7 @@ impl Session {
         }
     }
 
-    /// Pick devices by their place in the list (None: no input, no sound), kept in this prototype's own config.json.
+    /// Pick devices by their place in the list (None: no input, no sound), kept in quickRS's own config.json.
     pub fn set_audio(&self, input: Option<usize>, output: Option<usize>) -> Result<(), String> {
         let devices = self.audio.devices();
         let mut prefs = self.audio.prefs();
@@ -1325,7 +1325,7 @@ impl Session {
         ));
     }
 
-    /// The part's best whole run, in this prototype's own userdata.json.
+    /// The part's best whole run, in quickRS's own userdata.json.
     fn best(&self, score: &Score) -> Option<f64> {
         if score.song.is_empty() {
             return None;

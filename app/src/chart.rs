@@ -152,7 +152,7 @@ fn token(capo: i32, n: &Note, tech: Techs) -> String {
     let mut m = Note::new(n.time, n.string, from_capo(capo, n.fret));
     for t in [Techs::FRET_HAND_MUTE, Techs::HARMONIC] {
         if tech.has(t) {
-            m.techniques = m.techniques | t;
+            m.techniques |= t;
         }
     }
     note_token(&m)

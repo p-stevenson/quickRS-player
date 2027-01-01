@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "quickRS web UI prototype",
-  "version": "0.1.0",
-  "identifier": "com.quickrs.webui-prototype",
+  "productName": "quickRS",
+  "version": "0.7.0",
+  "identifier": "com.quickrs.app",
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,

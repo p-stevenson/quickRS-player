@@ -1,9 +1,11 @@
-# Web UI prototype
+# quickRS, the app
 
-A small separate app that tries a web UI (Tauri: WebView2 on Windows) on quickRS's own audio engine. The app itself
-is untouched, and this is its own Cargo workspace so the app's build and checks don't carry Tauri.
+The main quickRS app: a web UI (Tauri: WebView2 on Windows) on the audio engine, detector and library in `../crates`.
+It's its own Cargo workspace, so the other crates' build and checks don't carry Tauri. The app before it, drawn with
+egui, is `../crates/qrs-app`: kept until what it still has alone is brought across (standard notation, PDF export, ear
+mode, the note widget, the converter, and the setup, calibration and song folder screens).
 
-It answers one question: does a play head drawn by a web page stay in step with the engine, smoothly? It opens a
+It opens a
 song and shows its tab, four bars to a row, with play, seek, loop and slow-down. It has the new look (colour presets, tab fonts and sizes
 under View), Home with the song list, and a panel each side of the tab: chord shapes, the neck, techniques and a strobe tuner on the left (N),
 the score and Teacher on the right (B). A window under 1200 pixels wide shows one of them at a time. What
@@ -20,13 +22,13 @@ notation isn't here.
   late if it's played by 0.35 s, when it's judged. Notes the chart flags to be ignored aren't judged,
   and get no colour (a slide's start takes its end's); note by note waits for them like any other. Nothing is judged without a guitar input. Each pass, pause and song
   end is a line in the log, with how early or late the notes were. The best whole run at full speed is kept per part,
-  in this prototype's own `userdata.json`.
+  in its own `userdata.json`.
 - At another speed, the song plays on as it was until enough of the new version is made (`StretchJob::start_span`). The
   speed a loop's goal leads to next is made ahead, during the pass that may reach it.
 - Note by note (W): the guitar's thread stops the song just before each note still to be played, and starts it again
   once the detector hears it, or on Skip (Enter). Such a run is never kept as a best.
-- `src/teacher.rs` is Teacher: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in this
-  prototype's own `progress.json`. New levels show from a phrase at least two seconds ahead, or when the song jumps
+- `src/teacher.rs` is Teacher: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in its
+  own `progress.json`. New levels show from a phrase at least two seconds ahead, or when the song jumps
   or a loop turns. The goal is one for loops and phrases: in a loop, passes of so many percent, so many
   in a row, then more notes until every one shows, 5% faster up to a top speed, and the next part (those that are on);
   five passes below it in a row take the last step back, never below the speed you set. A phrase played straight
@@ -58,12 +60,22 @@ notation isn't here.
 
 ## Running it
 
+    cd app
     cargo run --release
 
-Its data is in `quickRS Data` beside the program, or in `QUICKRS_DATA`. It never uses the installed quickRS's folder.
-A `config.json` and `keys.json` copied there from quickRS bring its song folders, devices and keys. The guitar is
+The program is `target/release/quickRS(.exe)`.
+
+Its data is in `quickRS Data` beside the program, or in `QUICKRS_DATA`. It never uses the older app's folder
+(`%APPDATA%\quickRS\data`). A `userdata.json`, `config.json` and `keys.json` copied there from it bring its favourites,
+playlists, scores, song folders, devices and keys. The guitar is
 never sent to the output.
 
 `--selftest 30` plays the timing test by itself for 30 seconds (loop, slow-down, seek) and exits with 0 if it worked.
 
 Tests: `cargo test` and `node --test "tests/*.mjs"`.
+
+## LICENSING
+
+quickRS's own code is MIT (`../LICENSE`). Fret Food, in `ui/fretfood`, is AGPL-3.0-or-later (`ui/fretfood/LICENSE`) and
+is built into the program. So the program as a whole is passed on under the AGPL's terms, with its source. Leave that
+folder, `ui/food.js` and the Fret Food button out, and the rest is MIT alone.

@@ -183,7 +183,7 @@ fn selftest_done(s: S, app: tauri::AppHandle, problem: Option<String>) {
     app.exit(if ok { 0 } else { 1 });
 }
 
-/// Its own data folder, always: `QUICKRS_DATA`, else "quickRS Data" beside the program. Never the installed
+/// Its own data folder, always: `QUICKRS_DATA`, else "quickRS Data" beside the program. Never the original
 /// quickRS's (`DataDir::locate` falls back to that one).
 fn data_dir() -> DataDir {
     let root = std::env::var_os("QUICKRS_DATA")
@@ -237,7 +237,7 @@ fn main() {
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("quickRS web UI prototype")
+                .title("quickRS")
                 .inner_size(1600.0, 960.0)
                 .min_inner_size(720.0, 480.0)
                 .data_directory(web_data)
