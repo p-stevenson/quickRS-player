@@ -62,6 +62,11 @@ fn open_song(s: S, path: String, song_key: String, part: String) -> Result<chart
 }
 
 #[tauri::command(async)]
+fn resume(s: S, left: session::Left) {
+    s.resume(left);
+}
+
+#[tauri::command(async)]
 fn toggle_play(s: S) {
     s.toggle();
 }
@@ -201,6 +206,7 @@ fn main() {
             songs,
             art,
             open_song,
+            resume,
             toggle_play,
             seek,
             set_loop,

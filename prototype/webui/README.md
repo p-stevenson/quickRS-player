@@ -49,6 +49,8 @@ notation isn't here.
   `home.js`, `side.js` (shapes and neck), `score.js`
   (the notes' colours and the score), `teacher.js`, `look.js` `teacher.js`, `tuner.js`, `look.js`, `layout.js`, `themes.css` and `style.css`.
   What you choose under View and what you played last are kept in the web view's own storage, in the data folder.
+- It starts on the song you had last, paused as you left it: part, place, loop, speed and note by note (`keepPlace` and
+  `takeUp` in `app.js`). With none, or when that one can't be opened, it starts on Home.
 
 ## Running it
 

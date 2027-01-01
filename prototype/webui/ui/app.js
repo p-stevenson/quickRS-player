@@ -3,7 +3,7 @@
 import { ClockMap, SongClock } from "./clock.js";
 import { length, mainPart, remember, setSongs, showHome, startHome } from "./home.js";
 import { LEFT, Layout, SIZES, isStrummed, lastAtOrBefore, leadStart, nearest } from "./layout.js";
-import { keep, look, lookMenu, showLook } from "./look.js";
+import { keep, kept, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
 import { TechniquePanel, draw, neighbours, palmRuns, rhythm, signs, tip } from "./technique.js";
@@ -480,7 +480,7 @@ function drawStrip() {
 const within = (s, t) => Math.min(1, Math.max(0, (t - s.from) / (s.to - s.from)));
 
 /** The slow parts of the page, a few times a second. */
-let kept = 0;
+let keptAt = 0;
 function showPlace() {
   if (!layout || !song.base) return;
   const t = here();
@@ -499,7 +499,7 @@ function showPlace() {
     speed: Math.round(state.speed * 100),
     byNote: state.by_note,
   });
-  if (kept === 0 || (state.playing && performance.now() - kept > 5000)) keepPlace();
+  if (!state.playing || performance.now() - keptAt > 5000) keepPlace();
 }
 
 /** The phrase being played, or its section where the part has no phrases: [start, end]. */
@@ -552,10 +552,21 @@ function replayBar() {
   if (!running()) toggle();
 }
 
-/** Where you are in the song, for Home's Carry on. */
+/** How you have the song now, when that has changed: for the next start, and for Home's Carry on. */
+let settled = false; // the song is open, and where it was asked to be
+let asKept = null; // as last kept; null: just taken up again, which isn't a change
 function keepPlace() {
-  kept = performance.now();
-  if (current && chart) remember(current.row, current.part, Math.max(0, songPlace()));
+  keptAt = performance.now();
+  if (!settled) return;
+  const t = Math.round(Math.max(0, songPlace()) * 100) / 100;
+  const { range, speed, start, by_note } = state;
+  const left = { part: current.part, t, range, speed, start, by_note: !!by_note };
+  const now = JSON.stringify(left);
+  if (asKept !== null && now !== asKept) {
+    keep("last", { row: current.row, left });
+    remember(current.row, current.part, t);
+  }
+  asKept = now;
 }
 
 function showState() {
@@ -579,7 +590,6 @@ function heard(u) {
   const ranged = JSON.stringify(u.range) !== JSON.stringify(state.range);
   const changed = ranged || ["playing", "buffering", "speed", "by_note", "waiting"].some((k) => u[k] !== state[k]);
   song.update(u);
-  if (state.playing && !u.playing) kept = 0; // (its place is kept at the next look)
   state = u;
   if (ranged) {
     drawRange();
@@ -661,7 +671,9 @@ function goHome() {
 }
 
 let opening = 0;
-async function openSong(row, part = mainPart(row), t = 0) {
+let opened = Promise.resolve(); // the session opens one song at a time, so the last one asked for is the one it has
+/** `left`: take it up as it was left (see keepPlace), instead of from `t`. */
+async function openSong(row, part = mainPart(row), t = 0, left = null) {
   if (chart && current?.row.path === row.path && current.row.song_key === row.song_key && current.part === part) {
     showView("song");
     go(t);
@@ -670,6 +682,7 @@ async function openSong(row, part = mainPart(row), t = 0) {
   const mine = ++opening;
   const playing = running();
   chart = layout = null;
+  settled = false;
   held = null;
   $("skip").disabled = true;
   current = { row, part };
@@ -700,7 +713,9 @@ async function openSong(row, part = mainPart(row), t = 0) {
   let c;
   try {
     if (playing) await ask("toggle_play");
-    c = await ask("open_song", { path: row.path, songKey: row.song_key, part });
+    const turn = opened.then(() => mine === opening && ask("open_song", { path: row.path, songKey: row.song_key, part }));
+    opened = turn.catch(() => {});
+    c = await turn;
   } catch (e) {
     if (mine === opening) {
       current = null;
@@ -723,7 +738,25 @@ async function openSong(row, part = mainPart(row), t = 0) {
   drawTab();
   drawStrip();
   showState();
-  if (t > 0) go(t);
+  if (left) {
+    handsOff = 0;
+    headRow = -1;
+    // (left at its very end: from the start)
+    const at = !left.range && left.t > c.length - 1 ? 0 : left.t;
+    await ask("resume", { left: { ...left, t: at } });
+  } else if (t > 0) go(t);
+  if (mine !== opening) return;
+  asKept = left ? null : "";
+  settled = true;
+}
+
+/** The song you had last, as you left it. Home when it can't be opened any more. */
+async function takeUp({ row, left }) {
+  try {
+    await openSong(row, left.part, 0, left);
+  } catch (e) {
+    say(`“${row.title}” couldn't be opened: ${e}`);
+  }
 }
 
 async function showAudio() {
@@ -1017,6 +1050,9 @@ document.addEventListener("click", (e) => e.target.closest("button, summary, inp
 startHome((row, part, t) => void openSong(row, part, t).catch(() => {}));
 lookMenu($, drawTab);
 
+const last = kept("last", {});
+if (last.row) showView("song");
+
 let width = 0;
 new ResizeObserver(() => {
   if ($("tab").clientWidth === width) return;
@@ -1120,8 +1156,9 @@ async function start() {
   lead = $("lead").value = await invoke("lead_in");
   $("picture").value = await invoke("picture");
   showPicture(Number($("picture").value));
-  await loadSongs();
   const seconds = await invoke("selftest_seconds");
+  if (last.row && seconds === null) void takeUp(last);
+  await loadSongs();
   if (seconds !== null) {
     const problem = await selftest(seconds).then(() => null, (e) => String(e));
     await invoke("selftest_done", { problem });

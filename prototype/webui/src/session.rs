@@ -167,6 +167,16 @@ pub struct AudioView {
     pub log: String,
 }
 
+/// How a song was left, kept by the page: where, its loop, the speed it was at and the one set by hand.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Left {
+    pub t: f64,
+    pub range: Option<(f64, f64)>,
+    pub speed: f64,
+    pub start: f64,
+    pub by_note: bool,
+}
+
 /// The note the song is waiting at.
 #[derive(Clone, Copy)]
 struct Waiting {
@@ -541,6 +551,20 @@ impl Session {
         p.prev = None;
         self.go_to_loop(&mut p);
         self.back_to_start(&mut p);
+    }
+
+    /// The song just opened, as it was left: paused there, with its loop and speeds. Unlike a loop being set or a jump
+    /// then a speed, none of it moves the others.
+    pub fn resume(&self, left: Left) {
+        let speed = |v: f64| if v.is_finite() { v.clamp(0.25, 1.5) } else { 1.0 };
+        let mut p = self.play.lock();
+        p.range = left
+            .range
+            .filter(|(a, b)| a.is_finite() && b.is_finite() && b - a > 0.2);
+        p.by_note = left.by_note;
+        p.start = speed(left.start);
+        self.jump_to(&mut p, if left.t.is_finite() { left.t } else { 0.0 });
+        self.restretch(&mut p, speed(left.speed));
     }
 
     /// Another loop or none: at the speed the player set, if a goal had changed it.
@@ -1394,6 +1418,37 @@ mod tests {
         until("two turns", || s.play.lock().jump >= jumps + 2);
         let t = s.engine.position();
         assert!((2.4..4.6).contains(&t), "at {t}");
+        s.engine.pause();
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_song_is_taken_up_as_it_was_left() {
+        let (s, root) = session("resume");
+        let left = Left {
+            t: 11.0,
+            range: Some((10.0, 14.0)),
+            speed: 0.8,
+            start: 0.7,
+            by_note: false,
+        };
+        s.resume(left);
+        std::thread::sleep(Duration::from_millis(100));
+        {
+            let p = s.play.lock();
+            assert_eq!((p.range, p.start, p.target()), (left.range, 0.7, 0.8));
+        }
+        assert!(!s.engine.playing());
+        assert!(
+            (s.engine.position() - 11.0).abs() < 0.01,
+            "at {}",
+            s.engine.position()
+        );
+        // playing goes on from there, not from the loop's start
+        s.toggle();
+        until("it plays", || s.engine.position() > 11.05);
+        assert!(s.engine.position() < 12.0);
         s.engine.pause();
         drop(s);
         let _ = std::fs::remove_dir_all(root);
