@@ -1,0 +1,69 @@
+# Builds the app's Windows zip (app/packaging/package.ps1) and puts it in a DRAFT release, which only the repo's owner
+# sees. It's tried on a real PC first, then published by hand on GitHub's Releases page; that makes the tag too.
+name: release-app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-t1b4z0]  # TEMPORARY: the first release
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.repository == 'p-stevenson/quickRS-player'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write  # the draft release
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Rust (the repo's pinned toolchain)
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+
+      # (as in ci.yml, which says why)
+      - name: libclang for bindgen
+        shell: bash
+        run: |
+          echo "BINDGEN_EXTRA_CLANG_ARGS=-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" >> "$GITHUB_ENV"
+          for d in "C:/Program Files/Microsoft Visual Studio"/*/*/VC/Tools/Llvm/x64/bin "C:/Program Files/LLVM/bin" "$LLVM_PATH/bin"; do
+            if [ -f "$d/libclang.dll" ]; then echo "LIBCLANG_PATH=$d" >> "$GITHUB_ENV"; echo "libclang: $d"; exit 0; fi
+          done
+          echo "no libclang.dll on the runner" >&2; exit 1
+
+      - name: Build the zip
+        shell: pwsh
+        run: ./app/packaging/package.ps1
+
+      # the programs start here at all (no sound device, no screen to look at)
+      - name: Try it
+        shell: pwsh
+        run: |
+          ./dist/app/quickRS/quickrs-cli.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'quickrs-cli does not start' }
+          $env:QUICKRS_DATA = Join-Path $env:RUNNER_TEMP 'data'
+          $p = Start-Process ./dist/app/quickRS/quickRS.exe -ArgumentList '--selftest', '12' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'the self-test did not end' }
+          Get-ChildItem -Recurse -File $env:QUICKRS_DATA | Select-Object -First 20 FullName, Length
+          if ($p.ExitCode -ne 0) { throw "quickRS ended with $($p.ExitCode)" }
+
+      - name: Draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(jq -r .version app/tauri.conf.json)
+          if gh release view "v$v" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false; then
+            echo "v$v is published already: raise the version first" >&2; exit 1
+          fi
+          gh release create "v$v" --draft --target "$GITHUB_SHA" --title "quickRS $v" \
+            --notes-file app/packaging/NOTES.md dist/app/*.zip dist/app/*.sha256

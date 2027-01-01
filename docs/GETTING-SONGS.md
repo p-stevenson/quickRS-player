@@ -24,7 +24,13 @@ screens for both, if you'd rather click.
 
 ### Before you start
 
-Close quickRS, then build the command-line tool from the repository's folder:
+Close quickRS first.
+
+If you downloaded it, `quickrs-cli.exe` is in its folder: open PowerShell
+there, and leave `.\target\release\` as `.\` in the commands below. To find
+your keys you can double-click `Find my keys.cmd` instead.
+
+Otherwise build the tool from the repository's folder:
 
 ```
 cargo build --release -p qrs-cli

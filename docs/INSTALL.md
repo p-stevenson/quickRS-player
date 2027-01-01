@@ -1,9 +1,10 @@
 Installing quickRS
 ------------------
-There's no download: you build quickRS from the source. The downloads on the
+Download it, or build it from the source. The downloads on the
 [original project's](https://github.com/arpan2711/quickRS-player) release page
 are the original app, not this one.
 
+* [Downloading it](#downloading-it)
 * [Building it](#building-it)
 * [Give it a folder](#give-it-a-folder)
 * [The first start](#the-first-start)
@@ -12,6 +13,18 @@ are the original app, not this one.
 * [Backups](#backups)
 * [Bringing your data from the older app](#bringing-your-data-from-the-older-app)
 * [Uninstalling](#uninstalling)
+
+
+### Downloading it
+
+Get the newest `quickRS-...-windows-x64.zip` from
+[releases](https://github.com/p-stevenson/quickRS-player/releases) and extract
+all of it to a folder you can write to. Windows may say "Windows protected your
+PC", because quickRS isn't signed: click *More info*, then *Run anyway*.
+
+Beside `quickRS.exe` are `quickrs-cli.exe`, the command-line tool the guides
+mention, and `Find my keys.cmd`, which runs its search for
+[the keys](GETTING-SONGS.md#the-keys) with a double-click.
 
 
 ### Building it
@@ -63,8 +76,8 @@ songs. It's a quick way to check that you hear something.
 
 ### Updating
 
-There's no updater. Close quickRS, pull the new source, build again, and
-replace `quickRS.exe` in its folder. Leave `quickRS Data` where it is.
+There's no updater. Close quickRS, download the new zip or build the new source,
+and replace the programs in quickRS's folder. Leave `quickRS Data` where it is.
 
 
 ### Your data
