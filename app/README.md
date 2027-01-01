@@ -72,6 +72,12 @@ to the output.
 
 Tests: `cargo test` and `node --test "tests/*.mjs"`.
 
+## Making a release
+
+Raise the version in `Cargo.toml` and `tauri.conf.json`, edit `packaging/NOTES.md`, then run the `release-app` workflow
+on GitHub. It builds the zip with every licence in it (`packaging/package.ps1`, which also runs on a PC) and puts it in a
+draft release. Try that zip on a real PC, then publish the draft.
+
 ## Licensing
 
 quickRS's own code is MIT (`../LICENSE`). Fret Food, in `ui/fretfood`, is AGPL-3.0-or-later (`ui/fretfood/LICENSE`) and

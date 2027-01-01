@@ -30,11 +30,13 @@ Windows only for now. You need RS 2014 songs or feedpak files of your own, and
 an audio interface, Real Tone Cable or a microphone. quickRS comes with no
 songs and no keys.
 
-1. **Build it.** [CONTRIBUTING](CONTRIBUTING.md#what-to-install) lists what to
-   install. Then run `cd app`, and `cargo build --release`. Or download
-   prebuilt from [releases](https://github.com/p-stevenson/quickRS-player/releases).
-2. Copy `app\target\release\quickRS.exe` to a new folder and start it there. It
-   keeps its data beside itself. ([Why](docs/INSTALL.md#give-it-a-folder))
+1. **Get it.** Download the zip from
+   [releases](https://github.com/p-stevenson/quickRS-player/releases), or build
+   it: [CONTRIBUTING](CONTRIBUTING.md#what-to-install) lists what to install,
+   then run `cd app`, and `cargo build --release`.
+2. Extract the zip to a new folder, or copy `app\target\release\quickRS.exe`
+   to one, and start it there. It keeps its data beside itself.
+   ([Why](docs/INSTALL.md#give-it-a-folder))
 3. **Give it the keys** to your RS songs, once:
    [The keys](docs/GETTING-SONGS.md#the-keys).
 4. **Pick your sound.** Under *Sound* at the top, pick the output, your
