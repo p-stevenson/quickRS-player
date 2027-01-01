@@ -96,7 +96,7 @@ impl From<&Piece> for Value {
     }
 }
 
-/// The part with other levels (`teacher`): what replaces the `ChartView`'s own.
+/// The part with other levels (`tutor`): what replaces the `ChartView`'s own.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Retabbed {
     pub id: u64,
@@ -417,7 +417,7 @@ pub fn test_song() -> Arrangement {
     a
 }
 
-/// Levels for the test song, to try Teacher on: phrases of eight bars, with each bar's first beat, then its first
+/// Levels for the test song, to try Tutor on: phrases of eight bars, with each bar's first beat, then its first
 /// and third, then all four.
 pub fn test_ladder(arr: &Arrangement) -> Ladder {
     let phrases = arr.sections.iter().map(|s| {

@@ -7,8 +7,8 @@ mod guitar;
 mod session;
 mod steady;
 mod strum;
-mod teacher;
 mod tuner;
+mod tutor;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -102,7 +102,7 @@ fn skip_note(s: S) {
 }
 
 #[tauri::command(async)]
-fn teach(s: S, ask: teacher::Ask) {
+fn teach(s: S, ask: tutor::Ask) {
     s.teach(ask);
 }
 

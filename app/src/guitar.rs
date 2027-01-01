@@ -8,7 +8,7 @@ use qrs_analysis::{Held, Judgement, Pluck, Scorer};
 use qrs_formats::{Arrangement, Techs};
 use serde::Serialize;
 
-use crate::teacher::{Ask, Teacher};
+use crate::tutor::{Ask, Tutor};
 
 /// Seconds (of the song) after a turn that a pluck just before it is left to the loop's last notes; then, if none of
 /// them took it, it's the loop's first note played a little early.
@@ -31,7 +31,7 @@ const LINGER: f64 = 0.8;
 /// Where the song went and what the page asked, in the order it happened (chart time; `wall` is the engine's clock, ns).
 pub enum Move {
     /// Another song or part.
-    Open(Box<Score>, Box<Teacher>),
+    Open(Box<Score>, Box<Tutor>),
     To {
         t: f64,
         wall: u64,

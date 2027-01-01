@@ -101,7 +101,7 @@ with 0 if it worked.
 * `config.json`, `userdata.json` and `progress.json` keep their shapes: both apps read them, and people's settings,
   favourites and scores carry over.
 * If you change what the app does or move a feature into it, change the page in `docs/` that describes it, and the
-  "Not in the main app yet" list in the [README](README.md).
+  list of features still to come back in the [README](README.md).
 
 Comments in the code with codes such as `P54.13` or `D424` point to the original author's own planning notes, which
 aren't in this repository.

@@ -74,10 +74,10 @@ Use *Play head timing* under *Sound*, with the timing test:
 
 ### A song has notes missing
 
-That's the song's level, not a fault. Press `+` in Teacher's *Difficulty* step
+That's the song's level, not a fault. Press `+` in Tutor's *Difficulty* step
 until it stops, and the phrase has every note. The heading says how much of the
 whole song you have ("Song 100%"). Switch *Difficulty* off to stop levels
-changing as you play. See [Teacher](PLAYING.md#teacher).
+changing as you play. See [Tutor](PLAYING.md#tutor).
 
 
 ### Some notes never get a colour

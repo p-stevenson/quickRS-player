@@ -74,7 +74,7 @@ Everything is in `quickRS Data`, beside the program. To use another folder, set
 
 | File | What's in it |
 | --- | --- |
-| `config.json` | Sound devices, volume, timing, lead-in, Teacher's goal, song folders |
+| `config.json` | Sound devices, volume, timing, lead-in, Tutor's goal, song folders |
 | `userdata.json` | Your scores, and the favourites and playlists from the older app |
 | `progress.json` | Each phrase's level, per song |
 | `keys.json` | RS's keys, if you have them there |

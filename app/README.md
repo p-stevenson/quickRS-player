@@ -6,7 +6,7 @@ This page is about how it's built. How to use it is in [Playing](../docs/PLAYING
 
 It's its own Cargo workspace, so the other crates' build and checks don't carry Tauri. The app before it, drawn with
 egui, is `../crates/qrs-app`: [the older app](../docs/OLDER-APP.md), kept until what only it has is brought across.
-The [README](../README.md#two-apps-for-now) lists what that is.
+The [README](../README.md) lists what that is.
 
 ## How it works
 
@@ -23,13 +23,13 @@ The [README](../README.md#two-apps-for-now) lists what that is.
   speed a loop's goal leads to next is made ahead, during the pass that may reach it.
 - Note by note (W): the guitar's thread stops the song just before each note still to be played, and starts it again
   once the detector hears it, or on Skip (Enter). Such a run is never kept as a best.
-- `src/teacher.rs` is Teacher: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in its
+- `src/tutor.rs` is Tutor: a level per phrase, by quickRS's rules (`qrs_analysis::dyndiff`), kept in its
   own `progress.json`. New levels show from a phrase at least two seconds ahead, or when the song jumps
   or a loop turns. The goal is one for loops and phrases: in a loop, passes of so many percent, so many
   in a row, then more notes until every one shows, 5% faster up to a top speed, and the next part (those that are on);
   five passes below it in a row take the last step back, never below the speed you set. A phrase played straight
   through gets more notes from one such pass. Note by note, a pass counts the notes right first time. A click on a phrase in
-  Teacher's strip, or on a section's name on the tab, loops it. The tab is laid out for
+  Tutor's strip, or on a section's name on the tab, loops it. The tab is laid out for
   every note at any level, so only the notes change and nothing moves.
 - `ui/technique.js` draws how notes are played as signs on the tab, each with a tooltip, and fills the Technique
   section: what the phrase or loop uses, rhythm signs included, with the one being played lit. `src/chart.rs` finds the strummed bars (at
@@ -49,7 +49,7 @@ The [README](../README.md#two-apps-for-now) lists what that is.
 
 - The page is plain JavaScript modules, HTML and CSS with no build step: `app.js` (the song screen and commands),
   `home.js`, `side.js` (shapes and neck), `score.js`
-  (the notes' colours and the score), `teacher.js`, `technique.js`, `tuner.js`, `food.js`, `look.js` (the View menu),
+  (the notes' colours and the score), `tutor.js`, `technique.js`, `tuner.js`, `food.js`, `look.js` (the View menu),
   `layout.js` (where everything on the tab goes), `clock.js`, `themes.css` and `style.css`.
   What you choose under View and what you played last are kept in the web view's own storage, in the data folder.
 - It starts on the song you had last, paused as you left it: part, place, loop, speed and note by note (`keepPlace` and

@@ -1,4 +1,4 @@
-//! Teacher: how much of the chart you're given, phrase by phrase, by quickRS's own rules (`qrs_analysis::dyndiff`).
+//! Tutor: how much of the chart you're given, phrase by phrase, by quickRS's own rules (`qrs_analysis::dyndiff`).
 //! The player's goal decides what a pass leads to. In a loop: passes of so many percent, so many in a row, then
 //! more notes until every one shows, then faster up to the top speed, then the next part (those that are on).
 //! `MISSES` passes below the target in a row take the last step back. Playing straight through, a phrase is a pass by
@@ -71,7 +71,7 @@ pub struct Looping {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct TeacherView {
+pub struct TutorView {
     /// The song's level, 0..1; None for a chart with one level.
     pub level: Option<f64>,
     pub phrases: Vec<PhraseView>,
@@ -175,7 +175,7 @@ fn snap(v: f64) -> f64 {
     ((v / STEP).round() * STEP * 100.0).round() / 100.0
 }
 
-// -- the teacher ---------------------------------------------------------------------------------------------------
+// -- the tutor ---------------------------------------------------------------------------------------------------
 
 /// The tab with other levels from `seam` (chart time) on.
 pub struct Retab {
@@ -183,7 +183,7 @@ pub struct Retab {
     pub seam: f64,
 }
 
-pub struct Teacher {
+pub struct Tutor {
     /// No phrases for a chart with one level.
     ladder: Ladder,
     base: Arc<Arrangement>,
@@ -254,7 +254,7 @@ fn store(file: &(PathBuf, String), s: &Saved, level: f64) -> std::io::Result<()>
     write_atomic(&file.0, &Value::Object(all).to_string())
 }
 
-impl Teacher {
+impl Tutor {
     /// `base`: the part with every note. The levels are the ones kept in `file`, else every note (or as config.json's
     /// `dd_start` has it).
     pub fn new(
@@ -262,7 +262,7 @@ impl Teacher {
         ladder: Option<Ladder>,
         file: Option<(PathBuf, String)>,
         config: &Config,
-    ) -> Teacher {
+    ) -> Tutor {
         let ladder = ladder.unwrap_or_default();
         let mut dd = Dd::new(&ladder);
         let saved = file.as_ref().and_then(load);
@@ -277,7 +277,7 @@ impl Teacher {
         for i in 0..dd.phrases() {
             dd.lock(i, false);
         }
-        let mut teacher = Teacher {
+        let mut tutor = Tutor {
             shown: dd.levels(),
             kept: dd.save(),
             base: Arc::new(base),
@@ -297,8 +297,8 @@ impl Teacher {
             how: None,
             file,
         };
-        teacher.aim(Goal::kept(config));
-        teacher
+        tutor.aim(Goal::kept(config));
+        tutor
     }
 
     /// Takes the goal, for loops and phrases alike.
@@ -346,9 +346,9 @@ impl Teacher {
     }
 
     /// `at`: the loop going on, as `step` takes it.
-    pub fn view(&self, at: Option<((f64, f64), f64, bool)>) -> TeacherView {
+    pub fn view(&self, at: Option<((f64, f64), f64, bool)>) -> TutorView {
         let phrases = if self.dd.in_play() { self.dd.phrases() } else { 0 };
-        TeacherView {
+        TutorView {
             level: (phrases > 0).then(|| self.ladder.fraction(&self.dd.levels())),
             phrases: (0..phrases)
                 .map(|i| PhraseView {
@@ -718,23 +718,23 @@ mod tests {
     use crate::chart;
 
     /// The test song: twelve phrases of 16 s (0, 16, 32 ...), three levels each. `notes`: the goal adds them.
-    fn teacher(notes: bool) -> Teacher {
+    fn tutor(notes: bool) -> Tutor {
         let arr = chart::test_song();
         let ladder = chart::test_ladder(&arr);
         let mut c = Config::load(std::env::temp_dir().join("qrs-webui-no-such-config.json"));
         c.set("dd_auto", notes);
         c.set("dd_start", "easy");
-        Teacher::new(arr, Some(ladder), None, &c)
+        Tutor::new(arr, Some(ladder), None, &c)
     }
 
     /// The tab's groups, every one judged so.
-    fn played(t: &Teacher, how: Judgement) -> Vec<NoteGroup> {
+    fn played(t: &Tutor, how: Judgement) -> Vec<NoteGroup> {
         let mut g = qrs_analysis::detect::build_groups(&t.arrangement());
         g.iter_mut().for_each(|g| g.state = Some(how));
         g
     }
 
-    fn play(t: &mut Teacher, from: f64, to: f64, how: Judgement) -> Vec<Retab> {
+    fn play(t: &mut Tutor, from: f64, to: f64, how: Judgement) -> Vec<Retab> {
         let mut out = Vec::new();
         let mut at = from;
         while at < to {
@@ -748,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_phrase_played_clean_gets_more_notes_next_time() {
-        let mut t = teacher(true);
+        let mut t = tutor(true);
         assert!(!t.full());
         t.jumped(0.0);
         assert!(play(&mut t, 0.0, 17.0, Judgement::Hit).is_empty());
@@ -765,7 +765,7 @@ mod tests {
 
     #[test]
     fn by_hand_nothing_moves_by_itself_and_a_step_waits_for_a_phrase_ahead() {
-        let mut t = teacher(false);
+        let mut t = tutor(false);
         t.jumped(0.0);
         play(&mut t, 0.0, 17.0, Judgement::Hit);
         assert_eq!(t.view(None).phrases[0].level, 0);
@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn a_jump_into_a_phrase_isnt_a_pass_of_it() {
-        let mut t = teacher(true);
+        let mut t = tutor(true);
         t.jumped(5.0);
         play(&mut t, 5.0, 33.0, Judgement::Hit);
         let v = t.view(None);
@@ -796,7 +796,7 @@ mod tests {
     }
 
     /// `on`: any of "speed notes next".
-    fn goal(t: &mut Teacher, target: u32, times: u32, on: &str) {
+    fn goal(t: &mut Tutor, target: u32, times: u32, on: &str) {
         let has = |what| on.contains(what);
         t.ask(Ask::Goal {
             goal: Goal {
@@ -812,11 +812,10 @@ mod tests {
 
     #[test]
     fn a_goal_is_so_many_passes_in_a_row_at_the_target_or_better() {
-        let mut t = teacher(false);
+        let mut t = tutor(false);
         goal(&mut t, 90, 3, "");
         let range = (16.0, 32.0);
-        let pass =
-            |t: &mut Teacher, acc: f64| t.loop_pass(range, (0.7, 0.7), false, acc, 15.0).says.is_some();
+        let pass = |t: &mut Tutor, acc: f64| t.loop_pass(range, (0.7, 0.7), false, acc, 15.0).says.is_some();
         // (89.6% shows as 90%)
         assert!(!pass(&mut t, 0.896) && !pass(&mut t, 0.95));
         assert_eq!(t.view(None).streak, 2);
@@ -838,12 +837,12 @@ mod tests {
 
     #[test]
     fn a_goal_gives_notes_then_speed_then_the_next_part() {
-        let mut t = teacher(false);
+        let mut t = tutor(false);
         let range = (16.0, 32.0);
-        let pass = |t: &mut Teacher, speed: f64, acc: f64| t.loop_pass(range, (0.9, speed), false, acc, 14.0);
-        let level = |t: &Teacher| t.view(None).phrases[1].level;
+        let pass = |t: &mut Tutor, speed: f64, acc: f64| t.loop_pass(range, (0.9, speed), false, acc, 14.0);
+        let level = |t: &Tutor| t.view(None).phrases[1].level;
         goal(&mut t, 85, 1, "speed notes next");
-        let next = |t: &Teacher, speed| t.view(Some((range, speed, false))).looping.unwrap();
+        let next = |t: &Tutor, speed| t.view(Some((range, speed, false))).looping.unwrap();
         assert_eq!(next(&t, 0.9).phrases, Some((1, 1)));
         assert_eq!(next(&t, 0.9).step, Some(Step::Notes));
         for want in [1, 2] {
@@ -860,7 +859,7 @@ mod tests {
         let p = pass(&mut t, 1.0, 1.0);
         assert!(p.next && p.speed.is_none() && p.says.unwrap().contains("every note at 100% speed"));
         // five misses in a row take back the last step: the speed first, and never below where it started
-        let missed = |t: &mut Teacher, speed: f64| {
+        let missed = |t: &mut Tutor, speed: f64| {
             for _ in 0..4 {
                 assert!(pass(t, speed, 0.84).says.is_none());
             }
@@ -882,7 +881,7 @@ mod tests {
 
     #[test]
     fn only_whats_on_happens() {
-        let mut t = teacher(false);
+        let mut t = tutor(false);
         let range = (16.0, 32.0);
         let mut faster = Goal {
             times: 1,
@@ -892,8 +891,7 @@ mod tests {
             ..Default::default()
         };
         t.ask(Ask::Goal { goal: faster });
-        let pass =
-            |t: &mut Teacher, speed: f64, by_note| t.loop_pass(range, (1.0, speed), by_note, 1.0, 14.0);
+        let pass = |t: &mut Tutor, speed: f64, by_note| t.loop_pass(range, (1.0, speed), by_note, 1.0, 14.0);
         assert_eq!(pass(&mut t, 1.0, false).speed, Some(1.05));
         assert_eq!(pass(&mut t, 1.25, false).speed, Some(1.3));
         let p = pass(&mut t, 1.3, false);
@@ -914,7 +912,7 @@ mod tests {
     #[test]
     fn a_phrase_played_straight_through_has_the_same_target() {
         // three notes of four on time, the last one late: 87.5%
-        let nearly = |t: &mut Teacher| {
+        let nearly = |t: &mut Tutor| {
             let mut at = 0.0;
             while at < 17.0 {
                 let mut groups = played(t, Judgement::Hit);
@@ -927,7 +925,7 @@ mod tests {
             t.view(None).phrases[0].level
         };
         for (target, on, level) in [(85, "notes", 1), (90, "notes", 0), (85, "speed next", 0)] {
-            let mut t = teacher(false);
+            let mut t = tutor(false);
             goal(&mut t, target, 3, on);
             t.jumped(0.0);
             assert_eq!(nearly(&mut t), level, "{target} {on}");
@@ -953,10 +951,10 @@ mod tests {
 
     #[test]
     fn with_no_lead_in_a_loops_step_waits_for_its_turn() {
-        let mut t = teacher(false);
+        let mut t = tutor(false);
         goal(&mut t, 90, 2, "speed");
         let range = (16.0, 32.0);
-        let pass = |t: &mut Teacher, speed: f64| t.loop_pass(range, (0.7, speed), false, 1.0, 16.6);
+        let pass = |t: &mut Tutor, speed: f64| t.loop_pass(range, (0.7, speed), false, 1.0, 16.6);
         pass(&mut t, 0.7);
         let p = pass(&mut t, 0.7);
         assert!(p.tab.is_none() && p.speed.is_none() && p.says.is_some());
@@ -972,7 +970,7 @@ mod tests {
 
     #[test]
     fn a_loop_moves_on_to_the_next_phrase_or_as_many_bars() {
-        let mut t = teacher(false);
+        let mut t = tutor(false);
         goal(&mut t, 90, 1, "next");
         assert!(t.loop_pass((16.0, 32.0), (1.0, 1.0), false, 1.0, 15.0).next);
         let mut groups = played(&t, Judgement::Hit);
@@ -989,7 +987,7 @@ mod tests {
         }
         arr.sections.truncate(4);
         let c = Config::load(std::env::temp_dir().join("qrs-webui-no-such-config.json"));
-        let u = Teacher::new(arr, None, None, &c);
+        let u = Tutor::new(arr, None, None, &c);
         for (from, to) in [
             ((0.0, 6.0), (6.0, 20.0)),
             ((6.0, 20.0), (20.0, 50.0)),
@@ -1010,7 +1008,7 @@ mod tests {
             let arr = chart::test_song();
             let ladder = chart::test_ladder(&arr);
             let c = Config::load(std::env::temp_dir().join("qrs-webui-no-such-config.json"));
-            Teacher::new(arr, Some(ladder), Some((file.clone(), "b|Lead".into())), &c)
+            Tutor::new(arr, Some(ladder), Some((file.clone(), "b|Lead".into())), &c)
         };
         let mut t = open();
         assert!(t.full() && !t.view(None).goal.notes);
@@ -1033,7 +1031,7 @@ mod tests {
     #[test]
     fn a_chart_with_one_level_has_nothing_to_pick() {
         let c = Config::load(std::env::temp_dir().join("qrs-webui-no-such-config.json"));
-        let mut t = Teacher::new(chart::test_song(), None, None, &c);
+        let mut t = Tutor::new(chart::test_song(), None, None, &c);
         assert!(t.full() && t.phrases().is_empty());
         t.ask(Ask::Down { phrases: (0, 11) });
         t.ask(Ask::Down { phrases: (0, 0) });

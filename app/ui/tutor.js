@@ -1,4 +1,4 @@
-// Teacher in the sidebar: the phrases, the goal, and its three steps with the one going on lit.
+// Tutor in the sidebar: the phrases, the goal, and its three steps with the one going on lit.
 import { lastAtOrBefore } from "./layout.js";
 
 export const phraseAt = (phrases, t) => Math.max(0, lastAtOrBefore(phrases, t + 1e-3, (p) => p[0]));
@@ -38,7 +38,7 @@ export function steps(goal, { looping, level, start, speed, step, opened }) {
 
 const STEPS = ["notes", "speed", "next"];
 
-export class TeacherPanel {
+export class TutorPanel {
   /** `loop`: a phrase was picked, by its number; `change`: another goal; `start`: a speed to start at (percent). */
   constructor($, { loop, change, start }) {
     Object.assign(this, { $, loop, chart: null, view: null, here: null, key: "", reached: null, opened: new Set(), range: "" });
@@ -75,7 +75,7 @@ export class TeacherPanel {
   open(chart) {
     Object.assign(this, { chart, view: null, here: null, key: "", reached: null, range: "" });
     const { $ } = this;
-    $("teacher-level").textContent = "";
+    $("tutor-level").textContent = "";
     this.tops = chart.phrases.map(([, top]) => top);
     this.bars = chart.phrases.map((_, i) => {
       const [from, to] = phraseSpan(chart, i);
@@ -94,7 +94,7 @@ export class TeacherPanel {
     this.view = view;
     this.key = "";
     if (view.level === null || !this.chart) return;
-    this.$("teacher-level").textContent = `Song ${Math.round(view.level * 100)}%`;
+    this.$("tutor-level").textContent = `Song ${Math.round(view.level * 100)}%`;
     view.phrases.forEach((p, i) => {
       const top = this.tops[i];
       const b = this.bars[i];
@@ -131,8 +131,8 @@ export class TeacherPanel {
       b.classList.toggle("here", inside);
       b.classList.toggle("looped", inside && looping);
     });
-    $("teacher-name").textContent = name;
-    $("teacher-looping").hidden = !looping;
+    $("tutor-name").textContent = name;
+    $("tutor-looping").hidden = !looping;
     $("loop-phrase").hidden = looping;
     $("loop-says").textContent = `Loop ${name.replace(/^(Phrase|Bar)/, (w) => w.toLowerCase())}`;
 

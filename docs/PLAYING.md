@@ -11,7 +11,7 @@ Anything here that isn't in the app yet says so. The
 * [Slowing down](#slowing-down)
 * [Note by note](#note-by-note)
 * [The score](#the-score)
-* [Teacher](#teacher)
+* [Tutor](#tutor)
 * [The left panel](#the-left-panel)
 * [Colours, fonts and sizes](#colours-fonts-and-sizes)
 * [Fret Food](#fret-food)
@@ -50,7 +50,7 @@ which is why it scores so badly.)
   *Sound* and *View* menus. The two panel buttons show and hide the sides.
 * **Middle:** the tab.
 * **Left panel** (`N`): shapes, note and neck, technique, tuner.
-* **Right panel** (`B`): score and Teacher.
+* **Right panel** (`B`): score and Tutor.
 * **Bottom:** the song's sections, to jump to, and the controls.
 
 Click the heading of anything in a panel to fold it. It stays folded next time.
@@ -92,7 +92,7 @@ Any of these makes a loop:
 * Drag across the tab.
 * `[` where it should start and `]` where it should end. They snap to the
   nearest beat.
-* *Loop phrase ...* in Teacher (`Shift+L`), or click a phrase in Teacher's strip.
+* *Loop phrase ...* in Tutor (`Shift+L`), or click a phrase in Tutor's strip.
 * Click a section's name on the tab.
 
 `\` or the *Loop* button turns it off, and on again where it last was.
@@ -150,9 +150,9 @@ If good playing isn't counted, see
 [Notes don't count](TROUBLESHOOTING.md#notes-dont-count).
 
 
-### Teacher
+### Tutor
 
-Teacher decides what comes next when you play something well. You set a goal
+Tutor decides what comes next when you play something well. You set a goal
 and choose what reaching it does.
 
 RS's songs are written at several levels: the same phrase with a few notes,
