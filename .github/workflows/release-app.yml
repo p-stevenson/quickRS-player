@@ -4,8 +4,6 @@ name: release-app
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-t1b4z0]  # TEMPORARY: the first release
 
 permissions:
   contents: read
