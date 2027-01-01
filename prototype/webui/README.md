@@ -39,6 +39,10 @@ notation isn't here.
   them. Charts hold no note values: `qrs_formats::rhythm` works them out from when the notes come.
 - `src/tuner.rs` reads the guitar's pitch 20 times a second as quickRS's tuner does, only while the tuner is shown.
   `ui/tuner.js` finds which of the song's strings it is and draws the strobe.
+- Fret Food (the button at the top) is a game of chord changes by cracklydisc, with a licence of its own, the AGPL:
+  `ui/fretfood/CHANGES.md` says what was changed for quickRS. It runs in a frame (`ui/food.js`), which is there only while
+  it's shown; the song is paused. `src/strum.rs` tells it which of its shapes each strum fits, about 0.2 s after it.
+  Colours follow the preset.
 - The page is sent the engine's clock 20 times a second and carries it on itself for every frame (`ui/clock.js`).
 - The page reports each frame it drew. `src/steady.rs` compares them with the engine's clock. The line at the bottom
   of the window shows the result, and `logs/` in the data folder keeps it: a CSV line a second, and `summary.json`.

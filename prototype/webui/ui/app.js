@@ -1,6 +1,7 @@
 // The page: it draws the tab and the play head and sends commands. Loops, the song's end and the slowed version are
 // the session's (src/session.rs).
 import { ClockMap, SongClock } from "./clock.js";
+import { FretFood } from "./food.js";
 import { length, mainPart, remember, setSongs, showHome, startHome } from "./home.js";
 import { LEFT, Layout, SIZES, isStrummed, lastAtOrBefore, leadStart, nearest } from "./layout.js";
 import { keep, kept, look, lookMenu, showLook } from "./look.js";
@@ -28,6 +29,11 @@ const teacher = new TeacherPanel($, {
 });
 const technique = new TechniquePanel($);
 const tuner = new Tuner($);
+const food = new FretFood($("food"), {
+  listen: (chords) => send("listen_chords", { chords }),
+  input: () => playing?.input,
+  fullScreen: () => send("full_screen"),
+});
 let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
 
@@ -610,8 +616,9 @@ function played(u) {
   if (mine && u.marks.length) marks.take(u.marks, noteEls);
   if (layout) showHeld(mine ? u.held : null);
   if (u.wrong > (playing?.wrong ?? 0)) showWrong();
-  const { level, marks: _, tab: _tab, teacher: _teacher, says: _says, held: _held, wrong: _wrong, pitch, ...score } = u;
+  const { level, marks: _, tab: _tab, teacher: _teacher, says: _says, held: _held, wrong: _wrong, pitch, strums, ...score } = u;
   tuner.hear(u.input, pitch);
+  for (const strum of strums) food.hear(strum);
   if (level !== playing?.level) showLevel($, level);
   const key = JSON.stringify([score, !!state.range]);
   if (key !== played.key) showScore($, u);
@@ -655,6 +662,7 @@ async function loadSongs() {
 }
 
 function showView(view) {
+  if (view !== "food") food.close();
   document.body.dataset.view = view;
   showTuner();
   for (const b of document.querySelectorAll(".menu > button")) fold(b);
@@ -668,6 +676,20 @@ function goHome() {
   keepPlace();
   showView("home");
   showHome();
+}
+
+/** Fret Food, and back to the page it was opened from. */
+let before = "home";
+function openFood() {
+  if (running()) send("toggle_play");
+  keepPlace();
+  before = document.body.dataset.view;
+  showView("food");
+  food.open();
+}
+function leaveFood() {
+  showView(before);
+  if (before === "home") showHome();
 }
 
 let opening = 0;
@@ -868,6 +890,8 @@ const go = (t) => {
 
 const toggle = () => chart && send("toggle_play");
 $("back").addEventListener("click", goHome);
+$("food-open").addEventListener("click", openFood);
+$("food-back").addEventListener("click", leaveFood);
 $("play").addEventListener("click", toggle);
 $("prev").addEventListener("click", () => toBar(-1));
 $("next").addEventListener("click", () => toBar(1));
@@ -975,6 +999,11 @@ document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".menu")) for (const b of menus) fold(b);
 });
 
+// (a click in Fret Food's frame isn't seen here, only that it has the focus now)
+window.addEventListener("blur", () => {
+  if (document.activeElement?.matches("iframe")) for (const b of menus) fold(b);
+});
+
 // a click goes there (on a section's name, it loops that), a drag loops what it covers
 let drag = null;
 const place = (e) => {
@@ -1048,7 +1077,7 @@ window.addEventListener("keydown", (e) => {
 document.addEventListener("click", (e) => e.target.closest("button, summary, input[type=range]:not(#picture)")?.blur());
 
 startHome((row, part, t) => void openSong(row, part, t).catch(() => {}));
-lookMenu($, drawTab);
+lookMenu($, drawTab, () => food.recolour());
 
 const last = kept("last", {});
 if (last.row) showView("song");
@@ -1130,7 +1159,15 @@ async function selftest(seconds) {
     await wait(0.3);
     must(state.playing && !state.waiting, "it didn't play on without note by note");
   }
-  await ask("toggle_play");
+  // Fret Food opens in its frame, hears the test signal's plucks, and is gone again after
+  openFood();
+  for (let k = 0; !food.game && k < 50; k++) await wait(0.1);
+  must(food.game, "Fret Food didn't start");
+  for (let k = 0; playing?.input === "on" && !food.strums && k < 40; k++) await wait(0.1);
+  must(playing?.input !== "on" || food.strums, "Fret Food heard no strum");
+  must(!state.playing, "the song played on under Fret Food");
+  leaveFood();
+  must(!food.game, "Fret Food didn't close");
   await report();
   must(summary && summary.frames > 0, "no frames were measured");
 }

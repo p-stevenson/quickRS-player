@@ -1,0 +1,15 @@
+/* The frame around the game, in quickRS's colours (page.js copies them from the page this one is in). */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--page); color: var(--ink); font: 13px/1.4 "Inter", system-ui, sans-serif; }
+#game { position: relative; flex: 1; min-height: 0; }
+#game .kc-root { background: var(--page); }
+footer { flex: none; display: flex; align-items: center; gap: 18px; height: 50px; padding: 0 16px; background: var(--chrome); color: var(--muted); }
+.space { flex: 1; }
+button { height: 34px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 8px; background: var(--page); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; }
+button:hover { background: var(--lit); }
+#again { border: 0; background: var(--acc); color: var(--accink); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+#recap { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--page) 80%, transparent); }
+#recap > div { width: min(560px, 92vw); max-height: 90vh; overflow-y: auto; padding: 20px 24px; border-radius: 12px; background: var(--menu); box-shadow: 0 25px 50px rgb(0 0 0 / 45%); }
+h1 { margin: 0 0 8px; font-size: 18px; }

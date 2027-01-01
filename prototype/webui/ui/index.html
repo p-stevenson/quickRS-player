@@ -21,9 +21,15 @@
         <span id="about" class="quiet"></span>
         <span id="warning"></span>
       </div>
+      <div class="on-food">
+        <button id="food-back" class="square" aria-label="Back" title="Back"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <h1>Fret Food</h1>
+        <span class="quiet">chord changes</span>
+      </div>
       <span class="space"></span>
       <label id="search-box" class="on-home"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search songs and artists" aria-label="Search songs and artists" spellcheck="false" /></label>
       <button id="random" class="on-home"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l10 10h3M4 17h3l3-3M14 10l3-3h3M18 5l2 2-2 2M18 15l2 2-2 2"/></svg> Random</button>
+      <button id="food-open" title="Practise chord changes in a kitchen">Fret Food</button>
       <div class="menu">
         <button aria-expanded="false" aria-controls="sound">Sound</button>
         <div id="sound" class="pop" hidden>
@@ -245,6 +251,7 @@
         </div>
       </footer>
     </main>
+    <main id="food"></main>
     <div id="notice" role="alert" hidden></div>
   </body>
 </html>

@@ -9,7 +9,7 @@ body {
   margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden;
   background: var(--page); color: var(--ink); font: 13.5px/1.35 "Inter", system-ui, sans-serif;
 }
-body[data-view="home"] :is(.on-song, #song), body[data-view="song"] :is(.on-home, #home) { display: none !important; }
+body:not([data-view="home"]) :is(.on-home, #home), body:not([data-view="song"]) :is(.on-song, #song), body:not([data-view="food"]) :is(.on-food, #food), body[data-view="food"] #food-open { display: none !important; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 h2, summary { font-size: 12.5px; font-weight: 600; letter-spacing: 0.05em; color: var(--muted); }
@@ -111,6 +111,10 @@ th:nth-child(7) { width: 5%; min-width: 80px; }
 .level .mono { width: 16px; text-align: right; }
 .level-bar { width: 50px; height: 4px; border-radius: 2px; background: var(--edge); }
 .level-bar span { display: block; height: 4px; border-radius: 2px; background: var(--muted); }
+
+/* -- Fret Food: its own page in a frame -- */
+#food { flex: 1; min-height: 0; }
+#food iframe { display: block; width: 100%; height: 100%; border: 0; }
 
 /* -- the song -- */
 #song { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto; }

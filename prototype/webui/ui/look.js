@@ -44,14 +44,15 @@ export async function showLook() {
   await Promise.all([document.fonts.load(`650 17px ${FONTS[look.font][1]}`), document.fonts.load('650 17px "Inter"')]);
 }
 
-/** Fills the View menu; `changed` runs when the tab has to be drawn again. */
-export function lookMenu($, changed) {
+/** Fills the View menu; `changed` runs when the tab has to be drawn again, `recoloured` after another preset. */
+export function lookMenu($, changed, recoloured) {
   const set = async (what) => {
     Object.assign(look, what);
     keep("look", look);
     await showLook();
     mark();
-    if (!what.theme) changed();
+    if (what.theme) recoloured();
+    else changed();
   };
   $("theme").append(...Object.entries(THEMES).map(([id, name]) => new Option(name, id)));
   $("theme").addEventListener("change", (e) => void set({ theme: e.target.value }));

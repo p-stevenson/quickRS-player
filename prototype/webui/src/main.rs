@@ -7,6 +7,7 @@ mod chart;
 mod guitar;
 mod session;
 mod steady;
+mod strum;
 mod teacher;
 mod tuner;
 
@@ -89,6 +90,11 @@ fn set_by_note(s: S, on: bool) {
 #[tauri::command(async)]
 fn set_tuner(s: S, on: bool) {
     s.set_tuner(on);
+}
+
+#[tauri::command(async)]
+fn listen_chords(s: S, chords: Option<Vec<strum::Shape>>) {
+    s.listen_chords(chords);
 }
 
 #[tauri::command(async)]
@@ -213,6 +219,7 @@ fn main() {
             set_by_note,
             skip_note,
             set_tuner,
+            listen_chords,
             teach,
             lead_in,
             set_lead_in,

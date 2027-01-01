@@ -27,6 +27,7 @@ use tauri::ipc::Channel;
 use crate::chart::{self, ChartView, Retabbed};
 use crate::guitar::{Done, HOLD_LEAD, Heard, Move, Now, Score, Tally};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
+use crate::strum::{Shape, Strum, Strums};
 use crate::teacher::{Ask, Retab, Teacher, TeacherView};
 use crate::tuner::Tuner;
 
@@ -103,6 +104,8 @@ pub struct Playing {
     pub teacher: Option<TeacherView>,
     /// While the tuner is shown and a string rings: its pitch, as a MIDI note.
     pub pitch: Option<f64>,
+    /// Said once, while the page listens for chords: the strums just heard.
+    pub strums: Vec<Strum>,
     /// Said once: what a loop's passes came to.
     pub says: Option<String>,
 }
@@ -208,6 +211,8 @@ struct Play {
     /// The page shows the tuner; the part open is a bass's.
     tuner: bool,
     bass: bool,
+    /// The chords the page listens for, on the Fret Food page.
+    chords: Option<Arc<Vec<Shape>>>,
     /// Where the song went, for the guitar's thread.
     moves: Vec<Move>,
     /// The page's channel for what's played; `greet`: it hasn't had everything yet.
@@ -231,6 +236,8 @@ pub struct Session {
     /// What the page was last told of the guitar, with every mark (the tests look here).
     #[cfg(test)]
     shown: Mutex<(Playing, Vec<u8>, u64)>,
+    #[cfg(test)]
+    strummed: Mutex<Vec<Strum>>,
     log: PathBuf,
     /// Seconds the chart runs behind the sound (quickRS's sync setting) and the picture ahead of it (its Screen one).
     offset: f64,
@@ -325,6 +332,8 @@ impl Session {
             steady: Default::default(),
             #[cfg(test)]
             shown: Default::default(),
+            #[cfg(test)]
+            strummed: Default::default(),
             log: logs.join(format!("play-head-{secs}.csv")),
         });
         let weak = Arc::downgrade(&s);
@@ -498,6 +507,11 @@ impl Session {
 
     pub fn set_tuner(&self, on: bool) {
         self.play.lock().tuner = on;
+    }
+
+    /// Listens for these chords being strummed, whatever the song does; None: no more.
+    pub fn listen_chords(&self, chords: Option<Vec<Shape>>) {
+        self.play.lock().chords = chords.map(Arc::new);
     }
 
     pub fn set_by_note(&self, on: bool) {
@@ -955,6 +969,7 @@ struct Ear {
     best: Option<f64>,
     sent: Playing,
     tuner: Tuner,
+    strums: Strums,
     sent_range: Option<(f64, f64)>,
     level_at: Option<Instant>,
 }
@@ -1007,7 +1022,7 @@ impl Session {
                 })
             })
             .collect();
-        let (mut moves, t, playing, (start, speed), range, by_note, waiting, tuner, channel, greet) = {
+        let (mut moves, t, playing, (start, speed), range, by_note, waiting, tuner, chords, channel, greet) = {
             let mut p = self.play.lock();
             (
                 std::mem::take(&mut p.moves),
@@ -1018,6 +1033,7 @@ impl Session {
                 p.by_note,
                 p.waiting,
                 p.tuner.then_some(p.bass),
+                p.chords.clone(),
                 p.playing.clone(),
                 std::mem::take(&mut p.greet),
             )
@@ -1053,6 +1069,14 @@ impl Session {
         };
         if let Some(bass) = tuner.filter(|_| input == "on") {
             now.pitch = ear.tuner.listen(e.capture(), meters.level, bass, Instant::now());
+        }
+        match chords.filter(|_| input == "on") {
+            Some(chords) => {
+                now.strums = ear
+                    .strums
+                    .listen(e.capture(), onsets.iter().map(|o| o.index), &chords)
+            }
+            None => ear.strums.clear(),
         }
         if let Some((score, teacher)) = ear.score.as_mut().zip(ear.teacher.as_mut()) {
             // waiting at a note: until it's played, skipped, or there's no guitar to play it on
@@ -1236,6 +1260,8 @@ impl Session {
             let last = heard.last().map(|h| h.wall);
             let mut s = self.shown.lock();
             *s = (now.clone(), ear.marks.clone(), last.unwrap_or(s.2));
+            drop(s);
+            self.strummed.lock().extend(now.strums.iter().cloned());
         }
         // (`sent` is without what's said only once)
         if greet || now != ear.sent {
@@ -1243,6 +1269,7 @@ impl Session {
                 marks: Vec::new(),
                 tab: None,
                 teacher: None,
+                strums: Vec::new(),
                 says: None,
                 ..now.clone()
             };
@@ -1591,6 +1618,14 @@ mod tests {
         until("an A on the tuner", || a(s.shown.lock().0.pitch));
         s.set_tuner(false);
         until("no tuner", || s.shown.lock().0.pitch.is_none());
+        // with no song playing its strums are told, while they're listened for (one string is no chord)
+        s.listen_chords(Some(vec![Shape {
+            name: "A".into(),
+            midis: vec![45, 52, 57, 61, 64],
+        }]));
+        until("two strums", || s.strummed.lock().len() > 1);
+        s.listen_chords(None);
+        assert!(s.strummed.lock().iter().all(|k| k.fits.is_empty()));
         // a chart that wants it on each second, and another note between
         let mut arr = Arrangement::new("Lead");
         for k in 1..=4 {
