@@ -1,5 +1,10 @@
 # Live note detection: what changed
 
+> **A record, not a guide.** The original author (and contributors) wrote this about one round of work on the live
+> note detection, before this fork. Both apps still use that detector (`crates/qrs-analysis`). Some of what it mentions
+> is gone here: the highway, takes and the take report. The out-of-tune warning is in the older app only. This fork has
+> since changed the pluck detector to be as strict at 96 kHz as at 48 kHz, so the figures below aren't this version's.
+
 Branch `chord-detection-repeats`. Every change below but the last is to the **live scorer** (`qrs-analysis/src/detect.rs`), which judges notes on the highway while you play. The last is a warning in the player (`qrs-app/src/player/tuning.rs`). The branch's two earlier take-report fixes (a quiet low string in a repeated chord, a low note struck again) are in the PR description.
 
 ## Summary

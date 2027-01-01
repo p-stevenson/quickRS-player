@@ -33,6 +33,8 @@ export const keep = (key, value) => {
 export const kept = read;
 
 export const look = read("look", { theme: "nord", font: "inter", size: "medium", tools: true, side: true, folded: [] });
+// (0.7.0 and before called the Tutor section Teacher)
+look.folded = look.folded.map((id) => (id === "teacher" ? "tutor" : id));
 if (!THEMES[look.theme]) look.theme = "nord";
 if (!FONTS[look.font]) look.font = "inter";
 if (!TAB_SIZES[look.size]) look.size = "medium";

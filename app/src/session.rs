@@ -28,8 +28,8 @@ use crate::chart::{self, ChartView, Retabbed};
 use crate::guitar::{Done, HOLD_LEAD, Heard, Move, Now, Score, Tally};
 use crate::steady::{Frames, Point, Steady, Summary, Track};
 use crate::strum::{Shape, Strum, Strums};
-use crate::teacher::{Ask, Retab, Teacher, TeacherView};
 use crate::tuner::Tuner;
+use crate::tutor::{Ask, Retab, Tutor, TutorView};
 
 /// What's played before the loop's start on each turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -99,9 +99,9 @@ pub struct Playing {
     /// Note by note: the note the song is waiting at (its group), and the wrong ones played so far.
     pub held: Option<usize>,
     pub wrong: u32,
-    /// When they've changed: the tab with other levels (sent before its marks), and what Teacher says.
+    /// When they've changed: the tab with other levels (sent before its marks), and what Tutor says.
     pub tab: Option<Box<Retabbed>>,
-    pub teacher: Option<TeacherView>,
+    pub tutor: Option<TutorView>,
     /// While the tuner is shown and a string rings: its pitch, as a MIDI note.
     pub pitch: Option<f64>,
     /// Said once, while the page listens for chords: the strums just heard.
@@ -452,19 +452,19 @@ impl Session {
             let file = self.data.root.join("progress.json");
             (file, format!("{id}|{}", view.part))
         });
-        let teacher = Teacher::new(arr, ladder, file, &self.config.lock());
-        let arr = teacher.arrangement();
+        let tutor = Tutor::new(arr, ladder, file, &self.config.lock());
+        let arr = tutor.arrangement();
         let bass = arr.is_bass;
         let score = Score::new(&arr, id, view.part.clone());
         let shown = ChartView::retabbed(&arr, 0, &score.times());
         (view.notes, view.chords, view.shapes) = (shown.notes, shown.chords, shown.shapes);
-        view.phrases = teacher.phrases();
+        view.phrases = tutor.phrases();
         self.engine.pause();
         let mut p = self.play.lock();
         p.charts += 1;
         view.id = p.charts;
         p.moves.clear();
-        p.moves.push(Move::Open(Box::new(score), Box::new(teacher)));
+        p.moves.push(Move::Open(Box::new(score), Box::new(tutor)));
         p.waiting = None;
         p.bass = bass;
         (p.stretch, p.coming, p.spare) = (None, None, None);
@@ -955,9 +955,9 @@ impl Session {
 #[derive(Default)]
 struct Ear {
     score: Option<Box<Score>>,
-    teacher: Option<Box<Teacher>>,
+    tutor: Option<Box<Tutor>>,
     /// The levels moved since the page was told.
-    taught: Option<TeacherView>,
+    taught: Option<TutorView>,
     wrong: u32,
     chart: u64,
     /// The input open now, if any: its delay (s), which calibration is on for it, and when that was last asked.
@@ -1039,10 +1039,10 @@ impl Session {
             )
         };
         if let Some(i) = moves.iter().rposition(|m| matches!(m, Move::Open(..))) {
-            if let Move::Open(score, teacher) = moves.remove(i) {
+            if let Move::Open(score, tutor) = moves.remove(i) {
                 ear.best = self.best(&score);
                 ear.score = Some(score);
-                ear.teacher = Some(teacher);
+                ear.tutor = Some(tutor);
             }
             moves.drain(..i);
             ear.chart = self.play.lock().charts;
@@ -1078,7 +1078,7 @@ impl Session {
             }
             None => ear.strums.clear(),
         }
-        if let Some((score, teacher)) = ear.score.as_mut().zip(ear.teacher.as_mut()) {
+        if let Some((score, tutor)) = ear.score.as_mut().zip(ear.tutor.as_mut()) {
             // waiting at a note: until it's played, skipped, or there's no guitar to play it on
             if let Some(w) = waiting {
                 let mut over = input != "on";
@@ -1099,12 +1099,12 @@ impl Session {
             }
             if ear.sent_range != range {
                 ear.sent_range = range;
-                teacher.new_loop();
+                tutor.new_loop();
             }
             let at = Now {
                 t,
                 playing,
-                in_full: (speed - 1.0).abs() < 1e-6 && !by_note && teacher.full(),
+                in_full: (speed - 1.0).abs() < 1e-6 && !by_note && tutor.full(),
                 range,
                 live: ear
                     .delay
@@ -1113,31 +1113,31 @@ impl Session {
                 wall,
             };
             let done = score.step(&moves, &heard, &at);
-            // -- Teacher: the page's asks, the phrases and loop passes played, and the levels where the song is
+            // -- Tutor: the page's asks, the phrases and loop passes played, and the levels where the song is
             let counts = input == "on" && !by_note && range.is_none();
             let mut tabs: Vec<Retab> = Vec::new();
             let mut to_speed = None;
             for m in &moves {
                 match *m {
                     Move::Teach(ask) => {
-                        teacher.ask(ask);
+                        tutor.ask(ask);
                         if matches!(ask, Ask::Goal { .. })
-                            && let Err(err) = teacher.keep_choices(&mut self.config.lock())
+                            && let Err(err) = tutor.keep_choices(&mut self.config.lock())
                         {
                             now.says = Some(format!("The choice couldn't be saved: {err}"));
                         }
                     }
-                    Move::To { t, .. } => tabs.extend(teacher.jumped(t)),
+                    Move::To { t, .. } => tabs.extend(tutor.jumped(t)),
                     Move::Turn { start, .. } => {
-                        tabs.extend(teacher.jumped(start));
-                        to_speed = teacher.turned(speed);
+                        tabs.extend(tutor.jumped(start));
+                        to_speed = tutor.turned(speed);
                     }
-                    Move::End => teacher.end(score.groups(), counts),
+                    Move::End => tutor.end(score.groups(), counts),
                     Move::Open(..) | Move::Skip => {}
                 }
             }
             if playing {
-                teacher.play(t, score.groups(), counts);
+                tutor.play(t, score.groups(), counts);
             }
             for d in &done {
                 match d {
@@ -1148,10 +1148,10 @@ impl Session {
                     } => {
                         self.note_score("loop pass", tally, *timing, ear.delay);
                         let Some(range) = range else { continue };
-                        let mut passed = teacher.loop_pass(range, (start, speed), by_note, *accuracy, t);
+                        let mut passed = tutor.loop_pass(range, (start, speed), by_note, *accuracy, t);
                         if passed.next {
                             let on = self.next_loop(range, |bars, length| {
-                                teacher.after(range, bars, length, score.groups())
+                                tutor.after(range, bars, length, score.groups())
                             });
                             let what = if on {
                                 "On to the next part."
@@ -1161,7 +1161,7 @@ impl Session {
                             passed.says = passed.says.map(|says| format!("{says} {what}"));
                         }
                         if let Some(says) = &passed.says {
-                            self.note(&format!("teacher: {says}"));
+                            self.note(&format!("tutor: {says}"));
                             now.says = passed.says;
                         }
                         tabs.extend(passed.tab);
@@ -1176,14 +1176,14 @@ impl Session {
                     }
                 }
             }
-            tabs.extend(teacher.follow(t, playing));
-            if score.set_by_note(by_note, || teacher.arrangement()) {
+            tabs.extend(tutor.follow(t, playing));
+            if score.set_by_note(by_note, || tutor.arrangement()) {
                 tabs.push(Retab {
                     seam: f64::NEG_INFINITY,
-                    arr: teacher.arrangement(),
+                    arr: tutor.arrangement(),
                 });
             }
-            if let Some((r, v)) = range.zip(range.and_then(|r| teacher.faster_soon(r, speed, by_note)))
+            if let Some((r, v)) = range.zip(range.and_then(|r| tutor.faster_soon(r, speed, by_note)))
                 && playing
             {
                 self.prepare(&mut self.play.lock(), r, v);
@@ -1215,13 +1215,13 @@ impl Session {
                 )));
                 ear.marks.clear();
             }
-            if let Err(err) = teacher.save() {
-                now.says = Some(format!("Teacher's levels couldn't be saved: {err}"));
+            if let Err(err) = tutor.save() {
+                now.says = Some(format!("Tutor's levels couldn't be saved: {err}"));
             }
-            let view = teacher.view(range.map(|r| (r, speed, by_note)));
+            let view = tutor.view(range.map(|r| (r, speed, by_note)));
             if greet || ear.taught.as_ref() != Some(&view) {
                 ear.taught = Some(view.clone());
-                now.teacher = Some(view);
+                now.tutor = Some(view);
             }
             // -- note by note: stopped at a note still to be played
             if by_note && playing && input == "on" && waiting.is_none() {
@@ -1268,7 +1268,7 @@ impl Session {
             ear.sent = Playing {
                 marks: Vec::new(),
                 tab: None,
-                teacher: None,
+                tutor: None,
                 strums: Vec::new(),
                 says: None,
                 ..now.clone()
@@ -1402,7 +1402,7 @@ fn read_song(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::teacher::Goal;
+    use crate::tutor::Goal;
 
     /// A session on no devices: the engine's silent timer.
     fn session(name: &str) -> (Arc<Session>, PathBuf) {
@@ -1422,8 +1422,8 @@ mod tests {
     /// Another chart for the song that's open.
     fn give(s: &Session, arr: Arrangement) {
         let score = Score::new(&arr, "test".into(), "Lead".into());
-        let teacher = Teacher::new(arr, None, None, &s.config.lock());
-        let open = Move::Open(Box::new(score), Box::new(teacher));
+        let tutor = Tutor::new(arr, None, None, &s.config.lock());
+        let open = Move::Open(Box::new(score), Box::new(tutor));
         s.play.lock().moves.push(open);
     }
 
@@ -1865,8 +1865,8 @@ mod tests {
     }
 
     #[test]
-    fn teachers_levels_change_the_tab() {
-        let (s, root) = session("teacher");
+    fn tutors_levels_change_the_tab() {
+        let (s, root) = session("tutor");
         let marks = || s.shown.lock().1.len();
         until("the chart", || marks() == 384);
         s.teach(Ask::Down { phrases: (0, 0) });

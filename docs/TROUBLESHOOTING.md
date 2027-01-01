@@ -1,256 +1,134 @@
 Troubleshooting
 ---------------
-If your problem isn't here, look in the log: Settings (`F2`) > *About* >
-*Show the log file*.
+For the main app. If your problem is with the older app, its *F1* sheet and
+[its page](OLDER-APP.md) are the place to look.
 
-* [It says quickRS is already running](#it-says-quickrs-is-already-running)
-* [The window flashes and closes](#the-window-flashes-and-closes)
-* [Songs say "needs keys"](#songs-say-needs-keys)
-* [No songs at all](#no-songs-at-all)
-* [Some songs are missing](#some-songs-are-missing)
-* [A song is listed twice, or the wrong copy plays](#a-song-is-listed-twice-or-the-wrong-copy-plays)
-* [A song opens with notes missing](#a-song-opens-with-notes-missing)
-* [A feedpak plays only one instrument](#a-feedpak-plays-only-one-instrument)
+* [No songs, or some are missing](#no-songs-or-some-are-missing)
+* [No sound](#no-sound)
 * [Notes don't count](#notes-dont-count)
-* [Chords or strums don't count](#chords-or-strums-dont-count)
-* [Everything is late or early](#everything-is-late-or-early)
+* [Everything is early or late](#everything-is-early-or-late)
+* [The play head doesn't match the music](#the-play-head-doesnt-match-the-music)
+* [A song has notes missing](#a-song-has-notes-missing)
+* [Some notes never get a colour](#some-notes-never-get-a-colour)
 * [Clicks or crackles](#clicks-or-crackles)
-* [No sound, or no guitar, on Linux](#no-sound-or-no-guitar-on-linux)
-* [My scores or settings are gone](#my-scores-or-settings-are-gone)
-* [A song needs the Mac SNG key](#a-song-needs-the-mac-sng-key)
-* [quickRS closed when I switched my interface on](#quickrs-closed-when-i-switched-my-interface-on)
+* [Feedback or an echo](#feedback-or-an-echo)
+* [Fret Food is silent](#fret-food-is-silent)
 * [The screen goes dark during a song](#the-screen-goes-dark-during-a-song)
-* [The text is too small](#the-text-is-too-small)
+* [My settings or scores are gone](#my-settings-or-scores-are-gone)
+* [The logs](#the-logs)
 
 
-### It says quickRS is already running
+### No songs, or some are missing
 
-Only one quickRS runs at a time, so two copies can't write over each other's
-scores. Starting it again brings the running one forward; if it can't, it
-says "quickRS is already running. Look for its window or its icon on the
-taskbar." If you can't find it, it may be stuck: end *quickrs* in Task Manager
-(Activity Monitor on a Mac) and start it again.
+Songs quickRS can't read aren't listed at all.
 
-
-### The window flashes and closes
-
-Some graphics drivers crash before the window appears (Intel's Vulkan driver,
-`igvk64.dll` in Windows' Event Viewer, did with 0.1.0). quickRS draws with
-DirectX 12 on Windows. If a start closes before the window shows, the next start tries OpenGL, then Vulkan, by itself:
-open it two or three times.
-
-To pick one by hand, start it from a command prompt in quickRS's folder with
-`set QUICKRS_GPU=gl` (or `dx12`, `vulkan`) and then `quickrs`. Updating the
-graphics driver from Intel's site also helps.
+1. **Keys.** If only the timing test is listed, or only your feedpaks, quickRS
+   has no keys: [The keys](GETTING-SONGS.md#the-keys).
+2. **Folders.** If RS isn't in Steam, or your songs are elsewhere, add the
+   folder: [Song folders](GETTING-SONGS.md#song-folders).
+3. **Restart.** quickRS reads the folders and the keys only when it starts.
+4. **Filters.** Check the search box, the tuning and the level on Home.
+5. **Mac songs** (files ending `_m.psarc`) need a third key.
 
 
-### Songs say "needs keys"
+### No sound
 
-The psarc songs can't be read because quickRS has no keys, or the keys are
-wrong. Home says how many songs are waiting.
+Open *Sound*. The line at the foot says what's wrong:
 
-1. Press *Find my keys* (on Home, or in Settings (`F2`) > *Library* >
-   *RS KEYS*). It reads the keys from an RS modding tool installed on this PC
-   (RSMods in the RS folder, the Custom Song Toolkit, CFSM, DLC Builder) and
-   says which file it found them in. The waiting songs are read straight away.
-2. No tool on this PC? Install RSMods (free, for RS on Steam:
-   <https://github.com/Lovrom8/RSMods/releases>; quickRS's *Get RSMods…* key
-   opens it), then press *Find my keys* again. Or paste the two keys into their
-   boxes in *RS KEYS* and press *Save keys*. See
-   [GETTING-SONGS](GETTING-SONGS.md#paste-them-in-settings).
-3. *RS KEYS* says whether keys were found, where it looked, and what is wrong
-   with a keys file that doesn't read.
-4. If you use `keys.json`: Notepad likes to save it as `keys.json.txt`.
-   quickRS reads that name too, but check the keys inside: no example text
-   left in, each key 64 characters, quotes and commas in place.
+* *Pick an output to hear the song*: no output is picked.
+* *No sound: ...*: the device couldn't be opened, and why. Another program may
+  have it.
+* *No sound: running on a silent clock*: the output is set to *No sound*, or
+  the device you picked isn't connected.
 
-On a Mac or Linux the modding tools aren't there to read from (they're
-Windows programs): bring a `keys.json` from a Windows PC and use *Load keys
-file...*, or paste the keys in. See
-[GETTING-SONGS](GETTING-SONGS.md#find-my-keys).
-
-The converter (Settings > *Library* > *Convert songs to feedpaks*) uses the
-keys saved in quickRS: without them it says so, and *Find my keys* is the
-first thing to press. `quickrs-cli convert-folder` looks for them the same way
-when there are none.
-
-If you'd rather not deal with keys at all, convert your songs to feedpaks once
-(the converter needs the keys for that one run) and turn off *Search RS's dlc
-folder*. See [GETTING-SONGS](GETTING-SONGS.md#song-folders).
-
-
-### No songs at all
-
-quickRS didn't find your `dlc` folder. That happens when RS isn't in a
-Steam library, or Steam is somewhere unusual.
-
-The empty library has an *Add a folder...* key (and so does Settings >
-*Library*): pick the folder with your `.psarc` or `.feedpak` files. Or drag
-that folder onto the quickRS window.
-
-
-### Some songs are missing
-
-* Press `F5` in the library to read the folders again. New files are picked
-  up.
-* Check the folder is listed in Settings > *Library* > *SONG FOLDERS*.
-  Subfolders are read, so adding the top folder is enough.
-* If you turned off *Search RS's dlc folder*, the psarcs in RS's
-  `dlc` folder (and `songs.psarc`) are skipped on purpose.
-* A pack with several songs is listed song by song, so search by song title,
-  not pack name.
-* A damaged file (cut short by a download, say) can't be played, but it
-  can't stop quickRS reading the rest: download it again.
-
-
-### A song is listed twice, or the wrong copy plays
-
-A song you have as both a psarc and a feedpak is listed once and marked
-`feedpak + psarc` (the first one named plays). Settings > *Library* > *SONGS
-IN BOTH FORMATS* picks which copy plays.
-
-If it's listed twice, the two copies differ (title, artist or length), so
-quickRS treats them as different songs.
-
-
-### A song opens with notes missing
-
-That's the song's level, not a fault. Songs start with every note, but with
-*Auto* on in the Teacher tile a phrase you struggled with (under 60% twice in
-a row) eases off and adds notes back as you play it cleanly; if NEW SONGS
-START AT is *Auto*, *Easy* or *Medium*, new songs start simplified too.
-The notes a level leaves out are drawn faded on the tab. See
-[Levels and the Teacher](PLAYING.md#levels-and-the-teacher).
-
-* To see every note of this song now: `Ctrl+↑` until the Teacher tile says
-  100%, or drag *DIFFICULTY* to 100% in Controls > *Practise*.
-* To always start new songs with every note: Controls > *Practise* > *NEW
-  SONGS START AT* > *Full*.
-* To stop levels changing by themselves: *BY HAND* on the Teacher tile.
-
-
-### A feedpak plays only one instrument
-
-quickRS plays all the stems of a feedpak with stems. If one is silent, check
-*Controls* > *Sound* > *STEMS*: it may be off, turned down, or another stem may be soloed. *As
-the pack sets them* puts the mix back.
+If it looks right, try the timing test, then check *Song volume*. With an ASIO
+input, pick the same device's ASIO entry as the output.
 
 
 ### Notes don't count
 
-* Run *Set up my guitar again* in Settings > *Sound*. It checks
-  the input, the level and the open strings, and calibrates. See
-  [AUDIO-SETUP](AUDIO-SETUP.md#the-guided-setup).
-* Or check the input by hand: the meter by the guitar input in Settings >
-  *Sound* should move when you play.
-* Calibrate it: Settings > *Sound* > *INPUT LEVEL* >
-  *Check level*. See [AUDIO-SETUP](AUDIO-SETUP.md#calibrating-your-input).
-* On an interface, check the channel in Settings > *Sound* (each has a
-  meter), or let quickRS find it by playing a few clear notes.
-* Tune up. The tuner tile uses the song's tuning, and follows a pitch shift.
-  If quickRS tells you during a song that your guitar sounds flat or sharp,
-  believe it: a guitar that has drifted loses notes.
-* A capo song: put the capo where the count-in says ("Put a capo on fret 2"),
-  or turn on Controls > *View* > *CAPO* > *Play without a capo*.
-* If you shifted the pitch, quickRS expects the shifted notes. *Original
-  pitch* in *Controls* > *Sound* > *PITCH* puts it back.
+1. Play, and watch the *Input* meter at the bottom right. If it doesn't move,
+   check *Input* and *Guitar channel* under *Sound*.
+2. **Tune up**, with the tuner in the left panel. It uses the song's own
+   tuning. A guitar a third of a semitone out loses notes.
+3. **Capo songs**: put the capo where the top of the screen says.
+4. **Level**: turn your guitar up, and your interface's gain up until just
+   before it clips.
+5. **Sound**: a clean or lightly driven sound is easier to judge than heavy
+   distortion.
+6. Still no good? [Calibrate the input](AUDIO-SETUP.md#calibrating-with-the-older-app).
 
 
-### Chords or strums don't count
+### Everything is early or late
 
-A chord counts when at least half its notes sound, as in RS. If rhythm parts
-still score low:
-
-* Turn the gain on your interface down until its light stays off on your
-  hardest strum, and calibrate again.
-* On an amp modeller, a clean or lightly driven sound is easier to score
-  than heavy distortion.
+If well-timed notes show yellow and underlined, quickRS has your guitar's delay
+wrong. [Calibrate the timing](AUDIO-SETUP.md#calibrating-with-the-older-app).
+An ASIO driver, if your interface has one, keeps the delay short.
 
 
-### Everything is late or early
+### The play head doesn't match the music
 
-The easiest fix is Settings (`F2`) > *Timing* > *Calibrate timing...*: play a
-few bars along with a tab and quickRS sets your delay.
+Use *Play head timing* under *Sound*, with the timing test:
+[Timing](AUDIO-SETUP.md#timing).
 
-By hand: if your hits show as late or early (blue, with a short bar under the
-note), move your guitar's delay with `Ctrl+,` and `Ctrl+.` until they turn
-green. If the tab is out of step with the music, move the sync with `,` and
-`.`. Both are in Settings > *Timing* too.
 
-If what you play comes back to your ears too late to play along with, see
-*Turbo* in [AUDIO-SETUP](AUDIO-SETUP.md#asio-wasapi-and-turbo) (Windows).
+### A song has notes missing
+
+That's the song's level, not a fault. Press `+` in Tutor's *Difficulty* step
+until it stops, and the phrase has every note. The heading says how much of the
+whole song you have ("Song 100%"). Switch *Difficulty* off to stop levels
+changing as you play. See [Tutor](PLAYING.md#tutor).
+
+
+### Some notes never get a colour
+
+The song's chart says to ignore them. They're often the start of a slide, or a
+trill. They don't count for or against you. Note by note still waits for them.
+
+If no notes get a colour at all, no input is picked under *Sound*.
 
 
 ### Clicks or crackles
 
-Settings (`F2`) > *Sound* counts the audio glitches since quickRS started, so
-you can tell whether a change helped.
-
-* Make the buffer bigger: Settings > *Timing* > *REDUCE DELAY* > *Buffer*.
-* On Windows, if your interface has an ASIO driver (listed as *ASIO: lowest
-  delay* in Settings > *Sound*), try it. If Turbo (*Low-latency output*) is
-  on, try turning it off in the same card.
-
-### No sound, or no guitar, on Linux
-
-The Linux version is new, and sound is the part most likely to need work.
-
-* In your desktop's sound settings, pick your interface as the input (and
-  your speakers or headphones as the output). In quickRS, Settings (`F2`) >
-  *Sound* should be on *System default input*.
-* An entry ending *(direct)* takes the hardware for quickRS alone. If it says
-  the device is busy, another program has it: go back to the system default.
-* To try a smaller buffer on PipeWire while you play (until the next
-  restart): `pw-metadata -n settings 0 clock.force-quantum 128` in a terminal;
-  `... clock.force-quantum 0` undoes it.
-* If the sound drops out and comes back every few seconds, look at the log and
-  at what `quickrs-cli devices` prints.
+* Make the buffer bigger. With ASIO, that's in your interface's own control
+  panel.
+* Close other programs that use sound or a lot of processor.
+* If you use Windows' shared sound and your interface has an ASIO driver, try
+  the ASIO entry.
 
 
-### My scores or settings are gone
+### Feedback or an echo
 
-quickRS keeps a copy of your settings, scores and bests for each of the last
-7 days.
-
-1. Settings (`F2`) > *About*, scroll to *YOUR DATA · BACKUPS*.
-2. Press *Restore...* beside the day you want. It asks first, then quickRS
-   starts again with that copy. Your songs and keys aren't touched.
-
-If a file was damaged (a crash or a full disk while saving), quickRS says so
-when it starts, keeps the damaged file beside the good ones (its name ends
-`.bad`) and names the backup that can bring it back. If it says a file
-couldn't be saved, something else has it open or the disk is full: nothing is
-lost yet, but fix that before you close quickRS.
-
-See [INSTALL](INSTALL.md#backups).
+quickRS doesn't send your guitar to the output, so the loop is somewhere else:
+usually your interface's direct monitoring and an amp plugin both on, or a
+loopback channel. Check that *Guitar channel* is the socket your guitar is in.
 
 
-### A song needs the Mac SNG key
+### Fret Food is silent
 
-Songs from RS's Mac edition (files ending `_m.psarc`) are encrypted with a
-third key. Open Settings (`F2`) > *Library* > *RS KEYS*, paste it into *Mac
-SNG key* and press *Save keys*; your other keys stay as they are. See
-[GETTING-SONGS](GETTING-SONGS.md#paste-them-in-settings).
-
-
-### quickRS closed when I switched my interface on
-
-An interface whose ASIO driver crashes (a Line 6 HX Stomp's did, #1) used to
-close quickRS (before 0.5.6). Now each driver is tried in a separate helper
-first; one that crashes is left out and Settings > *Sound* > *All devices*
-says so. Pick the interface's *Windows shared* entry, and check the maker's
-site for a newer driver.
+Its sounds go to Windows' default output, not to the output you picked for
+songs. `M` turns its sound on and off.
 
 
 ### The screen goes dark during a song
 
-quickRS keeps the screen on while a song plays, and lets it sleep again when you pause. On Linux it asks your desktop to do this; if
-yours doesn't listen, set the screen's blank time longer in your desktop's
-settings.
+The main app doesn't keep the screen awake yet. Set a longer time in Windows:
+Settings > System > Power.
 
 
-### The text is too small
+### My settings or scores are gone
 
-Settings (`F2`) > *Display* > *TEXT SIZE*: *Standard*, *Large* or *Larger*.
-quickRS also grows with its window, so a bigger window makes everything
-bigger.
+They're in `quickRS Data`, beside the program you started. Another copy of
+`quickRS.exe` in another folder has its own. See
+[Your data](INSTALL.md#your-data).
+
+The main app makes no backups yet, so keep your own:
+[Backups](INSTALL.md#backups).
+
+
+### The logs
+
+`quickRS Data\logs` has a `play-head-....csv` file for each session. Lines that
+start with `#` say how each loop pass or run went: how many notes were hit,
+early or late, or missed, and how early or late you were in the middle. The
+other lines say how smoothly the play head moved, and count audio glitches.

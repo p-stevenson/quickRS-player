@@ -1,368 +1,255 @@
 Playing
 -------
-Pick a song in the library and press `Enter` (or `Shift+Enter` to pick the
-part). `Space` plays and pauses. `Esc` goes back to the library. Every button
-shows its key (on a Mac, Ctrl is Cmd); `F1` (or `?`) shows every key on one sheet, and the
-[README](../README.md#keyboard-shortcuts) has the full list.
+How to use the main app: finding a song, the song screen, and Fret Food.
+Anything here that isn't in the app yet says so. The
+[README](../README.md#keyboard-shortcuts) has every key on one list.
 
-![The player, labelled](../screenshots/player-labelled.png)
-
-The screen has three parts. The **tab** takes the left and
-most of the room. The column on the right starts with a **song card**: the
-song, the part and its tuning, the speed, a key for each part, and your guitar
-input with its meter. Under it are the **tiles**, what you glance at while you
-play: the note you're playing, the Teacher, chord shapes, lyrics,
-score and a tuner. The *Tiles | Controls* switch at the foot of the column
-swaps them for the **controls**: three pages, *Practise*, *Sound* and *View*.
-Along the bottom are the transport and the seek bar, with the *note by note*
-key over it.
-
+* [Home](#home)
+* [The song screen](#the-song-screen)
 * [The tab](#the-tab)
-* [Levels and the Teacher](#levels-and-the-teacher)
-* [Shapes](#shapes)
-* [Loops and slowing down](#loops-and-slowing-down)
-* [Selections and licks](#selections-and-licks)
+* [Loops](#loops)
+* [Slowing down](#slowing-down)
 * [Note by note](#note-by-note)
-* [Ear mode](#ear-mode)
-* [Scoring](#scoring)
-* [Capo songs](#capo-songs)
-* [The tab as a PDF](#the-tab-as-a-pdf)
-* [Pitch and stems](#pitch-and-stems)
-* [What's switched on](#whats-switched-on)
-* [Tiles](#tiles)
+* [The score](#the-score)
+* [Tutor](#tutor)
+* [The left panel](#the-left-panel)
+* [Colours, fonts and sizes](#colours-fonts-and-sizes)
+* [Fret Food](#fret-food)
+
+
+### Home
+
+![Home: every song, with its tuning, parts and level](../screenshots/home.png)
+
+quickRS opens on the song you had last, paused as you left it. The arrow at
+the top left goes to Home.
+
+* The first card is the song you played last, with *Carry on at ...*, *From the
+  start*, and its other parts. Beside it are the songs you played before that.
+* Below is every song quickRS can play. Type in the search box to find a title
+  or artist, and narrow the list by tuning or level (1 to 10; 1 to 3 is easy).
+  A song's level is that of its easiest guitar part.
+* Click a column's name to sort by it, and again to turn the order round.
+* *Random* picks a song from the list as it's filtered now.
+* Clicking a song opens its lead part, or its first part if it has no lead.
+
+The first song in the list is a built-in timing test. See
+[Timing](AUDIO-SETUP.md#timing).
+
+Favourites and playlists have no screen here yet.
+
+
+### The song screen
+
+![The song screen, with a loop on](../screenshots/song.png)
+
+(The songs in these pictures are made up, and the "guitar" is a test signal,
+which is why it scores so badly.)
+
+* **Top:** the song's parts (click one to switch), its tuning and capo, and the
+  *Sound* and *View* menus. The two panel buttons show and hide the sides.
+* **Middle:** the tab.
+* **Left panel** (`N`): shapes, note and neck, technique, tuner.
+* **Right panel** (`B`): score and Tutor.
+* **Bottom:** the song's sections, to jump to, and the controls.
+
+Click the heading of anything in a panel to fold it. It stays folded next time.
+In a window under 1200 pixels wide, only one panel shows at a time.
+
+The line at the foot of the right panel, *Play head: ...*, measures how
+smoothly the tab is running. You can ignore it while you play.
 
 
 ### The tab
 
-The whole part as pages of tab. The current bar is lit, the cursor moves
-through it, and the next notes are ringed. The row you're on sits near the top
-so you see what's coming. Scroll away and the page waits; it follows again
-after a few seconds of playing. Click anywhere to jump there.
+The tab is always four bars to a line. The bar you're in is lit, and a second,
+fainter play head shows where the first will jump to next: the next line, or
+the start of a loop.
 
-* `↑` `↓` zoom.
-* `Alt+←` `Alt+→` make bars narrower or wider; `Alt+↑` `Alt+↓` move the
-  strings further apart or closer. `Alt+0` puts both back.
-* `C` compact rows: more rows on screen.
-* `F` full-screen tab: the whole window is tab. `F` or `Esc` leaves.
-  `F11` makes the window itself full screen.
-* `N` rhythm notation under the tab.
-* `S` sight reading: standard notation over each row of tab, then notation
-  alone, then back to tab. Guitar is written on a treble clef an octave up, as
-  guitar music is; a song's bass part on a bass clef.
-* `A` / `Shift+A` next or previous part; `1`-`6` pick one.
-* `Ctrl+↑` / `Ctrl+↓` harder or easier (see
-  [Levels and the Teacher](#levels-and-the-teacher)).
+* **Click** anywhere to go there. **Drag** to loop what you drag over.
+* Click a **section's name** over the tab to loop that section, and again to
+  stop.
+* `←` `→` move a bar at a time, `Home` goes to the start, and `Z` plays this
+  bar again.
+* Scroll to look around. The tab follows the song again a few seconds later.
 
-A small toolbar floats at the tab's top right: *Tab size* and full screen. *Tab size* opens a card with zoom, bar
-width and string spacing; click a value to put it back.
+**Signs on the notes** show how each is played: hammer-ons, slides, bends, palm
+mutes and so on. Point at one to see what it means. The *Technique* section in
+the left panel explains them with a picture.
 
-![The tab's toolbar with the Tab size card open](../screenshots/tab-tools.png)
+**Under strummed bars** there are rhythm signs, which say how long each strum
+lasts. RS's songs don't store these, so quickRS works them out from when the
+notes come.
 
-Everything else about how the tab is drawn is in Controls > *View* > *ON THE
-TAB*:
-
-* *Written as*: tab, both, or notation (`S`).
-* *Lyrics under the notes*: the song's words on a line under each row, each
-  syllable under its note.
-* *Rhythm notation* (`N`), *Chord names* as charted or in the key (`K`),
-  *Compact rows* (`C`), *Full screen* (`F`).
-* *Bars the same width*: every bar of a row the same width, like a printed
-  songbook, instead of wide bars for busy ones.
-* *Notes the level leaves out, faded*: see
-  [Levels and the Teacher](#levels-and-the-teacher).
-* *Export ... as PDF...*: see [The tab as a PDF](#the-tab-as-a-pdf).
-
-Point at a marked note (a bend, a slide, a palm mute, a harmonic) and a tip
-says what the mark means and how to play it.
-
-**Full screen.** In the full-screen tab your score, the Teacher and the
-Shapes panel float over the tab as see-through cards, folded to small pills
-to begin with ("SCORE 3,100 · 15%"). Click a pill to open its card. They stay
-clear of the row you're reading and the next one, and move to another corner
-when the rows come down to them.
-
-![The full-screen tab, with the Teacher, Shapes and score floating at the foot](../screenshots/tab-full.png)
+**Capo songs** say so at the top ("capo 2"), and the numbers count from the
+capo. There's no switch to play them without one yet.
 
 
-### Levels and the Teacher
+### Loops
 
-RS's songs come with difficulty levels: the same phrase written with a few
-notes, then more, up to everything that's on the record. quickRS uses them so
-a song can grow with you, phrase by phrase.
+Any of these makes a loop:
 
-* **Every phrase has its own level.** With *Auto* on (it's off until you
-  turn it on), play a phrase through and get 90% or more of it, and it steps up (further if every note was on time). Get less
-  than 60% twice in a row and it eases off a little. In between, it stays.
-  Phrases that are the same riff move together.
-* **Slow practice doesn't add notes.** Passes count only at 85% speed or
-  more, so slowing right down to learn the moves never makes a phrase harder.
-* **A change waits its turn.** A step that happens while you play shows up a
-  couple of seconds ahead, never under your fingers.
-* **Where a song starts.** Every song starts with every note (*Full*), and
-  the Teacher tile starts at *By hand*: nothing moves until you turn on
-  *Auto* or press its − / + keys. Controls > *Practise* > *NEW SONGS
-  START AT* changes the start: *Easy* or *Medium* (RS's own levels), or *Auto*
-  (full for a song you've scored at full difficulty, else about where you've
-  got to in your other songs).
-* **What you see.** On the tab, the notes a level leaves out are drawn faded,
-  and a small "lvl 41%" by the bar number marks where a simplified phrase
-  starts. (Controls > *View* > *Notes the level leaves out, faded* turns the
-  faded notes off.)
+* Drag across the tab.
+* `[` where it should start and `]` where it should end. They snap to the
+  nearest beat.
+* *Loop phrase ...* in Tutor (`Shift+L`), or click a phrase in Tutor's strip.
+* Click a section's name on the tab.
 
-The **Teacher** tile is where you see and steer all this:
+`\` or the *Loop* button turns it off, and on again where it last was.
 
-* The song's level, with `−` and `+` (`Ctrl+↓` / `Ctrl+↑`): every phrase a
-  step easier or harder. The *DIFFICULTY* slider in Controls > *Practise*
-  sets it too.
-* A bar for the whole song: a column for each phrase, as wide as the phrase
-  is long and filled to its level. Mastered phrases are green. Click a column
-  to go there.
-* *THIS PHRASE*: its level ("Level 12 of 29"), `−` and `+` for this phrase
-  alone (`Ctrl+Shift+↓` / `Ctrl+Shift+↑`) and a lock that keeps it where it
-  is.
-* *Replay bar* (`Z`) and *Loop phrase* (`Shift+L`), and the speed.
-* *AUTO | BY HAND*. On *By hand* nothing moves unless you move it. The same
-  switch is *Auto: adapt as I play* in Controls > *Practise*.
-
-A song with a single level (many custom songs) says "Every note shows", and
-the practice keys still work. Your levels are remembered for each song and
-part. A run at less than the full level is kept as a run at that level
-("88% lvl 60%" in the library), so it never counts as a full-difficulty
-score.
-
-![The Teacher tile: the song's level, a column for every phrase, and this phrase's level and lock. On the tab, the notes the level leaves out are faded](../screenshots/teacher.png)
+The **lead-in** is what plays before the loop each time round, so you can get
+ready: none, 1 beat, 1 bar or 1.5 seconds. It's the dropdown beside the loop
+buttons, and it's shown as a fainter band over the tab.
 
 
-### Shapes
+### Slowing down
 
-The **Shapes** tile shows how to hold what's coming:
+`-` and `=` change the speed by 5%, from 25% to 150%. The pitch stays the same.
+Click the speed to go back to 100%.
 
-* The shape to hold now as a large chord box: fingers in the dots, a barre as
-  one bar, `x` and `o` over muted and open strings, with its name and a bar
-  that runs out as the change comes ("change in 1.4 s").
-* Between shapes, the next one, large ("NEXT SHAPE · IN 2.1 S").
-* Then the next three, smaller, each with its name and when it comes.
-* *RS | quickRS*: *RS* shows the hand shapes written in the song's file;
-  *quickRS* works them out from the notes. A part whose file has none (mostly
-  single-note parts) uses quickRS's.
-
-Under a capo, shapes are drawn and named as you hold them ("A7sus4 · sounds
-B7sus4"). In the full-screen tab the same thing is a floating
-panel.
-
-![The Shapes tile: the shape to hold now, and the next three](../screenshots/shapes.png)
-
-
-### Loops and slowing down
-
-* `[` and `]` set the loop's start and end. They snap to the beat, and each
-  pass has a short lead-in.
-* `L` loops the section you're in, `Shift+L` the phrase. `\` clears the loop.
-* `PgUp` / `PgDn` go to the previous or next section. Click the section name
-  by the seek bar for a list. Sections say *Riff*, *Chords* or *Solo* where
-  the song's file does, and a thin strip under the seek bar shows where they
-  are.
-* `=` and `Ctrl+=` speed up and slow down, 25% to 150%. The pitch stays the
-  same.
-
-*Controls* > *Practise* has all of it: the speed with 50 / 70 / 100 keys, the
-difficulty, the loop keys, and *PRACTISE IT* with note by note, ear
-mode, the count-in (`Shift+C`) and the click (`Shift+M`).
-
-**The click** plays on the song's beats, the first of each bar a little
-louder, at whatever speed the song is playing.
-
-**Loops that climb.** With *Auto* on, two clean passes of a loop (90% or
-better) take its speed up 5%. At full speed, two clean passes add notes (the
-loop's phrases go up a level) and the speed drops back to 85% to climb again.
-Two rough passes take the last step back. The loop's chip counts ("1 of 2
-clean"), and the next time you set the same loop it starts where you left
-off.
-
-![The practice controls, labelled](../screenshots/controls-labelled.png)
-
-![A loop, labelled](../screenshots/loop-labelled.png)
-
-
-### Selections and licks
-
-Drag across bars on the tab to select them (a plain click still jumps there);
-`Ctrl+click` selects one whole bar, and dragging an edge of the selection
-moves it. The selection is the loop. For your first songs a small note says so.
-
-Right-click a bar, or the selection, for what it can do, each with its key:
-loop it, hear it alone (`P`), hear it slowly
-(`S`, 70%), save it as a lick (`Ctrl+S`), *Practise it* (from 70%, faster as
-it gets clean), loop the whole section, or clear the loop (`\`; `Esc` clears a selection).
-
-Right-click the seek bar to loop the section there. Where the song's file
-marks them, it offers *Loop the solo* or *Loop this riff* instead.
-
-`Ctrl+S` saves the selection (or else the loop) as a lick. The *Saved licks*
-page, in the sidebar under Home, lists them with song, part, section and bars.
-`Enter` opens one with the loop set; `Del` deletes it.
-
-![Right-click a selection: everything it can do, with its keys](../screenshots/tab-menu.png)
+The song plays on at the old speed for a moment while the new one is made.
+Opening another song goes back to 100%.
 
 
 ### Note by note
 
-`W`, the *note by note* key over the seek bar, or *Note by note* in
-*Controls* > *Practise*. The song stops at each note or chord and waits until
-you play it, then goes on. Practise at your own speed, with the band.
+`W`, or the *Note by note* button. The song stops at each note or chord and
+waits until you play it. Practise at your own pace, with the band.
 
-While it waits, the key's name says "your note · Enter skips", or "not that
-one" after a wrong note. On the tab, the note it waits for breathes, and a
-wrong note rings red.
+* *Play* says "Your turn" while it waits, and the note it wants pulses. A wrong
+  note makes it flash red.
+* `Enter` or *Skip* goes on without playing it.
+* It needs your guitar's input picked under *Sound*.
 
-* `Enter` skips the note it's waiting on.
-* `Space` pauses for real.
-* Seeking carries on from the new place.
-
-Note by note isn't scored, and levels and loops don't step up while it's on.
-It turns itself off if the guitar input goes away.
-
-![Note by note, labelled](../screenshots/note-by-note-labelled.png)
-
-![A wrong note while it waits](../screenshots/note-by-note-wrong.png)
+In a loop, a pass counts the notes you got right first time. A run played note
+by note is never kept as your best.
 
 
-### Ear mode
+### The score
 
-`H` hides the tab's notes. Each one appears when you play it right. Use it to
-work a part out by ear with the song as your guide.
+| On the tab | What it means |
+| --- | --- |
+| Green | Hit |
+| Yellow, underlined | Right note, but early or late |
+| Red, struck through | Missed |
+| No colour | Not judged: the song's chart says to ignore it (often the start of a slide, or a trill) |
 
-![Ear mode](../screenshots/ear-mode.png)
+The *Score* section shows your accuracy, your streak and the counts. Early and
+late notes count half. In a loop, each pass is scored by itself.
 
+**best** is your best run of this part, in full: the whole song from start to
+end, at 100% speed, with every note showing and note by note off. Slower runs
+aren't kept as bests in this app yet.
 
-### Scoring
+A missed note may turn red and then yellow: it shows as missed quickly, and
+changes if you play it just after.
 
-As you play, each note is judged, and marked by shape as well as colour so
-they're easy to tell apart: a hit is green, an early or late note is blue
-with a short bar under it (to the left for early, to the right for late), and
-a miss is red and struck through. At the end a card gives accuracy, score,
-hits, early and late notes, misses, and your best runs for that part. Its close key (or `Esc`) hides the
-card and leaves you on the song, to play it again; `Backspace` goes to the
-library.
+Chords are judged as a whole, and not every string has to sound.
 
-**Bests at every speed.** A whole run, start to end, is kept as your best
-for the speed and level you played it at. Finish a song at 75% and the card
-says "New best at 75% speed", with your bests at other speeds beside it; the
-library's *BEST* column and Home show a slow best as "88% at 75%" until you
-have a full-speed one. Your full-speed, full-difficulty high score is still
-kept apart.
-
-A chord is one hit or one miss, as in RS. It counts when at least half
-its notes sound (both notes of a double stop), so up-strums and loose
-down-strums count, while a wrong shape doesn't. If quickRS hears that your
-guitar has drifted out of tune, it tells you once in the song ("Your guitar
-sounds 32¢ flat · tune up a little") rather than quietly marking you down.
-
-For good scoring, [calibrate your input](AUDIO-SETUP.md#calibrating-your-input)
-and check [timing](AUDIO-SETUP.md#timing).
+If good playing isn't counted, see
+[Notes don't count](TROUBLESHOOTING.md#notes-dont-count).
 
 
-### Capo songs
+### Tutor
 
-A song charted with a capo says so: "Capo 2" beside the tuning, and "Put a
-capo on fret 2" before the song starts. The library shows it too ("E Standard
-· capo 2", and *Capo songs* under *TUNING* in the sidebar).
+Tutor decides what comes next when you play something well. You set a goal
+and choose what reaching it does.
 
-Controls > *View* > *CAPO* (only on a capo song) has two switches:
+RS's songs are written at several levels: the same phrase with a few notes,
+then more, up to what's on the record. Songs open with **every note showing**,
+so if a part is too hard, start by turning it down.
 
-* *Count frets from the capo* (on): the tab and the chord shapes count from the capo, as songbooks do, so an open string is 0
-  and the shapes are the ones you hold.
-* *Play without a capo*: no capo to hand? The open strings move to the capo's
-  fret and everything else follows.
+**Your goal**
 
+* *Accuracy*: how well you have to play a pass. 85% to begin with.
+* *Repetitions*: how many good passes in a row, in a loop. 3 to begin with.
 
-### The tab as a PDF
+**What reaching it does.** Three steps, done in this order. Each has a switch:
 
-Controls > *View* > *ON THE TAB* ends with *Export ... as PDF...*. Its label
-says what will be on the page ("Export tab + rhythm + chord names + lyrics as
-PDF..."): whatever the tab is showing now, so pick tab, notation or both, and
-the rows you want, first.
+1. **Difficulty**: more notes, until every note shows. `−` and `+` set the
+   level of the phrase you're in, or of the loop, by hand.
+2. **Speed**: 5% faster, from the speed on the left up to the speed on the
+   right (130% at most).
+3. **Next phrase**: the loop moves on to the next phrase, at your starting
+   speed, with the same goal. A loop of a section moves to the next section, and
+   a loop of 4 other bars to the next 4.
 
-The PDF is A4, black on white whichever look you use, with the title, artist,
-part, tuning, capo and tempo at the top and page numbers at the foot. It
-prints every note of the part; turn on *PDF as I play it now* to print the
-level you're playing instead (the page says which). When it's saved, a notice
-offers *Open*.
+To begin with, only *Next phrase* is on. A step that's off is skipped. The one you're on is lit, with a box for each
+good pass.
 
+*An example.* You loop a phrase at 70% speed, with every note showing. The goal
+is 85%, 3 times, and Speed goes to 100%. Three good passes take you to 75%.
+Three more take you to 80%, and so on. Once you've done it three times at 100%,
+the loop moves to the next phrase, back at 70%.
 
-### Pitch and stems
+**If it goes badly.** Five passes in a row below the goal undo the last step:
+5% slower, or fewer notes. It never goes below your starting speed. One good
+pass starts the count again, and a pass where you play nothing isn't counted.
 
-Both are in *Controls* > *Sound*: *PITCH*, and *STEMS* for a song that has
-them.
+**Without a loop**, only Difficulty does anything. Play a phrase through and
+reach the accuracy once, and that phrase gets more notes. New notes never
+appear right under your fingers: they start at least two seconds ahead.
 
-![The PITCH and STEMS cards, labelled](../screenshots/stems-labelled.png)
+**The strip** has a column for each phrase, as high as its level. Click one to
+loop it, and again to stop. Green means you've played it well with every note.
 
-(The picture is from a small example pack with guitar, drums, vocals and click
-stems.)
-
-**Pitch.** `Shift+↑` and `Shift+↓` (or the `−` and `+` of *TRANSPOSE* on the
-song card, beside the tuning) move the song up or down a semitone at a time,
-from 12 down to 12 up. *Original pitch* puts it back. The tab stays as
-written: the frets don't change, only what you hear. Scoring, the tuner's
-and *this song* tuning expect the shifted pitch, so you can play a song in E standard along with a record tuned down a half
-step. Pitch shift works together with slow-down. A change takes a moment: the
-old version plays until the new one is ready.
-
-![TRANSPOSE on the song card: as written, and two semitones up](../screenshots/transpose.png)
-
-**Stems.** A feedpak can carry the song as separate stems: guitar, bass,
-drums, vocals and so on. quickRS plays all of them together. For each stem
-you get on/off, a level (`−` and `+`) and *SOLO*; a muted stem stays silent
-even when soloed. Turn the guitar down to play the part yourself, or solo the
-bass to hear what it's doing. *As the pack sets them* goes back to the
-pack's own mix (when the pack has a full mixdown, that plays then).
-
-Psarcs have one mixed track, so they have pitch but no stems.
-
-The pitch and the mix are remembered per song.
+Some songs, custom ones especially, have only one level. Difficulty is greyed
+out for those, and the rest still works.
 
 
-### What's switched on
+### The left panel
 
-The player shows what you've changed. Red means something is taken away: with
-your guitar muted (`M`) the GUITAR knob reads MUTED. Amber means something is
-changed from normal: the speed knob off 100%, a pitch shift (*TRANSPOSE*
-shows the amount and what to tune to), a loop, a sync or guitar timing change.
+* **Shapes**: the chord shape to hold now, with finger numbers (1 is your index
+  finger, T your thumb), then the next three and how many bars away they are.
+  A part with no chords says so.
+* **Note and neck**: the note to play now, filled in, and the next one,
+  outlined, on a picture of the neck.
+* **Technique**: how to play what's coming up in this phrase or loop, rhythm
+  signs included, with the one you're on lit.
+* **Tuner**: set to the song's own tuning. Play one string. The bars drift left
+  when it's flat and right when it's sharp, and stand still when it's in tune.
+  It works out which string you're playing. To tune one that's far off, click
+  that string first, and again to go back.
 
-While a mode is on (a loop, ear mode), a chip beside the *note by note* key
-says so; click it, or its
-×, to turn it off. Nothing shows there when nothing is on. A key that does
-something shows its keycap and what it did at the tab's foot.
+
+### Colours, fonts and sizes
+
+*View*, at the top, has:
+
+* **Colours**: Nord, Gruvbox, Mocha, Macchiato, Latte (light) and Plectrify.
+* **Tab font**: Inter, JetBrains Mono, Atkinson or Plex Mono.
+* **Tab size**: Small, Medium or Large.
+
+`F11` is full screen.
 
 
-### Tiles
+### Fret Food
 
-The column at the right has tiles, in this order to begin with: *Note & chord* (on a
-piano or the guitar neck), *Teacher*, *Shapes*, *Lyrics* (`Y`), *Score* and
-*Tuner*. Drag a tile by its top edge to move it. Hover a tile and the key at
-its top folds it to a slim strip; click the strip to open it again. Settings >
-*Display* > *SONG SCREEN* sets the order too. The *Tiles | Controls* switch
-at the foot of the column swaps the tiles for the
-[controls](#loops-and-slowing-down), and the keyboard key beside it opens the
-sheet of every key (`F1`).
+A game for practising chord changes: customers order dishes, and you cook them
+by strumming the right chords. Open it with the *Fret Food* button at the top.
+Your song is paused meanwhile.
 
-**The tuner** opens on the song's own tuning (what it sounds like, with a pitch
-shift) and works out by itself whether it's a guitar or a bass part: a bass
-part gets a bass tuner. The dots
-beside *TUNER* pick its face: rack lamps, a needle meter, a strobe, a pedal, or
-the digital one. Click a string to tune that one
-alone, however far off it is; click it again to go back. The sliders key opens
-the string editor: up and down keys set any string to any note (a dropped
-string for a song the chart has in standard, say), and the round arrow goes
-back to the song's tuning.
+Choose a mode before you start:
 
-**The note widget** is a small window that stays on top of everything, for
-when quickRS is behind another program: the note you're playing, the key
-quickRS thinks you're in, and that key's scale on the neck. Its three views
-are *NOTE* (just the note), *NECK* and *ALL*, which adds strips you can fold:
-*SCALE*, *CHORD*, *HOLD* (how to hold what the open song plays now, with
-fingers) and *HEAT* (where you've been playing). It follows the look you
-picked. Right-click it for its menu: the views, size, opacity, a lock that
-lets clicks through, and *Close*. It's off to begin
-with: turn it on in the first-time setup's *EXTRAS*, or in Settings >
-*Display* > *NOTE WIDGET*.
+* **Practice**: new chord shapes in short recipes. You can't fail.
+* **Loop**: one pair of chords, changed back and forth.
+
+You also choose how many burners, and whether the fingering always shows
+(*Guided*) or only the chord's name (*Memory*).
+
+| Key | What it does |
+| --- | --- |
+| `P` | Pause |
+| `H` | Show the fingering |
+| `M` | The game's sound |
+| `I` | Show what it heard |
+
+*Scanlines* at the bottom turns the old-screen effect on and off.
+
+* It listens through the input picked under *Sound*.
+* Its own sounds come from Windows' default output, which may not be the one
+  quickRS plays songs on.
+* F and the barre F sound alike, so either counts.
+* The original game's scored modes (Service and Sprint) aren't in this version.
+
+Fret Food is by [cracklydisc](https://github.com/cracklydisc/feedBack-plugin-fret-food).

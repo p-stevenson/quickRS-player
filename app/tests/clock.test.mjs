@@ -5,7 +5,7 @@ import { ClockMap, SongClock } from "../ui/clock.js";
 import { LEFT, Layout, SIZES, isStrummed, leadStart, nearest } from "../ui/layout.js";
 import { Marks, along, percent } from "../ui/score.js";
 import { fretsText, neckBase, shapeWindow } from "../ui/side.js";
-import { levelOf, phraseAt, phraseSpan, steps } from "../ui/teacher.js";
+import { levelOf, phraseAt, phraseSpan, steps } from "../ui/tutor.js";
 import { bendText, neighbours, palmRuns, rhythm, signs, tip, valueWays, valuesIn, waysIn } from "../ui/technique.js";
 import { drift, reading } from "../ui/tuner.js";
 
@@ -165,7 +165,7 @@ test("the meter goes by decibels, and no score is a dash", () => {
   assert.deepEqual([percent(null), percent(0.876)], ["–", "88%"]);
 });
 
-test("Teacher's steps: the one going on, the ones done, and the ones folded", () => {
+test("Tutor's steps: the one going on, the ones done, and the ones folded", () => {
   const goal = { notes: true, speed: true, next: true, top: 100 };
   const at = { looping: true, level: { full: 0.75, says: "9/12" }, start: 70, speed: 70, step: "notes", opened: new Set() };
   const look = (goal, at) => Object.values(steps(goal, at)).map((s) => [s.now ? "now" : s.done ? "done" : "", s.controls, s.says]);
@@ -181,7 +181,7 @@ test("Teacher's steps: the one going on, the ones done, and the ones folded", ()
   assert.equal(steps({ ...goal, notes: false }, full).notes.done, false);
 });
 
-test("Teacher finds the phrase being played, and adds up a loop's levels", () => {
+test("Tutor finds the phrase being played, and adds up a loop's levels", () => {
   const phrases = [{ level: 3 }, { level: 0 }, { level: 6 }];
   assert.deepEqual(levelOf(phrases, [12, 0, 12], [0, 0]), { full: 0.25, says: "3/12" });
   assert.deepEqual(levelOf(phrases, [12, 0, 12], [0, 2]), { full: 0.375, says: "38%" });

@@ -97,7 +97,7 @@ export class Layout {
     this.rhythmY = this.bottom + 11 + under;
     let y = 0;
     const room = Math.max(200, width - LEFT - 2 - PAD);
-    // what the bars need, with every note there (Teacher may show fewer)
+    // what the bars need, with every note there (Tutor may show fewer)
     const spacing = chart.spacing ?? chart.notes.map((n) => [n.t, n.string, n.token.length]);
     const least = room * 0.12;
     const crowds = chart.bars.map((b) => crowding(spacing, b));

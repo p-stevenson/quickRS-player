@@ -7,7 +7,7 @@ name = "quickrs-webui"
 description = "quickRS: a practice player for guitar"
 version = "0.7.0"
 edition = "2024"
-# (ui/fretfood is AGPL, so the built app is too: see LICENSING in README.md)
+# (ui/fretfood is AGPL, so the built app is too: see Licensing in README.md)
 license = "MIT AND AGPL-3.0-or-later"
 rust-version = "1.95"
 

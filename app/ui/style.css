@@ -230,10 +230,10 @@ summary > span { margin-left: auto; font-weight: 400; }
 #technique-rhythm h2 { margin: 12px 0 8px; }
 .chip.now { border-color: var(--acc); }
 #note-next { font-weight: 600; color: var(--ink); }
-#teacher-where { display: flex; align-items: center; gap: 8px; min-height: 22px; }
-#teacher-name { font-size: 16px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#teacher-looping { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--acc); font-size: 13px; }
-#teacher-looping .icon { width: 14px; height: 14px; }
+#tutor-where { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+#tutor-name { font-size: 16px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tutor-looping { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--acc); font-size: 13px; }
+#tutor-looping .icon { width: 14px; height: 14px; }
 #phrase-bars { display: flex; gap: 2px; height: 34px; margin: 14px 0; }
 #phrase-bars button { display: flex; align-items: flex-end; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: var(--edge); }
 #phrase-bars button span { width: 100%; background: var(--muted); opacity: 0.65; }
@@ -242,7 +242,7 @@ summary > span { margin-left: auto; font-weight: 400; }
 #phrase-bars button.looped { outline: 2px solid var(--acc); outline-offset: 1px; }
 #goal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
 #goal label { font-size: 12.5px; color: var(--muted); }
-#teacher select { width: 100%; min-width: 0; height: 34px; padding: 0 6px; font-size: 13.5px; }
+#tutor select { width: 100%; min-width: 0; height: 34px; padding: 0 6px; font-size: 13.5px; }
 #goal select { display: block; margin-top: 5px; }
 #steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .step { display: flex; gap: 11px; margin: 0 -10px; padding: 10px; border-radius: 9px; }

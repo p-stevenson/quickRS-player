@@ -8,7 +8,7 @@ import { keep, kept, look, lookMenu, showLook } from "./look.js";
 import { Marks, showLevel, showScore } from "./score.js";
 import { diagram, fretsText, neck, neckBase, svg } from "./side.js";
 import { TechniquePanel, draw, neighbours, palmRuns, rhythm, signs, tip } from "./technique.js";
-import { TeacherPanel, phraseAt, phraseSpan } from "./teacher.js";
+import { TutorPanel, phraseAt, phraseSpan } from "./tutor.js";
 import { Tuner } from "./tuner.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -22,7 +22,7 @@ let state = { playing: false, buffering: false, speed: 1, start: 1, range: null,
 let current = null; // the open song: its row in the list, and the part
 let noteEls = [];
 const marks = new Marks();
-const teacher = new TeacherPanel($, {
+const tutor = new TutorPanel($, {
   loop: (i) => loopOver(phraseSpan(chart, i)),
   change: (goal) => send("teach", { ask: { what: "goal", goal } }),
   start: (percent) => setSpeed(percent),
@@ -34,7 +34,7 @@ const food = new FretFood($("food"), {
   input: () => playing?.input,
   fullScreen: () => send("full_screen"),
 });
-let taught = null; // Teacher's levels as last sent (they can come before the chart they're of)
+let taught = null; // Tutor's levels as last sent (they can come before the chart they're of)
 let playing = null; // what the session last said of the guitar
 
 function say(text) {
@@ -497,7 +497,7 @@ function showPlace() {
     if (f !== s.shown) s.done.style.transform = `scaleX(${f})`;
     s.shown = f;
   }
-  teacher.show({
+  tutor.show({
     t: phrasePlace(),
     name: placeName(),
     range: state.range,
@@ -599,7 +599,7 @@ function heard(u) {
   state = u;
   if (ranged) {
     drawRange();
-    if (playing) played({ ...playing, marks: [], tab: null, teacher: null, says: null });
+    if (playing) played({ ...playing, marks: [], tab: null, tutor: null, says: null });
   }
   if (changed) showState();
 }
@@ -607,16 +607,16 @@ function heard(u) {
 /** What was played: marks on the notes, the score and the guitar's level. */
 function played(u) {
   if (u.tab) retab(u.tab);
-  if (u.teacher) {
-    taught = { chart: u.chart, view: u.teacher };
-    if (chart && u.chart === chart.id) teacher.take(u.teacher);
+  if (u.tutor) {
+    taught = { chart: u.chart, view: u.tutor };
+    if (chart && u.chart === chart.id) tutor.take(u.tutor);
   }
   if (u.says) say(u.says);
   const mine = chart && u.chart === chart.id;
   if (mine && u.marks.length) marks.take(u.marks, noteEls);
   if (layout) showHeld(mine ? u.held : null);
   if (u.wrong > (playing?.wrong ?? 0)) showWrong();
-  const { level, marks: _, tab: _tab, teacher: _teacher, says: _says, held: _held, wrong: _wrong, pitch, strums, ...score } = u;
+  const { level, marks: _, tab: _tab, tutor: _tutor, says: _says, held: _held, wrong: _wrong, pitch, strums, ...score } = u;
   tuner.hear(u.input, pitch);
   for (const strum of strums) food.hear(strum);
   if (level !== playing?.level) showLevel($, level);
@@ -748,9 +748,9 @@ async function openSong(row, part = mainPart(row), t = 0, left = null) {
   if (mine !== opening) return;
   chart = c;
   marks.open(c.notes);
-  teacher.open(c);
+  tutor.open(c);
   tuner.open(c);
-  if (taught?.chart === c.id) teacher.take(taught.view);
+  if (taught?.chart === c.id) tutor.take(taught.view);
   $("opening").hidden = true;
   $("about").textContent = [c.tuning, c.capo ? `capo ${c.capo}` : ""].filter(Boolean).join(" · ");
   $("warning").textContent = c.warning;
@@ -902,7 +902,7 @@ $("by-note").addEventListener("click", byNote);
 $("skip").addEventListener("click", () => send("skip_note"));
 for (const [id, what] of Object.entries({ "phrase-easier": "down", "phrase-harder": "up" }))
   $(id).addEventListener("click", () => {
-    const phrases = teacher.phrases(phrasePlace());
+    const phrases = tutor.phrases(phrasePlace());
     if (phrases) send("teach", { ask: { what, phrases } });
   });
 $("replay-bar").addEventListener("click", replayBar);
@@ -1112,7 +1112,7 @@ async function selftest(seconds) {
   await ask("seek", { t: 60 });
   await wait(seconds * 0.3);
   must(here() > 60 && here() < 62 + seconds * 0.3, `the seek went to ${here()}`);
-  // Teacher: fewer notes from the phrase at 64 s on, everything else staying where it was
+  // Tutor: fewer notes from the phrase at 64 s on, everything else staying where it was
   const [bars, notes] = [layout.bars.length, chart.notes.length];
   await ask("seek", { t: 50 });
   await ask("teach", { ask: { what: "down", phrases: [3, 11] } });
@@ -1121,7 +1121,7 @@ async function selftest(seconds) {
   const count = (a, b) => chart.notes.filter((n) => n.t >= a && n.t < b).length;
   must(chart.notes.length < notes && count(48, 64) === 32 && count(64, 80) === 16, `the easier tab has ${chart.notes.length} notes`);
   must(layout.bars.length === bars && noteEls.every((e, i) => e.textContent === chart.notes[i].token), "the easier tab is drawn wrong");
-  must($("teacher-level").textContent === `Song ${easier}%`, `the song's level says ${$("teacher-level").textContent}`);
+  must($("tutor-level").textContent === `Song ${easier}%`, `the song's level says ${$("tutor-level").textContent}`);
   // the tuner, with the test signal in: an open A
   if (playing?.input === "on" && tunerOn) {
     for (let k = 0; !tuner.tuned && k < 30; k++) await wait(0.1);

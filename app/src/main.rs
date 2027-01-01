@@ -1,6 +1,5 @@
-//! A trial of a web UI on quickRS's own audio engine: one window (Tauri: WebView2 on Windows) that opens a song and
-//! shows its tab, with play, seek, loop and slow-down. It answers one question: does a play head drawn by a web page
-//! keep in step with the engine's clock, smoothly?
+//! quickRS, the app: one window (Tauri: WebView2 on Windows) with a web page in it, on quickRS's own audio engine. This
+//! file is the window and the page's commands; the song itself is `session`'s. See ../README.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod chart;
@@ -8,8 +7,8 @@ mod guitar;
 mod session;
 mod steady;
 mod strum;
-mod teacher;
 mod tuner;
+mod tutor;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -103,7 +102,7 @@ fn skip_note(s: S) {
 }
 
 #[tauri::command(async)]
-fn teach(s: S, ask: teacher::Ask) {
+fn teach(s: S, ask: tutor::Ask) {
     s.teach(ask);
 }
 
