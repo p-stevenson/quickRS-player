@@ -8,6 +8,13 @@ footer { flex: none; display: flex; align-items: center; gap: 18px; height: 50px
 .space { flex: 1; }
 button { height: 34px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 8px; background: var(--page); color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; }
 button:hover { background: var(--lit); }
+button[aria-pressed="true"] { background: var(--sel); }
+/* Dark lines, about one to each of the picture's 270 rows; page.js sets them in whole screen pixels, so they're all alike. The chord diagrams (.kc-over) are drawn over them. */
+.scanlines .kc-stack::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(transparent calc(var(--row) - var(--dark)), rgb(0 0 0 / 30%) 0) 0 0 / 100% var(--row);
+}
+.kc-over { z-index: 1; }
 #again { border: 0; background: var(--acc); color: var(--accink); }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 #recap { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--page) 80%, transparent); }

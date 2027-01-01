@@ -13,4 +13,4 @@ Changed for quickRS, 2027-01-01:
   `src/art/props.js` and `src/scene.js` use it.
 - `src/options.js` offers Practice and Loop only, and starts on Practice with three burners.
 - `src/game.js` starts from `page.js` instead of the plugin host, and waits for an input instead of closing.
-- `index.html`, `page.css` and `page.js` (new) are the page around it.
+- `index.html`, `page.css` and `page.js` (new) are the page around it; it draws the scanlines.
