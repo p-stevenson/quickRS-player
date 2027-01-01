@@ -189,6 +189,9 @@ pub struct OutputSide {
     playing: bool,
     /// The song starts from silence in the next block it plays.
     fade_in: bool,
+    /// The version of the song that played before a change of speed (None: the song itself) and its frame, to fade
+    /// out under the new one.
+    leaving: Option<(Option<Arc<StretchBuffer>>, usize)>,
     /// Paused: the next block fades the song out, then it stops.
     fade_out: bool,
     song_gain: Ramp,
@@ -235,6 +238,7 @@ impl OutputSide {
             frame: 0,
             playing: state.playing,
             fade_in: state.playing,
+            leaving: None,
             fade_out: false,
             song_gain: Ramp::new(state.song_gain),
             guitar_gain: Ramp::new(state.guitar_gain),
@@ -292,6 +296,7 @@ impl OutputSide {
                     if let Some(old) = self.stretched.take() {
                         discard(&mut self.trash, Trash::Stretch(old));
                     }
+                    self.stop_leaving();
                     self.speed = 1.0;
                     self.frame = 0;
                     self.playing = false;
@@ -325,7 +330,11 @@ impl OutputSide {
                 OutCmd::Mark(n) => self.mark = Some(n),
                 OutCmd::Speed(speed, buf) => {
                     let t = self.time_of(self.frame);
-                    if let Some(old) = std::mem::replace(&mut self.stretched, buf) {
+                    let old = std::mem::replace(&mut self.stretched, buf);
+                    if self.playing && !self.fade_in && self.leaving.is_none() {
+                        self.leaving = Some((old, self.frame));
+                        self.fade_in = true;
+                    } else if let Some(old) = old {
                         discard(&mut self.trash, Trash::Stretch(old));
                     }
                     self.speed = if self.stretched.is_some() { speed } else { 1.0 };
@@ -386,10 +395,17 @@ impl OutputSide {
         }
     }
 
+    fn stop_leaving(&mut self) {
+        if let Some((Some(old), _)) = self.leaving.take() {
+            discard(&mut self.trash, Trash::Stretch(old));
+        }
+    }
+
     /// Mix the song into the stereo scratch; returns false while the slowed-down audio here isn't ready. Fades it
     /// in on the block it starts and out on the block it's paused in (stopping where the fade ends).
     fn mix_song(&mut self, frames: usize) -> bool {
         if !self.playing {
+            self.stop_leaving();
             return true;
         }
         let start = self.frame;
@@ -411,6 +427,25 @@ impl OutputSide {
             }
         };
         let (g0, step) = self.song_gain.block(frames);
+        if let Some((old, at)) = &self.leaving {
+            for i in 0..fade.min(frames) {
+                let g = (g0 + step * i as f32) * (1.0 - (i + 1) as f32 / fade as f32);
+                let f = at + i;
+                let (l, r) = match (old, &self.song) {
+                    (Some(o), _) if f < o.frames && o.is_ready(f, f + 1) => {
+                        (o.sample(2 * f), o.sample(2 * f + 1))
+                    }
+                    (None, Some(s)) if f < s.frames() => (
+                        s.samples[2 * f] as f32 / 32768.0,
+                        s.samples[2 * f + 1] as f32 / 32768.0,
+                    ),
+                    _ => break,
+                };
+                self.mix[2 * i] += l * g;
+                self.mix[2 * i + 1] += r * g;
+            }
+        }
+        self.stop_leaving();
         if let Some(st) = &self.stretched {
             if !st.is_ready(start, start + frames) {
                 if fade_out {

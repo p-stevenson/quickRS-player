@@ -185,6 +185,13 @@ pub struct StretchBuffer {
     ready: Box<[AtomicBool]>,
 }
 
+/// `n` samples of silence, straight from zeroed memory: written out one by one, a song's worth (hundreds of MB at
+/// 96 kHz) held up whoever asked for it by a tenth of a second.
+fn silence(n: usize) -> Box<[AtomicU32]> {
+    // SAFETY: an AtomicU32 has the same memory as a u32, for which all zeroes is 0.
+    unsafe { Box::new_zeroed_slice(n).assume_init() }
+}
+
 impl StretchBuffer {
     pub fn new(rate: u32, speed: f64, frames: usize, chunk_frames: usize) -> StretchBuffer {
         let chunks = frames.div_ceil(chunk_frames.max(1));
@@ -193,7 +200,7 @@ impl StretchBuffer {
             speed,
             frames,
             chunk_frames: chunk_frames.max(1),
-            samples: (0..frames * 2).map(|_| AtomicU32::new(0)).collect(),
+            samples: silence(frames * 2),
             ready: (0..chunks).map(|_| AtomicBool::new(false)).collect(),
         }
     }

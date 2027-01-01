@@ -1860,7 +1860,7 @@ impl Scorer {
 
     /// Note by note: the song is held at group `gi` until it's played. Every pluck fed is checked against it alone,
     /// whenever it came (the song isn't moving, so its time doesn't count); a hammer-on, pull-off or tap is also
-    /// looked for in the live signal (unless its pitch was just played, which would still be ringing). Played, it's
+    /// looked for in the live signal (unless its pitch was just played and would still be ringing). Played, it's
     /// judged a hit. Only plucks at capture index `since` or later count as wrong (one just before the hold was
     /// likely meant for the note before). Plucks after the one that played it stay for the scorer.
     pub fn wait_on(&mut self, gi: usize, since: u64, live: &Live, now_wall: f64) -> Held {
@@ -1870,7 +1870,7 @@ impl Scorer {
         if g.state.is_some() {
             return Held::Played;
         }
-        let (legato, live_ok) = (g.legato && !g.muted, g.repeats.is_empty());
+        let (legato, live_ok) = (g.legato && !g.muted, g.repeats.is_empty() || self.stopped(gi));
         let mut out = Held::Waiting;
         let pending = std::mem::take(&mut self.pending);
         let mut rest = pending.into_iter();
@@ -1930,6 +1930,20 @@ impl Scorer {
             }
         }
         out
+    }
+
+    /// Whether what was played before group `gi`, a single note, can't be ringing on at its pitch: the note just before
+    /// it was heard on the same string, at another pitch (a trill, or the same slide again).
+    fn stopped(&self, gi: usize) -> bool {
+        let Some(before) = gi.checked_sub(1).map(|i| &self.groups[i]) else {
+            return false;
+        };
+        let g = &self.groups[gi];
+        one_string(g)
+            && one_string(before)
+            && before.strings == g.strings
+            && before.midis != g.midis
+            && !matches!(before.state, None | Some(Judgement::Miss))
     }
 
     fn legato(&mut self, now: f64, live: &Live, now_wall: f64) {

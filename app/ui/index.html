@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en" data-theme="nord">
+  <head>
+    <meta charset="utf-8" />
+    <title>quickRS</title>
+    <link rel="stylesheet" href="themes.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body data-view="home">
+    <header id="bar">
+      <div class="on-home">
+        <h1>quickRS</h1>
+      </div>
+      <div class="on-song">
+        <button id="back" class="square" aria-label="Back to the songs" title="Back to the songs"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <h1 id="title"></h1>
+        <span id="artist" class="quiet"></span>
+        <div id="parts" class="choice" role="group" aria-label="Part"></div>
+        <span id="about" class="quiet"></span>
+        <span id="warning"></span>
+      </div>
+      <div class="on-food">
+        <button id="food-back" class="square" aria-label="Back" title="Back"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <h1>Fret Food</h1>
+        <span class="quiet">chord changes</span>
+      </div>
+      <span class="space"></span>
+      <label id="search-box" class="on-home"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="search" type="search" placeholder="Search songs and artists" aria-label="Search songs and artists" spellcheck="false" /></label>
+      <button id="random" class="on-home"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l10 10h3M4 17h3l3-3M14 10l3-3h3M18 5l2 2-2 2M18 15l2 2-2 2"/></svg> Random</button>
+      <button id="food-open" title="Practise chord changes in a kitchen">Fret Food</button>
+      <div class="menu">
+        <button aria-expanded="false" aria-controls="sound">Sound</button>
+        <div id="sound" class="pop" hidden>
+          <h2>Sound</h2>
+          <label class="line">Output <select id="output"></select></label>
+          <label class="line">Input <select id="input"></select></label>
+          <label class="line">Guitar channel <select id="channel"></select></label>
+          <label class="line">Song volume <input class="volume" type="range" min="0" max="100" value="80" /></label>
+          <div class="line tall">
+            <label class="spread">Play head timing <output id="picture-says" class="mono">0 ms</output>
+              <input id="picture" type="range" min="-150" max="150" step="5" value="0" /></label>
+            <p class="ends"><span>Later</span><button id="picture-zero" class="small">Set to 0</button><span>Earlier</span></p>
+            <p class="quiet small">Play the timing test (first in the song list) and move this until the play head reaches each number on its click.</p>
+          </div>
+          <p id="audio-says" class="line quiet small"></p>
+        </div>
+      </div>
+      <div class="menu">
+        <button aria-expanded="false" aria-controls="view">View</button>
+        <div id="view" class="pop" hidden>
+          <h2>Look</h2>
+          <label class="line">Colours <select id="theme"></select></label>
+          <div class="line tall">Tab font<div id="fonts" role="group" aria-label="Tab font"></div></div>
+          <div class="line">Tab size<div id="sizes" class="choice" role="group" aria-label="Tab size"></div></div>
+        </div>
+      </div>
+      <button id="tools-toggle" class="square on-song" title="Show or hide the left panel (N)" aria-label="Show or hide the left panel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></svg></button>
+      <button id="side-toggle" class="square on-song" title="Show or hide the right panel (B)" aria-label="Show or hide the right panel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/></svg></button>
+      <button id="full" class="square" aria-label="Full screen" title="Full screen (F11)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </header>
+
+    <main id="home">
+      <div id="cards" hidden>
+        <section id="carry" aria-label="Carry on"></section>
+        <section id="recent-card" aria-label="Recently played">
+          <h2>Recently played</h2>
+          <div id="recent"></div>
+        </section>
+      </div>
+      <div id="filters">
+        <select id="tuning" aria-label="Tuning"></select>
+        <select id="level" aria-label="Level">
+          <option value="">Any level</option>
+          <option value="1-3">Easy, 1–3</option>
+          <option value="4-6">Medium, 4–6</option>
+          <option value="7-10">Hard, 7–10</option>
+        </select>
+        <span id="count" class="quiet"></span>
+      </div>
+      <div id="list">
+        <table>
+          <thead>
+            <tr>
+              <th data-by="title"><button>Song</button></th>
+              <th data-by="artist"><button>Artist</button></th>
+              <th data-by="tuning"><button>Tuning</button></th>
+              <th data-by="parts"><button>Parts</button></th>
+              <th data-by="level"><button>Level</button></th>
+              <th data-by="played"><button>Played</button></th>
+              <th data-by="length"><button>Length</button></th>
+            </tr>
+          </thead>
+          <tbody id="songs"></tbody>
+        </table>
+      </div>
+    </main>
+
+    <main id="song">
+      <aside id="tools" aria-label="Shapes, notes, technique and tuner">
+        <details id="shapes" open>
+          <summary>Shapes <span id="shape-in" class="quiet mono"></span></summary>
+          <div id="shape-now"></div>
+          <div id="shape-next"></div>
+        </details>
+        <details id="notes" open>
+          <summary>Note and neck</summary>
+          <p id="note-says"><b id="note-now"></b> <span id="note-where"></span> <span class="quiet">then <b id="note-next"></b></span></p>
+          <div id="neck"></div>
+        </details>
+        <details id="technique" open>
+          <summary>Technique <span id="technique-next" class="quiet"></span></summary>
+          <div id="technique-card" hidden>
+            <div id="technique-picture"></div>
+            <div>
+              <b id="technique-name"></b>
+              <p id="technique-how"></p>
+            </div>
+          </div>
+          <p id="technique-none" class="quiet"></p>
+          <div id="technique-chips" class="chips"></div>
+          <div id="technique-rhythm" hidden>
+            <h2>Rhythm</h2>
+            <div id="technique-values" class="chips"></div>
+          </div>
+        </details>
+        <details id="tuner" open>
+          <summary>Tuner <span id="tuner-hz" class="quiet mono"></span></summary>
+          <p id="tuner-off" class="quiet"></p>
+          <div id="tuner-on" hidden>
+            <div id="tuner-now">
+              <p><b id="tuner-note">–</b><span id="tuner-octave" class="quiet"></span><span id="tuner-cents" class="mono"></span></p>
+              <div id="strobe" class="quiet" role="img" aria-label="Strobe" title="Play one string. Bars drift left when it's flat, right when it's sharp, and stand still in tune."></div>
+            </div>
+            <div id="tuner-strings" role="group" aria-label="Strings"></div>
+          </div>
+        </details>
+      </aside>
+      <div id="stage">
+        <div id="scroll" tabindex="-1">
+          <div id="tab">
+            <div id="now"></div>
+            <div id="range"></div>
+            <div id="rows"></div>
+            <div id="head-next" class="head" hidden></div>
+            <div id="head" class="head" hidden></div>
+          </div>
+        </div>
+        <div id="fade"></div>
+        <p id="opening" class="quiet" hidden></p>
+      </div>
+      <aside id="side" aria-label="Score and practice">
+        <details id="score" open>
+          <summary>Score <span id="score-best" class="quiet mono"></span></summary>
+          <p id="score-off" class="quiet"></p>
+          <div id="score-on" hidden>
+            <p class="score-line"><b id="accuracy">–</b> <span class="quiet">streak <b id="streak">0</b></span></p>
+            <div id="score-bar" aria-hidden="true"><span class="hit"></span><span class="off"></span><span class="missed"></span></div>
+            <p class="score-line counts quiet">
+              <span><b id="n-hit">0</b> hit</span><span><b id="n-off">0</b> early/late</span><span><b id="n-missed">0</b> missed</span>
+            </p>
+          </div>
+        </details>
+        <details id="teacher" open>
+          <summary>Teacher <span id="teacher-level" class="quiet" title="How much of the song's notes you have"></span></summary>
+          <p id="teacher-where"><b id="teacher-name"></b><span id="teacher-looping" title="Click the phrase again to stop" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></svg>Looping</span></p>
+          <div id="phrase-bars" role="group" aria-label="Phrases: click one to loop it"></div>
+          <div id="goal">
+            <label title="What a pass has to reach. Early and late notes count half.">Accuracy<select id="goal-target"></select></label>
+            <label title="Good passes in a row, in a loop">Repetitions<select id="goal-times"></select></label>
+          </div>
+          <ol id="steps">
+            <li id="step-notes" class="step">
+              <span class="mark" aria-hidden="true"><span>1</span><svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <div class="step-body">
+                <div class="step-head">
+                  <button class="step-name">Difficulty<span class="says mono"></span></button>
+                  <button id="goal-notes" role="switch" aria-checked="false" aria-label="Difficulty" title=""><span></span></button>
+                </div>
+                <div class="controls">
+                  <button id="phrase-easier" class="square" aria-label="Fewer notes" title="Fewer notes">−</button>
+                  <span id="phrase-level" class="mono"></span>
+                  <button id="phrase-harder" class="square" aria-label="More notes" title="More notes">+</button>
+                </div>
+              </div>
+            </li>
+            <li id="step-speed" class="step">
+              <span class="mark" aria-hidden="true"><span>2</span><svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <div class="step-body">
+                <div class="step-head">
+                  <button class="step-name">Speed<span class="says mono"></span></button>
+                  <button id="goal-speed" role="switch" aria-checked="false" aria-label="Speed" title="In a loop: 5% faster each time you reach the goal, once every note shows"><span></span></button>
+                </div>
+                <div class="controls">
+                  <select id="goal-start" aria-label="Start speed" title="The speed each loop starts at"></select>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                  <select id="goal-top" aria-label="Top speed" title="The speed to reach"></select>
+                </div>
+              </div>
+            </li>
+            <li id="step-next" class="step">
+              <span class="mark" aria-hidden="true"><span>3</span><svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <div class="step-body">
+                <div class="step-head">
+                  <button class="step-name">Next phrase<span class="says mono"></span></button>
+                  <button id="goal-next" role="switch" aria-checked="false" aria-label="Next phrase" title="Moves the loop on once the steps above are done. A loop of other bars moves on by as many."><span></span></button>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <div id="goal-now" hidden>
+            <div id="goal-bar" aria-hidden="true"><span></span></div>
+            <p><span id="goal-dots" role="img"></span><span id="goal-count" class="quiet mono"></span></p>
+          </div>
+          <button id="loop-phrase" class="main" title="Loop it (Shift+L)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></svg><span id="loop-says"></span></button>
+        </details>
+        <p id="steady" class="quiet small">Play head: not measured yet</p>
+      </aside>
+      <footer>
+        <div id="strip" role="group" aria-label="Sections"></div>
+        <div id="controls">
+          <button id="prev" class="square" aria-label="Previous bar" title="Previous bar (left arrow)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-8 6 8 6zM6 6v12"/></svg></button>
+          <button id="play" class="main" title="Play or pause (Space)">Play</button>
+          <button id="next" class="square" aria-label="Next bar" title="Next bar (right arrow)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l8 6-8 6zM18 6v12"/></svg></button>
+          <button id="replay-bar" class="square" aria-label="Play this bar again" title="Play this bar again (Z)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5M4.6 10A8 8 0 1 1 4 13"/></svg></button>
+          <span id="time" class="mono"><span id="time-now">0:00</span> <span id="time-all" class="quiet"></span></span>
+          <div class="group" role="group" aria-label="Speed">
+            <button id="slower" aria-label="Slower" title="Slower ( − )">−</button>
+            <button id="speed" title="Back to 100%"><span class="quiet">Speed</span> <span id="speed-says" class="mono">100%</span></button>
+            <button id="faster" aria-label="Faster" title="Faster ( = )">+</button>
+          </div>
+          <div class="group" role="group" aria-label="Loop">
+            <button id="loop-a" class="mono" aria-label="Loop from here" title="Loop from here ( [ )">[</button>
+            <button id="loop" aria-pressed="false" title="Loop on or off ( \ )">Loop</button>
+            <button id="loop-b" class="mono" aria-label="Loop to here" title="Loop to here ( ] )">]</button>
+            <select id="lead" aria-label="Lead-in before the loop" title="What plays before the loop each time round">
+              <option value="none">No lead-in</option>
+              <option value="beat">1 beat lead-in</option>
+              <option value="bar">1 bar lead-in</option>
+              <option value="seconds">1.5 s lead-in</option>
+            </select>
+          </div>
+          <div class="group" role="group" aria-label="Note by note">
+            <button id="by-note" aria-pressed="false" title="The song waits for each note (W)">Note by note</button>
+            <button id="skip" title="Go on without playing this note (Enter)" disabled>Skip</button>
+          </div>
+          <span class="space"></span>
+          <span id="input-level" class="quiet">Input <span class="meter" role="img" aria-label="Guitar level"><span></span></span></span>
+          <label id="song-volume" class="quiet">Song <input class="volume" type="range" min="0" max="100" value="80" /></label>
+        </div>
+      </footer>
+    </main>
+    <main id="food"></main>
+    <div id="notice" role="alert" hidden></div>
+  </body>
+</html>

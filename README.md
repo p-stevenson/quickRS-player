@@ -21,6 +21,10 @@ keys this fork doesn't have.)
 
 ### Start
 
+The main app is now the one in [`app`](app/README.md), with a new look. What
+follows still describes the app before it (`crates/qrs-app`), which stays until
+its remaining features are brought across.
+
 1. **Build it** ([CONTRIBUTING](CONTRIBUTING.md) lists what to install):
    `cargo build --release -p qrs-app -p qrs-cli`. Then start
    `target\release\quickrs.exe`.
@@ -173,7 +177,9 @@ quickRS is not made by or affiliated with Ubisoft. Rocksmith is a trademark of
 Ubisoft Entertainment. quickRS includes no songs and no decryption keys. It
 plays songs you own and custom songs (CDLC); please don't share what you
 extract. quickRS was made by arpan2711 with a lot of help from an AI coding
-assistant; this fork only takes things out. It is MIT licensed; the fonts are SIL OFL and ww2ogg's
+assistant; this fork only takes things out. It is MIT licensed, except
+Fret Food in `app/ui/fretfood`, which is AGPL-3.0-or-later and makes the built
+app in `app` AGPL as a whole ([details](app/README.md#licensing)); the fonts are SIL OFL and ww2ogg's
 codebooks are BSD (the licences come with the download).
 
 

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 
@@ -88,12 +89,62 @@ struct Plan {
     pieces: usize,
 }
 
+/// Which piece is made next.
+struct Queue {
+    taken: Mutex<Vec<bool>>,
+    /// The piece being played.
+    want: AtomicUsize,
+    /// The pieces wanted first, in order (from, to).
+    near: (usize, usize),
+    /// Once those are made, one worker makes the rest...
+    quiet: bool,
+    /// ...or none does yet.
+    held: AtomicBool,
+}
+
+enum Take {
+    Piece(usize),
+    Wait,
+    Done,
+}
+
+impl Queue {
+    fn take(&self, worker: usize) -> Take {
+        let mut taken = self.taken.lock();
+        let (a, b) = self.near;
+        let mut piece = (a..=b).find(|&i| !taken[i]);
+        if piece.is_none() {
+            if self.quiet && worker > 0 {
+                return Take::Done;
+            }
+            // outwards from what's being played, ahead first
+            let at = self.want.load(Ordering::Relaxed);
+            piece = (0..taken.len())
+                .flat_map(|d| [Some(at + d), at.checked_sub(d)])
+                .flatten()
+                .find(|&i| taken.get(i) == Some(&false));
+            if piece.is_some() && self.held.load(Ordering::Acquire) {
+                return Take::Wait;
+            }
+        }
+        match piece {
+            Some(i) => {
+                taken[i] = true;
+                Take::Piece(i)
+            }
+            None => Take::Done,
+        }
+    }
+}
+
 /// A song being stretched to one speed (and pitch) in the background.
 pub struct StretchJob {
     pub speed: f64,
     pub semitones: f32,
     pub buffer: Arc<StretchBuffer>,
     cancel: Arc<AtomicBool>,
+    queue: Arc<Queue>,
+    chunk: usize,
     workers: Vec<JoinHandle<()>>,
 }
 
@@ -105,6 +156,24 @@ impl StretchJob {
 
     /// As `start`, also shifting the pitch by `semitones` (speed 1 with a shift is a pitch shift alone).
     pub fn start_shifted(song: Arc<SongBuffer>, speed: f64, semitones: f32, from: f64) -> StretchJob {
+        Self::start_with(song, speed, semitones, (from, from), false, false)
+    }
+
+    /// As `start`, but gently, beside a song that plays on: first what plays song time `span`, then the rest with
+    /// one worker. `held`: the rest waits for `go_on` (a speed that may not be needed).
+    pub fn start_span(song: Arc<SongBuffer>, speed: f64, span: (f64, f64), held: bool) -> StretchJob {
+        // (pieces blend into each other where they meet, so one that's nearly reached is needed too)
+        Self::start_with(song, speed, 0.0, (span.0 - 0.5, span.1 + 0.5), true, held)
+    }
+
+    fn start_with(
+        song: Arc<SongBuffer>,
+        speed: f64,
+        semitones: f32,
+        span: (f64, f64),
+        quiet: bool,
+        held: bool,
+    ) -> StretchJob {
         let semitones = semitones.clamp(-(MAX_SEMITONES as f32), MAX_SEMITONES as f32);
         let speed = speed.clamp(MIN_SPEED, MAX_SPEED);
         let rate = song.rate;
@@ -124,34 +193,30 @@ impl StretchJob {
             pieces: out_frames.div_ceil(chunk).max(1),
         });
         let buffer = Arc::new(StretchBuffer::new(rate, speed, out_frames, slot));
-        // order: the piece under the playhead, then outwards (ahead first)
-        let first = ((from.max(0.0) / speed * rate as f64) as usize / chunk).min(plan.pieces - 1);
-        let mut order = vec![first];
-        for d in 1..plan.pieces {
-            if first + d < plan.pieces {
-                order.push(first + d);
-            }
-            if d <= first {
-                order.push(first - d);
-            }
-        }
-        let order = Arc::new(order);
-        let next = Arc::new(AtomicUsize::new(0));
+        // the pieces under the playhead first
+        let piece = |t: f64| ((t.max(0.0) / speed * rate as f64) as usize / chunk).min(plan.pieces - 1);
+        let near = (piece(span.0), piece(span.1.max(span.0)));
+        let queue = Arc::new(Queue {
+            taken: Mutex::new(vec![false; plan.pieces]),
+            want: AtomicUsize::new(near.0),
+            near,
+            quiet,
+            held: AtomicBool::new(held),
+        });
         let zones: Arc<Mutex<HashMap<usize, Zone>>> = Arc::new(Mutex::new(HashMap::new()));
         let cancel = Arc::new(AtomicBool::new(false));
         let threads = std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(2)
             .saturating_sub(1)
-            .clamp(1, 4);
+            .clamp(1, if quiet { (near.1 - near.0 + 1).min(4) } else { 4 });
         let workers = (0..threads)
-            .map(|_| {
-                let (song, plan, buffer, order, next, zones, cancel) = (
+            .map(|worker| {
+                let (song, plan, buffer, queue, zones, cancel) = (
                     song.clone(),
                     plan.clone(),
                     buffer.clone(),
-                    order.clone(),
-                    next.clone(),
+                    queue.clone(),
                     zones.clone(),
                     cancel.clone(),
                 );
@@ -163,8 +228,14 @@ impl StretchJob {
                             if cancel.load(Ordering::Acquire) {
                                 return;
                             }
-                            let i = next.fetch_add(1, Ordering::AcqRel);
-                            let Some(&piece) = order.get(i) else { return };
+                            let piece = match queue.take(worker) {
+                                Take::Piece(i) => i,
+                                Take::Wait => {
+                                    std::thread::sleep(Duration::from_millis(10));
+                                    continue;
+                                }
+                                Take::Done => return,
+                            };
                             stretch.reset();
                             transpose(&mut stretch, plan.rate, semitones);
                             do_piece(&song, &plan, &buffer, &zones, &mut stretch, piece);
@@ -178,8 +249,21 @@ impl StretchJob {
             semitones,
             buffer,
             cancel,
+            queue,
+            chunk,
             workers,
         }
+    }
+
+    /// The song is at time `t` now: what's still to be made is made from there on.
+    pub fn toward(&self, t: f64) {
+        let f = (t.max(0.0) / self.speed * self.buffer.rate as f64) as usize;
+        self.queue.want.store(f / self.chunk, Ordering::Relaxed);
+    }
+
+    /// The rest is needed too, after a `held` start.
+    pub fn go_on(&self) {
+        self.queue.held.store(false, Ordering::Release);
     }
 
     pub fn progress(&self) -> f64 {
@@ -361,6 +445,24 @@ mod tests {
             rate: 48000,
             samples: Arc::new(s),
         }
+    }
+
+    #[test]
+    fn a_held_job_makes_its_span_and_the_rest_when_told() {
+        let job = StretchJob::start_span(Arc::new(tone(100.0)), 0.8, (45.0, 52.0), true);
+        let wait = |what: &str, ok: &dyn Fn() -> bool| {
+            let t = std::time::Instant::now();
+            while !ok() {
+                assert!(t.elapsed().as_secs() < 60, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait("the span", &|| job.ready_at(45.0) && job.ready_at(50.0));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(job.progress() < 0.5, "{}", job.progress());
+        job.toward(90.0);
+        job.go_on();
+        wait("the rest", &|| job.done());
     }
 
     #[test]

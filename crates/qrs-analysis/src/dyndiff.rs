@@ -153,6 +153,11 @@ pub struct Dd {
     links: Vec<(i32, Vec<usize>)>,
     /// Passes move the levels.
     pub auto: bool,
+    /// A pass this accurate is clean: `CLEAN`, unless the player aims at something else.
+    pub clean: f64,
+    /// Under this it's rough, and so many in a row take a step back: `ROUGH` and `ROUGH_NEED`, unless set otherwise.
+    pub rough: f64,
+    pub rough_need: u32,
 }
 
 impl Dd {
@@ -191,6 +196,9 @@ impl Dd {
                 .map(|(_, brk, gs)| (brk, gs))
                 .collect(),
             auto: true,
+            clean: CLEAN,
+            rough: ROUGH,
+            rough_need: ROUGH_NEED,
         }
     }
 
@@ -413,7 +421,7 @@ impl Dd {
             return Step::Stay; // (a rest in a linked group: nothing to learn from)
         }
         let acc = pass.accuracy();
-        if acc >= CLEAN {
+        if acc >= self.clean {
             g.rough = 0;
             if g.at_top() {
                 g.clean = 0;
@@ -430,13 +438,13 @@ impl Dd {
             return Self::set(g, level);
         }
         g.clean = 0;
-        if acc >= ROUGH {
+        if acc >= self.rough {
             g.rough = 0;
             return Step::Stay;
         }
         g.rough += 1;
-        if g.rough < ROUGH_NEED || g.level <= 0 {
-            g.rough = g.rough.min(ROUGH_NEED - 1);
+        if g.rough < self.rough_need || g.level <= 0 {
+            g.rough = g.rough.min(self.rough_need.saturating_sub(1));
             return Step::Stay;
         }
         let level = g.level - down_step(g.top);
@@ -462,7 +470,7 @@ impl Dd {
         } else {
             Next::Clean {
                 more: g.need().saturating_sub(g.clean).max(1),
-                easing: g.rough + 1 >= ROUGH_NEED && g.level > 0,
+                easing: g.rough + 1 >= self.rough_need && g.level > 0,
             }
         }
     }
@@ -702,6 +710,27 @@ mod tests {
         assert_eq!(dd.next(1), Next::ByHand);
         assert_eq!(dd.nudge(2, -1), Step::Down(2));
         assert_eq!(dd.nudge(0, 1), Step::Stay);
+    }
+
+    #[test]
+    fn a_clean_pass_is_as_accurate_as_asked() {
+        let (l, mut dd) = song();
+        dd.start(&l.levels_at(0.5));
+        let pass = Pass {
+            hit: 8,
+            off: 0,
+            total: 10,
+        };
+        assert_eq!(dd.pass(1, 5, pass), Step::Stay);
+        dd.clean = 0.8;
+        assert_eq!(dd.pass(1, 5, pass), Step::Up(2));
+        // and so is a rough one, and how many of those it takes
+        (dd.clean, dd.rough, dd.rough_need) = (0.9, 0.9, 5);
+        for _ in 0..4 {
+            assert_eq!(dd.pass(1, 7, pass), Step::Stay);
+        }
+        assert!(matches!(dd.next(1), Next::Clean { easing: true, .. }));
+        assert!(matches!(dd.pass(1, 7, pass), Step::Down(_)));
     }
 
     #[test]
